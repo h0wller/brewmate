@@ -12,7 +12,7 @@ const defaultIO: IO = {read:key=>localStorage.getItem(key),grinder:()=>loadProfi
 const unavailable={kind:'unavailable'} as const
 const plannedFields=['method','doseG','waterG','tempC','grind','steps','beanId','beanRoastDate'] as const
 
-function exactPlan(cup:BrewLog) {
+export function exactMoccamasterStrengthPlan(cup:BrewLog) {
   const plan=repeatPlanFromLog(cup)
   if(!plan||cup.method!=='moccamaster'||!cup.recipeId||!cup.id||
     !Number.isFinite(cup.startedAt)||!Number.isFinite(cup.createdAt)||cup.createdAt<=cup.startedAt||
@@ -43,7 +43,7 @@ export function moccamasterStrengthReview(log:BrewLog, history:BrewLog[], io:IO=
     const child=children[0]
     if(children.length!==1||!child||stableJson(migrateGrind(child))!==stableJson(log)||
       source.recipeId===child.recipeId||source.createdAt>=child.startedAt)return unavailable
-    const before=exactPlan(source),after=exactPlan(child)
+    const before=exactMoccamasterStrengthPlan(source),after=exactMoccamasterStrengthPlan(child)
     if(!before||!after||
       !canOpenGuidedTrial(readDecision(source,io.read))||!canOpenGuidedTrial(readDecision(child,io.read)))return unavailable
     if(link===JSON.stringify([source.id,source.createdAt,'repeat']))

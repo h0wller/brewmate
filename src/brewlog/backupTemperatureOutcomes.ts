@@ -15,6 +15,7 @@ import { dryTemperatureReview, temperatureReview } from './temperatureReview'
 import { canonicalOutcomeWitness, outcomeDigest, outcomeKey, parseGoalTemperatureOutcome, type AnyTemperatureOutcome, type TemperatureOutcome,
   type OutcomeBasis } from './temperatureOutcome'
 import { parseStrengthOutcome, verifyStrengthOutcome } from './strengthOutcome'
+import { parseMoccaOutcome, verifyMoccaOutcome } from './moccamasterStrengthOutcome'
 
 /** Inert Stage 2 adapter. The ordinary backup UI is NOT wired to this. */
 const FIELD='temperatureOutcomes'
@@ -72,7 +73,7 @@ export function protectedRecordFor(entry:RawEntry){
   const legacy=recordFor(entry)
   if(legacy)return legacy
   const envelope=parseStoredEnvelope(entry.raw)
-  const record=envelope&&parseStrengthOutcome(envelope.recordRaw,entry.key)
+  const record=envelope&&(parseStrengthOutcome(envelope.recordRaw,entry.key)??parseMoccaOutcome(envelope.recordRaw,entry.key))
   if(envelope&&record)return {...envelope,record}
 }
 type Parents={logs:BrewLog[];deleted:Record<string,number>;grinder:GrinderProfile['grinder']}
@@ -143,6 +144,7 @@ export async function classifyOutcomeEntry(entry:RawEntry,snapshot:Snapshot,subt
     const p=parents(snapshot),record=stored.record
     if(covered(p,record.pair.source)||covered(p,record.pair.child))return 'archived'
     if(stored.lifecycle==='dormant')return 'recovery'
+    if(record.version===4)return await verifyMoccaOutcome(stored.recordRaw,entry.key,snapshot,subtle)?'active':'recovery'
     if(record.version===3)return await verifyStrengthOutcome(stored.recordRaw,entry.key,snapshot,subtle)?'active':'recovery'
     const basis=basisFor(record,snapshot,p),canonical=basis&&canonicalOutcomeWitness(basis)
     return canonical&&await outcomeDigest(canonical,subtle)===record.witness.digest?'active':'recovery'

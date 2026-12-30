@@ -196,3 +196,28 @@ it('strict V3 dose result and mixed active V1 prove only their own verdict; stal
   expect(await verifyTemperatureMemory(invalid,crypto.subtle)).toBe(false)
   expect(temperatureMemoryStillCurrent(invalid,newer,'too-strong',report,corrupt)).toBe(false)
 })
+
+it('recognized separate Moccamaster V4 never affects a V60 memory; malformed V4 remains blocked',async()=>{
+ const {freshMoccaOutcome,planMoccaOutcomeSave}=await import('./moccamasterStrengthOutcome')
+ const m=(id:string,doseG:number,createdAt:number)=>{
+   const row:BrewLog={...cup(id,93,createdAt),title:'Moccamaster',method:'moccamaster',doseG,waterG:500,steps:[{duration:300,pourTo:500}],startedAt:createdAt-300000,durationS:300}
+   return {...row,provenance:createBrewLogProvenance(row,createdAt)}
+ }
+ const ms=m('ms',30,s.createdAt-700000),mc=m('mc',28.5,ms.createdAt+301000)
+ const map=snapshot();map.set(LOGS,JSON.stringify([n,c,s,mc,ms]));map.set(sourceKey(mc.recipeId!),JSON.stringify([ms.id,ms.createdAt]))
+ await record(map)
+ const previous=candidate(map)
+ const pair={source:outcomeAnchor(ms),child:outcomeAnchor(mc),method:'moccamaster' as const,axis:'doseG' as const,goal:'too-strong' as const}
+ const attestation={sourceGoalConfirmed:true,samePreparationConfirmed:true} as const,fresh=freshMoccaOutcome(pair,attestation,map)
+ if(!fresh)throw Error('machine fixture')
+ const plan=await planMoccaOutcomeSave({pair,attestation,confirmed:true,result:'better',confirmation:fresh.confirmation,expectedRaw:null,recordedAt:mc.createdAt+1},map,crypto.subtle)
+ if(plan.kind!=='write')throw Error('machine plan')
+ for(const lifecycle of ['active','dormant','archived']){
+   map.set(plan.key,JSON.stringify({version:1,lifecycle,recordRaw:plan.raw}))
+   const current=candidate(map)
+   expect(current.record).toEqual(previous.record);expect(current.otherGoalProofs).toEqual(previous.otherGoalProofs)
+   expect(await verifyTemperatureMemory(current,crypto.subtle)).toBe(true)
+ }
+ map.set(plan.key,'{"future":true}')
+ expect(prepareTemperatureMemory(n,'bitter',report,map).kind).toBe('blocked')
+})

@@ -139,10 +139,18 @@ for (const { scenario, width } of scenarios) {
 
     // Treat unknown actual water and conditions as an explicit question before
     // any further directional advice, not as measured equality.
-    expect(counts).toEqual({ numeric: 0, trial: 0, confirm: 1, verdict: 0 })
-    await expect(panel.getByText(/исходн.*крепост.*сопоставим/i)).toBeVisible()
-    await expect(panel.getByText(/исходн.*крепост.*сопоставим.*вод[аыуеой]/i)).toBeVisible()
-    if(selectedWater)await expect(panel.getByText(/Профили фактической воды совпадают, это не замер её состава/)).toBeVisible()
+    expect(counts).toEqual({ numeric: 0, trial: 0, confirm: selectedWater?0:1, verdict: 0 })
+    if(selectedWater){
+      await expect(button('Да, цель была той же')).toBeVisible()
+      await expect(verdict).toHaveCount(0)
+      await button('Да, цель была той же').click()
+      await expect(panel.getByText(/Цель подтверждена.*сопоставим.*вод[аыуеой]/i)).toBeVisible()
+      await expect(panel.getByText(/Профили фактической воды совпадают, это не замер её состава/)).toBeVisible()
+      expect(await snapshot()).toEqual(before)
+    }else{
+      await expect(panel.getByText(/исходн.*крепост.*сопоставим/i)).toBeVisible()
+      await expect(panel.getByText(/исходн.*крепост.*сопоставим.*вод[аыуеой]/i)).toBeVisible()
+    }
     await confirm.click()
     await expect(verdict).toBeVisible()
     await expect(verdict).not.toContainText(/TDS|тело|плотност/i)
@@ -154,6 +162,7 @@ for (const { scenario, width } of scenarios) {
     await noNextStep()
     expect(await snapshot()).toEqual(before)
     await button('Сравнить снова').click()
+    if(selectedWater)await button('Да, цель была той же').click()
     await confirm.click()
     for (const answer of answers) {
       const choice = verdict.getByRole('button', { name: answer, exact: true })

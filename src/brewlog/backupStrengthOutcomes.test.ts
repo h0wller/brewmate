@@ -134,3 +134,29 @@ it('private prepared restore rejects changed projected maps or injected raw befo
   expect(commitTemperatureOutcomeRestore(retry,io.store)).toEqual({ok:true,written:1,total:1})
   expect(io.values.get(v3.key)).toBe(v3.raw)
 })
+
+it('mixed V1–V4 export/restore exact machine result alongside legacy proofs',async()=>{
+  const {freshMoccaOutcome,planMoccaOutcomeSave}=await import('./moccamasterStrengthOutcome')
+  const mac=(id:string,doseG:number,createdAt:number)=>{
+    const row:BrewLog={...cup(id,doseG,93,createdAt),title:'Moccamaster',method:'moccamaster',waterG:500,
+      steps:[{duration:300,pourTo:500}],startedAt:createdAt-300000,durationS:300}
+    return {...row,provenance:createBrewLogProvenance(row,createdAt)}
+  }
+  const ms=mac('ms',30,b.createdAt+301000),mc=mac('mc',28.5,ms.createdAt+301000)
+  const base=core()
+  const extended={...base,logs:[mc,ms,...base.logs],recipes:[...base.recipes,...[mc,ms].map(row=>({...row,id:row.recipeId}))],
+    personal:{...base.personal,trialSources:[...base.personal.trialSources,{recipeId:mc.recipeId,logId:ms.id,logCreatedAt:ms.createdAt}]}}
+  const text=JSON.stringify({app:'brewmate-measurements-backup',version:2,data:extended})
+  const map=outcomeFileSnapshot(parseOutcomeBackupJson(text).core)
+  const machine={source:anchor(ms),child:anchor(mc),method:'moccamaster' as const,axis:'doseG' as const,goal:'too-strong' as const}
+  const attestation={sourceGoalConfirmed:true,samePreparationConfirmed:true} as const,fresh=freshMoccaOutcome(machine,attestation,map)
+  if(!fresh)throw Error('machine fixture')
+  const plan=await planMoccaOutcomeSave({pair:machine,attestation,confirmed:true,result:'better',confirmation:fresh.confirmation,expectedRaw:null,recordedAt:mc.createdAt+1},map,crypto)
+  if(plan.kind!=='write')throw Error('machine plan')
+  const v4={key:plan.key,raw:JSON.stringify({version:1,lifecycle:'active',recordRaw:plan.raw})}
+  const v1=await known('bitter'),v2=await known('astringent'),v3=await strength()
+  const io=fake(map),file=wrapOutcomeBackupJson(text,section([v1,v2,v3,v4]))
+  expect(await restore(file,io)).toEqual({ok:true,written:4,total:4})
+  expect(await restore(file,io)).toEqual({ok:true,written:0,total:0})
+  expect(await captureOutcomeSection(captureOutcomeSnapshot(io.store),map,crypto)).toEqual(section([v1,v2,v3,v4]))
+})

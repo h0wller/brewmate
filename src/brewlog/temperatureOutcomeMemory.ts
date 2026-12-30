@@ -12,16 +12,21 @@ import { assessTasteTiming, canOpenGuidedTrial, makeTrial, readDecision, sourceK
 import { repeatPlanFromLog, type RepeatPlan } from './repeatPlan'
 import { knownWater, triedCups, triedWitness } from './triedTrials'
 import { sameWaterRecord } from './waterTrial'
+import { freshMoccaOutcome } from './moccamasterStrengthOutcome'
+import { exactMoccamasterStrengthPlan } from './moccamasterStrengthReview'
+import { actualCupWater } from './actualWater'
 
 const PREFIX='brewmate.temperature-outcome.'
 const EXTRA=['brewmate.recipes.v1','brewmate.beans.v1','brewmate.water-profiles.v1']
-type MemoryRecord=NonNullable<ReturnType<typeof protectedRecordFor>>['record']
+type StoredRecord=NonNullable<ReturnType<typeof protectedRecordFor>>
+type MemoryRecord=Exclude<StoredRecord['record'],{version:4}>
+const legacyEntry=(entry:{key:string;stored:StoredRecord|undefined}):entry is {key:string;stored:StoredRecord & {record:MemoryRecord}}=>!!entry.stored&&entry.stored.record.version!==4
 const sameAnchor=(row:BrewLog,a:MemoryRecord['pair']['source'])=>row.id===a.logId&&row.createdAt===a.createdAt&&row.startedAt===a.startedAt
 const samePlan=(a:RepeatPlan,b:RepeatPlan)=>stableJson({...a,title:b.title})===stableJson(b)
 const none={kind:'none'} as const, blocked={kind:'blocked'} as const, conflict={kind:'conflict'} as const, waiting={kind:'waiting'} as const, otherGoal={kind:'other-goal'} as const
 const parse=(raw:string)=>{if(inspectRawJsonFidelity(raw)!=='ok')throw Error('Unconfirmed raw data');return JSON.parse(raw)}
 type OtherGoalProof={key:string;canonical:string;digest:string}
-type MemoryCandidate={kind:'candidate';otherGoalProofs:readonly OtherGoalProof[];snapshot:Snapshot;key:string;record:MemoryRecord;source:BrewLog;child:BrewLog;current:BrewLog;canonical:string;seen:string;operatorWitness:string}
+type MemoryCandidate={kind:'candidate';otherGoalProofs:readonly OtherGoalProof[];snapshot:Snapshot;key:string;record:StoredRecord['record'];source:BrewLog;child:BrewLog;current:BrewLog;canonical:string;seen:string;operatorWitness:string}
 export type TemperatureMemory=typeof none|typeof blocked|typeof conflict|typeof waiting|typeof otherGoal|MemoryCandidate
 
 /** Transient exact capture. Additional recipe/lot/profile bytes are used only
@@ -40,9 +45,58 @@ function canonicalFor(record:MemoryRecord,snapshot:Snapshot){
 }
 const memoryGoal=(goal:TasteImprove|undefined)=>goal==='bitter'||goal==='astringent'||goal==='too-strong'
 
+/** Separate machine lane: verified prior dose-only comparison, authentic repeat,
+ * identical recorded actual water, exact plan and fresh user re-attestation.
+ * It never consults V60 flow reports or their outcome history. */
+function prepareMoccaStrengthMemory(log:BrewLog,goal:TasteImprove|undefined,observation:BrewOperatorObservation,snapshot:Snapshot):TemperatureMemory{
+  if(log.method!=='moccamaster'||goal!=='too-strong'||!log.recipeId)return none
+  const get=(k:string)=>snapshot.get(k)??null
+  try{
+    const linkRaw=get(sourceKey(log.recipeId))
+    if(linkRaw===null)return none
+    const link=parse(linkRaw)
+    if(!Array.isArray(link)||link.length!==3||link[2]!=='repeat')return none
+    const entries=[...snapshot].filter(([key])=>key.startsWith(PREFIX))
+    if(!entries.length)return none
+    const parsed=entries.map(([key,raw])=>({key,stored:protectedRecordFor({key,raw})}))
+    if(parsed.some(item=>!item.stored))return blocked
+    const matched=parsed.filter(item=>item.stored?.record.version===4&&item.stored.record.pair.source.logId===link[0]&&item.stored.record.pair.source.createdAt===link[1])
+    if(!matched.length)return none
+    if(observation.finish==='timer-left-running'||observation.flow==='slow'||observation.flow==='fast')return blocked
+    if(matched.length!==1)return conflict
+    const {key,stored}=matched[0],record=stored?.record
+    if(record?.version!==4||stored?.lifecycle!=='active')return blocked
+    const fresh=freshMoccaOutcome(record.pair,record.attestation,snapshot)
+    if(!fresh)return blocked
+    const rows=parse(get('brewmate.logs.v1')??'[]') as BrewLog[],deleted=parse(get('brewmate.deleted.v1')??'{}') as Record<string,number>
+    const live=rows.filter(row=>!Object.hasOwn(deleted,row.id)||deleted[row.id]<row.createdAt&&deleted[row.id]<(row.updatedAt??0))
+    const find=(anchor:MemoryRecord['pair']['source'])=>live.find(row=>sameAnchor(row,anchor))
+    const source=find(record.pair.source),child=find(record.pair.child),current=find(outcomeAnchor(log))
+    if(!source||!child||!current||source.id===current.id||child.id===current.id||child.createdAt>=current.startedAt||record.recordedAt>=current.startedAt||
+      stableJson(migrateGrind(current))!==stableJson(log)||trialSource(current,live,get)?.id!==source.id||linkRaw!==JSON.stringify([source.id,source.createdAt,'repeat'])||!canOpenGuidedTrial(readDecision(current,get)))return blocked
+    const n=repeatPlanFromLog(current),s=repeatPlanFromLog(source),c=repeatPlanFromLog(child)
+    if(!n||!s||!c||!exactMoccamasterStrengthPlan(current)||!samePlan(n,s)||assessTasteTiming(current,n).kind!=='ordinary'||current.waterTrialTarget)return blocked
+    const actual=knownWater(actualCupWater(current)),prior=knownWater(actualCupWater(source))
+    if(actual&&prior&&!sameWaterRecord(actual,prior))return none
+    if(!actual||!prior||!sameWaterRecord(actual,prior)||!sameWaterRecord(current.waterPlan,actual)||!sameWaterRecord(source.waterPlan,prior))return blocked
+    const beans=parse(get('brewmate.beans.v1')??'[]')
+    if(!Array.isArray(beans)||!n.beanId||Object.hasOwn(deleted,n.beanId))return blocked
+    const lot=beans.filter(item=>item&&item.id===n.beanId)
+    if(lot.length!==1||lot[0].roastDate!==n.beanRoastDate)return blocked
+    const proposed=makeTrial(n,child.doseG,'preview',0,'doseG',n.grind?.grinder,actual)
+    const proposedPlan=proposed&&repeatPlanFromLog(proposed)
+    if(!proposedPlan||!samePlan(proposedPlan,c))return blocked
+    // Existing triedCups intentionally excludes Moccamaster. The strict S/C/N
+    // anchors above establish this machine-specific lineage; retain the
+    // existing recipe writer's actual duplicate witness instead of inventing it.
+    return {kind:'candidate',otherGoalProofs:[],snapshot,key,record,source,child,current,canonical:fresh.canonical,operatorWitness:stableJson([current,linkRaw,observation]),seen:triedWitness(triedCups(proposedPlan,current,live,get))}
+  }catch{return blocked}
+}
+
 /** A single genuine repeat lineage; never search for an unrelated winner or
  * count old outcomes as current sensory/physical evidence. */
 export function prepareTemperatureMemory(log:BrewLog,goal:TasteImprove|undefined,observation:BrewOperatorObservation,snapshot:Snapshot):TemperatureMemory{
+  if(log.method==='moccamaster')return prepareMoccaStrengthMemory(log,goal,observation,snapshot)
   if(log.method!=='v60'||!memoryGoal(goal)||!log.recipeId)return none
   const version=goal==='bitter'?1:goal==='astringent'?2:3
   const get=(key:string)=>snapshot.get(key)??null
@@ -53,8 +107,10 @@ export function prepareTemperatureMemory(log:BrewLog,goal:TasteImprove|undefined
     if(!Array.isArray(link)||link.length!==3||link[2]!=='repeat')return none
     const linkedOutcomes=[...snapshot].filter(([key])=>key.startsWith(PREFIX))
     if(!linkedOutcomes.length)return none
-    const parsed=linkedOutcomes.map(([key,raw])=>({key,stored:protectedRecordFor({key,raw})}))
-    if(parsed.some(item=>!item.stored))return blocked
+    const allParsed=linkedOutcomes.map(([key,raw])=>({key,stored:protectedRecordFor({key,raw})}))
+    if(allParsed.some(item=>!item.stored))return blocked
+    // Recognized machine records are not V60 history. Malformed outcomes still block.
+    const parsed=allParsed.filter(legacyEntry)
     // All opaque records still block. Another goal is never a candidate;
     // preserve its separate canonical/digest proof when using requested history.
     const otherGoalProofs:OtherGoalProof[]=[]
@@ -126,7 +182,7 @@ export function prepareTemperatureMemory(log:BrewLog,goal:TasteImprove|undefined
 }
 
 export function readTemperatureMemory(log:BrewLog,goal:TasteImprove|undefined,observation:BrewOperatorObservation):TemperatureMemory{
-  if(log.method!=='v60'||!memoryGoal(goal)||!log.recipeId)return none
+  if(!log.recipeId||(log.method==='moccamaster'?goal!=='too-strong':log.method!=='v60'||!memoryGoal(goal)))return none
   try{const raw=localStorage.getItem(sourceKey(log.recipeId));if(raw===null)return none
     const link=parse(raw);if(!Array.isArray(link)||link.length!==3||link[2]!=='repeat')return none
     return prepareTemperatureMemory(log,goal,observation,captureTemperatureMemory(localStorage))
