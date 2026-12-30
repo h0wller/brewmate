@@ -129,6 +129,55 @@
       "edition": "living catalog; checked 2026-12-30",
       "url": "https://varieties.worldcoffeeresearch.org/varieties/sl28",
       "checkedAt": "2026-12-30"
+    },
+    "iac-catuai-2018": {
+      "title": "Alcides Carvalho and the selection of Catuaí cultivar: interpreting the past and drawing lessons for the future",
+      "authors": "O. Guerreiro Filho et al. (Instituto Agronômico de Campinas)",
+      "edition": "Crop Breeding and Applied Biotechnology 18:460-466, 2018; checked 2026-12-30",
+      "url": "https://scielo.br/j/cbab/a/SPvsBKnRTDtfMnQcK7tGFpL",
+      "checkedAt": "2026-12-30"
+    },
+    "cenicafe-avt337": {
+      "title": "Castillo: Nueva variedad de café con resistencia a la roya",
+      "authors": "G. Alvarado-Alvarado, H. E. Posada-Suárez, H. A. Cortina-Guerrero (Cenicafé)",
+      "edition": "Avances Técnicos Cenicafé 337, 2005; checked 2026-12-30",
+      "url": "https://publicaciones.cenicafe.org/index.php/avances_tecnicos/article/view/1708",
+      "checkedAt": "2026-12-30"
+    },
+    "cenicafe-avt566": {
+      "title": "Castillo 2.0. Variedad mejorada: más resistencia, más resiliencia",
+      "authors": "C. P. Flórez-Ramos et al. (Cenicafé)",
+      "edition": "Avances Técnicos Cenicafé 566, 2024; checked 2026-12-30",
+      "url": "https://publicaciones.cenicafe.org/index.php/avances_tecnicos/article/download/2948/2931/2621",
+      "checkedAt": "2026-12-30"
+    },
+    "cenicafe-avt469": {
+      "title": "Cenicafé 1: nueva variedad de porte bajo, resistente a la roya y al CBD",
+      "authors": "C. P. Flórez-R. et al. (Cenicafé)",
+      "edition": "Avances Técnicos Cenicafé 469, 2016; checked 2026-12-30",
+      "url": "https://publicaciones.cenicafe.org/index.php/avances_tecnicos/article/download/191/162",
+      "checkedAt": "2026-12-30"
+    },
+    "iac-maragogipe-1942": {
+      "title": "Hereditariedade dos caracteres de Coffea arabica L. var. maragogipe Hort. ex Froehner",
+      "authors": "C. A. Krug, Alcides Carvalho (Instituto Agronômico de Campinas)",
+      "edition": "Bragantia vol. 2, 1942; checked 2026-12-30",
+      "url": "https://scielo.br/j/brag/a/YrN8vYwYxr53Bs5b3t5ncMf/",
+      "checkedAt": "2026-12-30"
+    },
+    "geleta-nicaragua-2012": {
+      "title": "Genetic diversity of arabica coffee (Coffea arabica L.) in Nicaragua as estimated by simple sequence repeat markers",
+      "authors": "M. Geleta, I. Herrera, A. Monzón, T. Bryngelsson",
+      "edition": "The Scientific World Journal 2012:939820; checked 2026-12-30",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3373144/",
+      "checkedAt": "2026-12-30"
+    },
+    "ingelbrecht-mutation-2023": {
+      "title": "Mutation Breeding in Arabica Coffee",
+      "authors": "I. L. W. Ingelbrecht, N. Arrieta Espinoza, S. Nielen, J. Jankowicz-Cieslak",
+      "edition": "Springer, book chapter, 2023; checked 2026-12-30",
+      "url": "https://link.springer.com/content/pdf/10.1007/978-3-662-67273-0_1",
+      "checkedAt": "2026-12-30"
     }
   },
   "methods": [
@@ -1399,6 +1448,113 @@
       "finding": "WCR: SL28 отобрана в 1935 году в Scott Agricultural Laboratories (Кения) из популяции Tanganyika Drought Resistant, относится к группе Bourbon, засухоустойчива, малоурожайна, восприимчива к основным болезням; потенциал качества на большой высоте Exceptional.",
       "scope": "Можно: при явно названной на лоте разновидности SL28 объяснить селекционную историю и агрономические свойства. Exceptional означает потенциал разновидности в каталоге, а не оценку конкретного лота.",
       "limits": "Нельзя: обещать смородиновый или иной вкус и высокую оценку; выводить помол, температуру, дозу или время; определять SL28 по Кении, другой стране или высоте.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-05",
+      "topic": "variety",
+      "evidence": "observational-field",
+      "refs": [
+        {
+          "source": "iac-catuai-2018",
+          "locator": "Abstract; Results and Discussion; список линий, зарегистрированных в MAPA"
+        }
+      ],
+      "finding": "Catuaí получен в Instituto Agronômico de Campinas из скрещивания Caturra × Mundo Novo, начатого в 1949 году; Catuaí Vermelho и Catuaí Amarelo выпущены в 1972 году. Под этими названиями зарегистрированы 16 линий.",
+      "scope": "Можно: понимать Catuaí как группу селекционных линий IAC с красными или жёлтыми плодами.",
+      "limits": "Нельзя: считать Catuaí одной генетически единой линией, определять линию по названию на пачке или выводить из него вкус, плотность и рецепт.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-06",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "cenicafe-avt337",
+          "locator": "Resumen"
+        },
+        {
+          "source": "cenicafe-avt566",
+          "locator": "Fuentes de resistencia; Origen; таблица сравнения Castillo и Castillo 2.0"
+        }
+      ],
+      "finding": "Castillo — составная сортосмесь Cenicafé из потомств Caturra × Híbrido de Timor, выпущенная в 2005 году. Её состав меняется: в 2021 году принято решение о пересборке, а Castillo 2.0 (2024) включает линии с источниками устойчивости из C. canephora и других арабик.",
+      "scope": "Можно: понимать Castillo® как название составного сорта Cenicafé и уточнять, идёт ли речь о региональной версии или о Castillo 2.0.",
+      "limits": "Нельзя: считать одно название одним неизменным генотипом, приписывать конкретному лоту состав линий или выводить вкус и рецепт из названия.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-07",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "cenicafe-avt566",
+          "locator": "Вступление: история программы с 1967 года; разделы о составных сортах"
+        },
+        {
+          "source": "cenicafe-avt469",
+          "locator": "Вступление: история селекционной программы"
+        }
+      ],
+      "finding": "Colombia — составной сорт Cenicafé с устойчивостью к ржавчине на основе Caturra × Híbrido de Timor; составные сорта Cenicafé со временем пересматриваются. Год выпуска в источниках расходится: AVT 566 называет 1982, в тексте AVT 469 встречается 1980.",
+      "scope": "Можно: отличать сорт «Colombia» от указания страны происхождения и называть расхождение в годах.",
+      "limits": "Нельзя: считать «Colombia» в описании лота названием сорта без подтверждения, выдавать один год за бесспорный или выводить вкус и рецепт. Год в AVT 469 извлечён из PDF с нарушенной вёрсткой и требует ручной сверки.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-08",
+      "topic": "variety",
+      "evidence": "observational-field",
+      "refs": [
+        {
+          "source": "iac-maragogipe-1942",
+          "locator": "Разделы II (происхождение) и IV (выводы генетического анализа)"
+        }
+      ],
+      "finding": "Maragogipe впервые обнаружен в 1870 году в муниципалитете Maragogipe (Баия) и, вероятно, возник мутацией. Скрещивания IAC показали, что крупные размеры листьев, цветков и плодов наследуются одной почти полностью доминантной парой факторов (Mg); в цитируемых испытаниях сорт был малоурожаен.",
+      "scope": "Можно: объяснять крупное зерно этого сорта наследуемым признаком.",
+      "limits": "Нельзя: определять сорт только по крупному зерну (гомо- и гетерозиготы по Mg внешне неразличимы), переносить урожайность из испытаний 1930-х годов на любую ферму или выводить вкус и рецепт из размера зерна или названия.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-09",
+      "topic": "variety",
+      "evidence": "controlled-lab",
+      "refs": [
+        {
+          "source": "geleta-nicaragua-2012",
+          "locator": "Abstract; Results: попарные F ST между сортами (Table 6)"
+        },
+        {
+          "source": "ingelbrecht-mutation-2023",
+          "locator": "Раздел о природных мутациях арабики"
+        }
+      ],
+      "finding": "Pacas — карликовая мутация Bourbon, найденная в Сальвадоре в 1949 году (по обзорной главе). В SSR-исследовании кофе из Никарагуа выборка Pacas статистически отличалась от остальных изученных сортов.",
+      "scope": "Можно: понимать Pacas как карликовую линию бурбонского происхождения.",
+      "limits": "Нельзя: считать результат по никарагуанской выборке тестом подлинности конкретного лота, выдавать обзорную главу за первичное описание находки или выводить вкус и рецепт из названия.",
       "recipeAuthority": "context-only",
       "ruleIds": [],
       "methods": [
