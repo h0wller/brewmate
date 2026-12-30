@@ -145,12 +145,14 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
       // First scan uses the original. Crop/enhancement is a deliberate second pass.
       let input = photo.file
       if (region||enhanced) {
-        const { prepareLocalLabelImage, prepareEnhancedLocalLabelImage } = await import('./ai/localLabelImage')
+        const { prepareLocalLabelImage, prepareEnhancedLocalLabelImage, prepareSelectedTitleImage } = await import('./ai/localLabelImage')
         if (request !== generation.current) return
-        const jpeg = await (enhanced?prepareEnhancedLocalLabelImage:prepareLocalLabelImage)(photo.file, region??undefined)
+        const selectedTitle = titleOnly && region && !enhanced
+        const data = selectedTitle ? await prepareSelectedTitleImage(photo.file, region)
+          : await (enhanced?prepareEnhancedLocalLabelImage:prepareLocalLabelImage)(photo.file, region??undefined)
         if (request !== generation.current) return
-        const bytes = Uint8Array.from(atob(jpeg.slice(jpeg.indexOf(',') + 1)), char => char.charCodeAt(0))
-        input = new File([bytes], enhanced?'label-enhanced.png':'label-crop.jpg', { type: enhanced?'image/png':'image/jpeg' })
+        const bytes = Uint8Array.from(atob(data.slice(data.indexOf(',') + 1)), char => char.charCodeAt(0))
+        input = new File([bytes], selectedTitle?'label-title.png':enhanced?'label-enhanced.png':'label-crop.jpg', { type: selectedTitle||enhanced?'image/png':'image/jpeg' })
       }
       const module = await import('./ai/paddleLabelExperiment')
       if (request !== generation.current) return

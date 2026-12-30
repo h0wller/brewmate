@@ -53,11 +53,14 @@ export function normalizeLabelPixels(data: Uint8ClampedArray, width: number, hei
   }
 }
 
-function renderLocalLabel(image: CanvasImageSource, width: number, height: number, enhanced: boolean, crop?: LabelCrop): string {
+function renderLocalLabel(image: CanvasImageSource, width: number, height: number, enhanced: boolean, crop?: LabelCrop, nativeCrop = false): string {
   const source = cropSource(width, height, crop)
   // Enlarge a selected region, but never allocate a larger than 1600px canvas.
   // Full photos keep their natural size to avoid fabricated interpolation detail.
-  const scale = crop ? LOCAL_MAX_SIDE / Math.max(source.width, source.height) : undefined
+  // A deliberately selected title is one line: enlarging it can split words
+  // into separate detector boxes and reduce recognition accuracy. Preserve its
+  // native pixels, subject to the same maximum-side budget.
+  const scale = crop && !nativeCrop ? LOCAL_MAX_SIDE / Math.max(source.width, source.height) : undefined
   const size = scale ? { w:Math.max(1,Math.round(source.width*scale)),h:Math.max(1,Math.round(source.height*scale)) }
     : fitSize(source.width, source.height, LOCAL_MAX_SIDE)
   const canvas = document.createElement('canvas')
@@ -68,7 +71,7 @@ function renderLocalLabel(image: CanvasImageSource, width: number, height: numbe
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, size.w, size.h)
   ctx.drawImage(image, source.x, source.y, source.width, source.height, 0, 0, size.w, size.h)
-  if (!enhanced) return canvas.toDataURL('image/jpeg', 0.92)
+  if (!enhanced) return nativeCrop ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.92)
   const pixels = ctx.getImageData(0, 0, size.w, size.h)
   normalizeLabelPixels(pixels.data, size.w, size.h)
   ctx.putImageData(pixels, 0, 0)
@@ -76,7 +79,7 @@ function renderLocalLabel(image: CanvasImageSource, width: number, height: numbe
   return canvas.toDataURL('image/png')
 }
 
-async function prepareLocal(file: File, enhanced: boolean, crop?: LabelCrop): Promise<string> {
+async function prepareLocal(file: File, enhanced: boolean, crop?: LabelCrop, nativeCrop = false): Promise<string> {
   let bitmap: ImageBitmap
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
@@ -86,13 +89,16 @@ async function prepareLocal(file: File, enhanced: boolean, crop?: LabelCrop): Pr
       const image = new Image()
       image.src = url
       await image.decode()
-      return renderLocalLabel(image, image.naturalWidth, image.naturalHeight, enhanced, crop)
+      return renderLocalLabel(image, image.naturalWidth, image.naturalHeight, enhanced, crop, nativeCrop)
     } finally { URL.revokeObjectURL(url) }
   }
-  try { return renderLocalLabel(bitmap, bitmap.width, bitmap.height, enhanced, crop) }
+  try { return renderLocalLabel(bitmap, bitmap.width, bitmap.height, enhanced, crop, nativeCrop) }
   finally { bitmap.close() }
 }
 
 /** Local OCR is not constrained by the cloud upload size. Keep more label detail. */
 export const prepareLocalLabelImage = (file: File, crop?: LabelCrop) => prepareLocal(file, false, crop)
 export const prepareEnhancedLocalLabelImage = (file: File, crop?: LabelCrop) => prepareLocal(file, true, crop)
+
+/** A user-selected title line is read once, without artificial enlargement. */
+export const prepareSelectedTitleImage = (file: File, crop: LabelCrop) => prepareLocal(file, false, crop, true)
