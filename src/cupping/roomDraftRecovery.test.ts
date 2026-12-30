@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { blankCva } from './cva'
-import { collectClosedRoomDrafts, isExpiredRoom, readSavedRoomDraft } from './roomDraftRecovery'
+import { collectClosedRoomDrafts, isExpiredRoom, isUnsubmittedRoom, readSavedRoomDraft } from './roomDraftRecovery'
 import { roomCredential } from './roomClient'
 
 const A='a'.repeat(32)
@@ -57,4 +57,17 @@ describe('local expired room draft recovery',()=>{
     expect(collectClosedRoomDrafts()).toEqual([])
     expect([...values]).toEqual(before)
   })
+})
+
+it('direct terminal recovery applies only to the exact known unsubmitted guest room',()=>{
+  const values=stub({['bm-room-session:'+A]:credential,['bm-room-draft:'+A]:raw,['bm-room-ended:'+A]:'unsubmitted',
+    ['bm-room-session:'+B]:credential,['bm-room-draft:'+B]:raw,['bm-room-ended:'+B]:'cancelled',
+    ['bm-room-draft:'+C]:raw,['bm-room-ended:'+C]:'unsubmitted',
+    ['bm-room-session:'+D]:JSON.stringify({kind:'host',key:'f'.repeat(32)}),['bm-room-draft:'+D]:raw,['bm-room-ended:'+D]:'unsubmitted'})
+  expect(isUnsubmittedRoom(A)).toBe(true)
+  expect(isUnsubmittedRoom(B)).toBe(false);expect(isUnsubmittedRoom(C)).toBe(false);expect(isUnsubmittedRoom(D)).toBe(false)
+  expect(isUnsubmittedRoom('invalid')).toBe(false)
+  expect(readSavedRoomDraft(A)?.raw).toBe(raw)
+  expect(collectClosedRoomDrafts()).toEqual([{id:A,names:['Кения'],reason:'unsubmitted'}])
+  expect(values.get('bm-room-draft:'+A)).toBe(raw)
 })

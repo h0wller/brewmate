@@ -1713,3 +1713,67 @@ test('named room blind until reveal · long names and two lots at 320px',async({
     await noOverflow()
   } finally {await context.close()}
 })
+
+test('unsubmitted guest can recover own card directly after known partial reveal and offline room reload',async({page:host,browser},info)=>{
+  const contexts=await Promise.all([1,2].map(()=>browser.newContext({viewport:{width:390,height:844},hasTouch:true,acceptDownloads:true,serviceWorkers:'block'})))
+  try{
+    await host.goto('/#/cupping')
+    const entry=host.getByRole('region',{name:'Начать каппинг'})
+    await entry.getByRole('radio',{name:/SCA-104/}).check()
+    await entry.getByRole('button',{name:'Настроить комнату'}).click()
+    await entry.getByRole('combobox',{name:'Число лотов'}).selectOption('1')
+    await entry.getByRole('textbox',{name:'Лот 1',exact:true}).fill('Кения')
+    await entry.getByRole('spinbutton',{name:'Число дегустаторов'}).fill('2')
+    await entry.getByRole('checkbox',{name:'Я тоже оцениваю кофе'}).uncheck()
+    await entry.getByRole('button',{name:'Создать комнату'}).click()
+    const invite=await readInvite(host),[guest,pending]=await Promise.all(contexts.map(c=>c.newPage()))
+    for(const [page,name] of [[guest,'Сдал оценку'],[pending,'Не успел']] as const){
+      await page.goto(invite);await page.getByRole('textbox',{name:'Имя или псевдоним'}).fill(name)
+      await page.getByRole('button',{name:'Войти участником'}).click()
+      await expect(page.getByText('Вы в комнате. Ожидаем ведущего.')).toBeVisible()
+    }
+    await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible();await host.getByRole('button',{name:'Начать каппинг'}).click()
+    await expect(pending.getByRole('region',{name:'Ваши оценки'})).toBeVisible();await scoreScales(pending).first().selectOption('9')
+    await reachFinal(host);await ballot(guest,'5',undefined,['Кения'])
+    await expect(host.getByText('Финальные карточки: 1 из 2')).toBeVisible()
+    const id=pending.url().split('/').at(-1)!,draft='bm-room-draft:'+id,ended='bm-room-ended:'+id
+    const raw=await pending.evaluate(k=>localStorage.getItem(k),draft);expect(raw).toBeTruthy();expect(JSON.parse(raw!)[0].quality[0]).toBe(9)
+    host.once('dialog',dialog=>dialog.accept());await host.getByRole('button',{name:'Завершить без оставшихся оценок'}).click()
+    await expect(pending.getByText('Ваша карточка не была отправлена до завершения.')).toBeVisible()
+    await expect.poll(()=>pending.evaluate(k=>localStorage.getItem(k),ended)).toBe('unsubmitted')
+    await expect(host.getByRole('region',{name:'Итоги сессии'})).toContainText('В итогах 1 из 2 карточек.')
+    await expect(guest.getByRole('region',{name:'Итоги сессии'})).toBeVisible()
+    const snapshot=()=>pending.evaluate(()=>Object.fromEntries(Object.keys(localStorage).sort().map(k=>[k,localStorage.getItem(k)])))
+    const before=await snapshot()
+    // Only the room API is offline: the shell loads normally; no server or
+    // storage mutation, no fabricated terminal marker.
+    let requests=0
+    await pending.context().route('**/api/cupping-room?*',route=>{
+      if(new URL(route.request().url()).searchParams.get('path')==='/rooms/'+id){requests++;return route.abort('failed')}
+      return route.continue()
+    })
+    await pending.reload()
+    await expect.poll(()=>requests,{timeout:12_000}).toBeGreaterThan(0)
+    await expect(pending.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+    await expect(pending.getByRole('button',{name:'Отправить оценки'})).toHaveCount(0)
+    await pending.screenshot({path:info.outputPath('offline-direct.png'),fullPage:true})
+    console.log(JSON.stringify({requests,ended:await pending.evaluate(k=>localStorage.getItem(k),ended),text:await pending.locator('.room-lobby').innerText(),rawUnchanged:(await snapshot())[draft]===raw}))
+    const exportButton=pending.getByRole('button',{name:'Скачать сохранённый черновик'})
+    await expect(exportButton).toBeVisible({timeout:8000})
+    const [download]=await Promise.all([pending.waitForEvent('download'),exportButton.click()])
+    expect(await readFile(await download.path(),'utf8')).toBe(raw)
+    expect(await snapshot()).toEqual(before)
+    await expect(pending.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+    await expect(pending.getByRole('button',{name:'Отправить оценки'})).toHaveCount(0)
+    // The local fallback must not replace the real online terminal snapshot.
+    await pending.context().unroute('**/api/cupping-room?*')
+    await expect(pending.getByText('Ваша карточка не была отправлена до завершения.')).toBeVisible({timeout:12_000})
+    await expect(pending.getByRole('region',{name:'Итоги сессии'})).toHaveCount(0)
+    const open=pending.getByRole('button',{name:'Открыть мою карточку'})
+    if(await open.isVisible())await open.click()
+    await expect(scoreScales(pending).first()).toHaveValue('9')
+    await expect(scoreScales(pending).first()).toBeDisabled()
+    await expect(pending.getByRole('button',{name:'Отправить оценки'})).toHaveCount(0)
+    expect(await snapshot()).toEqual(before)
+  }finally{await Promise.all(contexts.map(c=>c.close()))}
+})

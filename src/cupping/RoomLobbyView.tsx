@@ -6,7 +6,7 @@ import { RoomCvaBallot, type RoomCvaDraft } from './RoomCvaBallot'
 import { activeHostedRooms, markRoomEnded, RoomExpiredError, fetchRoom, hasRoomSession, roomCommand, roomCredential, roomAvailability, type LobbyView } from './roomClient'
 import { roomInvite } from './roomInvite'
 import { downloadText } from '../download'
-import { readSavedRoomDraft, isExpiredRoom } from './roomDraftRecovery'
+import { readSavedRoomDraft, isExpiredRoom, isUnsubmittedRoom } from './roomDraftRecovery'
 import { SavedRoomDraftDownload } from './SavedRoomDraftDownload'
 import { roomLotCardCount, roomResultsCoverage, roomResultsText } from './roomResultsText'
 import { saveRoomReport } from './roomReportArchive'
@@ -210,7 +210,8 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   const view = snapshot?.view
   const [expired,setExpired] = useState(() => isExpiredRoom(id))
   const hasResults = Boolean(view?.results || view?.descriptiveResults)
-  const closed = Boolean(view?.revealed || view?.cancelled || hasResults || expired)
+  const localUnsubmitted = !view && isUnsubmittedRoom(id)
+  const closed = Boolean(view?.revealed || view?.cancelled || hasResults || expired || localUnsubmitted)
   const [openPanel,setPanel] = useState<'stages'|'results'>()
   const [earlier,setEarlier] = useState<0|2>()
   const submitHintId = useId()
@@ -539,6 +540,18 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
       <p>Ваши сохранённые оценки можно скачать на это устройство, но отправить их в закрытую комнату нельзя.</p>
       <SavedRoomDraftDownload id={id} lots={view?.lots} />
     </section>}
+    <button type="button" className="btn" disabled={draftPending || busy} onClick={onBack}>Вернуться к каппингам</button>
+  </section>
+  // A prior terminal snapshot left a validated guest marker. Recover the
+  // local card while the server is unreachable, without inferring results
+  // or preventing the existing online snapshot from taking over.
+  if (localUnsubmitted) return <section className="room-lobby">
+    <h1>Карточка не отправлена</h1>
+    <p>Комната завершена без вашей оценки. Отправить её уже нельзя.</p>
+    {readSavedRoomDraft(id) ? <section aria-label="Сохранённый черновик">
+      <p>Можно скачать свою локальную карточку без подключения.</p>
+      <SavedRoomDraftDownload id={id} />
+    </section> : <p>Не удалось прочитать собственный черновик. Исходные данные не изменены.</p>}
     <button type="button" className="btn" disabled={draftPending || busy} onClick={onBack}>Вернуться к каппингам</button>
   </section>
   const activeStage = view?.phase === 'running' && !closed && stage !== undefined

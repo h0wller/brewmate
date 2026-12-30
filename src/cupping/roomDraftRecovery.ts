@@ -17,6 +17,12 @@ export function isExpiredRoom(id:string):boolean {
   catch { return false }
 }
 
+/** A previously acknowledged partial reveal is local terminal evidence only. */
+export function isUnsubmittedRoom(id:string):boolean {
+  try { return hasLocalGuestSession(id) && localStorage.getItem(endedPrefix+id) === 'unsubmitted' }
+  catch { return false }
+}
+
 /** No server data or credentials in the export. Preserve the exact existing
  * local bytes, not a reconstruction or a newly associated guest draft. */
 export function readSavedRoomDraft(id:string,lots?:readonly string[]) {
