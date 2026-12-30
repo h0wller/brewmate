@@ -12,6 +12,18 @@ const row = (a: BrewLog, b: BrewLog, label: string) =>
   compareCups(a, b).rows.find(x => x.label === label)
 
 describe('compare two cups', () => {
+  it('distinguishes Moccamaster planned water from unsupported actual water comparison', () => {
+    const waterPlan = { name: 'План', gh: 60, alkalinity: 30, tds: 100 }
+    const a: BrewLog = { ...cup, method: 'moccamaster', waterPlan }
+    const b: BrewLog = { ...a, id: 'b', waterSnapshot: { ...waterPlan, name: 'Legacy' } }
+    const comparison = compareCups(a, b)
+    expect(comparison.water).toBeUndefined()
+    expect(comparison.context).toContain('Фактическая вода не записывается для Moccamaster; сопоставимость не подтверждена.')
+    expect(comparison.rows.some(row => row.label === 'Жёсткость GH' || row.label === 'TDS воды')).toBe(false)
+    expect(comparison.keyChanges).toEqual([])
+    expect(compareCups(cup, cup).context).not.toContain('Фактическая вода не записывается для Moccamaster; сопоставимость не подтверждена.')
+  })
+
   it('shows recorded plan differences first without mutating the source cups', () => {
     const a = Object.freeze({ ...cup })
     const b = Object.freeze({ ...cup, id: 'b', doseG: 16 })

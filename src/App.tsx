@@ -325,11 +325,13 @@ export default function App() {
     // A repeat is a new plan, not a trial or confirmation of today's actual water.
     const effectivePlan = { ...plan, waterPlan }
     const recipe = stamp({ ...effectivePlan, id: uid(), createdAt: Date.now() })
-    const linked = plan.method === 'v60' || plan.method === 'hario-switch'
+    const canReuseRepeat = plan.method === 'v60' || plan.method === 'hario-switch'
+    // Machine repeats need source lineage, not V60/Switch recipe reuse.
+    const linked = canReuseRepeat || plan.method === 'moccamaster'
     const unlink = linked ? linkSource(recipe.id, log, 'repeat') : undefined
     if (unlink === false) return 'Не удалось связать план с исходной чашкой. Проверьте хранилище.'
     const reuseSavedSwitch = plan.method === 'hario-switch' && readDecision(log) === 'Повторить'
-    const reuse = linked ? (existing: Recipe) => {
+    const reuse = canReuseRepeat ? (existing: Recipe) => {
       if (plan.method === 'hario-switch') {
         // Keep explicit “Создать рецепт” separate from reopening an already saved favourite plan.
         if (!(reuseSavedSwitch && existing.id === log.recipeId) && !isRepeatOf(existing.id, log)) return false

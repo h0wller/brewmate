@@ -317,7 +317,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     (savedAnswers.finish!==undefined&&savedAnswers.finish!=='with-timer'))
   const bodyGate=assessBodyStrengthGate(plan,tasteAnswers,timing,bodyChoice,{
     planVerified:evidence.plan?.source==='recipe-snapshot',observationAvailable:storedObservation?.kind!=='unavailable'&&!staleObservationDraft,
-    savedDisagreement:bodySavedDisagreement,
+    savedDisagreement:bodySavedDisagreement,methodTimingPriority:!!moccaUnconfirmed,
   })
   // Refusing a guided body action invalidates the ephemeral confirmation,
   // even if the same source/report bytes are later restored. Manual stays manual.

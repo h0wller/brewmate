@@ -403,24 +403,27 @@ export function proposeMoccamasterTimingRepeat(plan:RepeatPlan,timing:TasteTimin
   return repeat(context+' По таймеру нельзя измерить этапы. Повтори план без изменений; фактическую воду выбери заново. Отметь конец подачи и готовность напитка.')
 }
 
-// More body is not necessarily more perceived intensity. This narrow V60
-// conflict needs an explicit preference before the existing stronger trial.
+// More body is not necessarily more perceived intensity. These methods
+// require an explicit preference before the existing stronger trial.
 export const bodyStrengthQuestion='Крепость нравится. Хочешь более плотное ощущение во рту при той же крепости или более насыщенный напиток?'
 export const bodyStrengthChoices=[['same','Плотнее, та же крепость'],['more','Насыщеннее'],['unknown','Не уверен']] as const
 export type BodyStrengthChoice=typeof bodyStrengthChoices[number][0]
 export function hasBodyStrengthConflict(plan:RepeatPlan,answers:TasteAnswers):boolean {
-  return plan.method==='v60'&&answers.improve==='too-weak'&&answers.liked.includes('strength')
+  return (plan.method==='v60'||plan.method==='hario-switch'||plan.method==='moccamaster')&&answers.improve==='too-weak'&&answers.liked.includes('strength')
 }
 export type BodyStrengthGate={kind:'ask'|'wait'|'allow'|'timing'}|{kind:'control';reason:string}
 export function assessBodyStrengthGate(plan:RepeatPlan,answers:TasteAnswers,timing:TasteTiming,choice:BodyStrengthChoice|undefined,
-  context:{planVerified:boolean;observationAvailable:boolean;savedDisagreement:boolean}):BodyStrengthGate|undefined {
+  context:{planVerified:boolean;observationAvailable:boolean;savedDisagreement:boolean;methodTimingPriority?:boolean}):BodyStrengthGate|undefined {
   if(!hasBodyStrengthConflict(plan,answers))return undefined
-  // Do not supersede established timing and flow guards.
-  if(timing.kind==='early'||timing.kind==='overrun'||answers.flow==='timer-left-running')return {kind:'timing'}
+  // Do not supersede established timing and flow guards. The generic early
+  // repeat is V60-only; other methods with an early timer need safe control.
+  if(context.methodTimingPriority||timing.kind==='overrun'||answers.flow==='timer-left-running'||(plan.method==='v60'&&timing.kind==='early'))return {kind:'timing'}
   if(context.savedDisagreement||!context.observationAvailable)return {kind:'control',reason:'Сохранённые ответы требуют проверки. Повтори исходный план или настрой пробу вручную.'}
   if(timing.kind!=='ordinary'||!context.planVerified||(answers.flow!==undefined&&answers.flow!=='normal'))
     return {kind:'control',reason:'Сопоставимое выполнение не подтверждено. Повтори исходный план или настрой пробу вручную.'}
-  if(answers.flow===undefined)return {kind:'wait'}
+  // Switch/Moccamaster have no ordinary-flow questionnaire. Missing report
+  // is not a measured normal flow and does not become an asserted fact.
+  if(plan.method==='v60'&&answers.flow===undefined)return {kind:'wait'}
   if(choice===undefined)return {kind:'ask'}
   if(choice==='more')return {kind:'allow'}
   return {kind:'control',reason:choice==='same'
