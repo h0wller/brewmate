@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { localLabelFields, localLabelFieldsWithSources, localLabelOriginChoices } from './localLabelText'
+import { localLabelFields, localLabelFieldsWithSources, localLabelOriginChoices, manualCountryTextFromScan } from './localLabelText'
 
 describe('local label hints', () => {
   it('uses only explicit labelled lines in English and Russian', () => {
@@ -397,4 +397,10 @@ it('rejects a truncated list even with an OCR-added terminal period', () => {
 it('keeps reversed recognised additive but not an unrecognised base qualifier', () => {
   expect(localLabelFields('Обработка: анаэробная+натуральная').process).toBe('natural-anaerobic')
   expect(localLabelFields('Обработка: натуральная лактик+анаэробная').process).toBeUndefined()
+})
+
+describe('manual country text picker: literal standalone row, no provenance assertion',()=>{
+ it.each(['КОЛУМБИЯ\nCOLOMBIA GUAVA BANANA\nКастильо,Колумбия','SOYUZ - 22\nCOLOMBIA\nPINK BOURBON','SOYUZ - 22\nINDONESIA\nSUMATRA GAYO'])('returns only the literal unique country row: %s',raw=>{expect(manualCountryTextFromScan(raw)).toBe(raw.split('\n').find(x=>['КОЛУМБИЯ','COLOMBIA','INDONESIA'].includes(x)))})
+ it.each(['Кастильо,Колумбия','Variety: Bourbon,\nColombia','Катурра,\nКолумбия','Made in\nColombia','Обжарено в\nКолумбия','COLOMBIA\nETHIOPIA','COLOMBIA\nRegion: Oromia, Ethiopia','PYAHAA','COLOMBIA PINK BOURBON','MOCHA ITALIA','COLOMBIA.','Region: Colombia\nCOLOMBIA','Process: natural\nColombia'])('refuses context, conflicts, variants and guessed partials: %s',raw=>expect(manualCountryTextFromScan(raw)).toBeUndefined())
+ it('does not trust a truncated final row',()=>{const raw='x'.repeat(7991)+'\nCOLOMBIA';expect(raw.length).toBe(8000);expect(manualCountryTextFromScan(raw)).toBeUndefined()})
 })

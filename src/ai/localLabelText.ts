@@ -21,6 +21,8 @@ const ORIGIN_WORDS = new Set([
 // absence here means no suggestion, not a claim that the place cannot grow coffee.
 const REGION_ONLY = new Set(['sumatra','суматра','java','ява','sulawesi','сулавеси','papua','папуа','hawaii','гавайи',
   'kivu','киву','guji','гуджи','yirgacheffe','иргачефф','sidamo','сидамо','harar','харар','aceh','ачех','antigua','антигуа'])
+/** Existing coffee-region vocabulary; not a claim about a brand or origin. */
+export const isKnownCoffeeRegion = (value:string) => REGION_ONLY.has(value.trim().toLowerCase().normalize('NFC'))
 const COUNTRY_NAMES = new Set([...ORIGIN_WORDS].filter(word => !REGION_ONLY.has(word)).concat(['etiopía','ruanda','kenia','papua new guinea','папуа новая гвинея']))
 const originHeading = /^(?:country|origin|region|origen|страна|происхождение|регион)(?:\s*\/\s*(?:country|origin|orig|region|origen))?\s*[:：?!]?$/iu
 const nonOriginHeading = /^(?:roast(?:ed|ing)?|made|packed|distributed|imported|sold|tasting notes?|обжарено|упаковано|произведено)(?:\s+(?:in|by|в))?\s*[:：?!]?$/iu
@@ -47,6 +49,28 @@ export function localLabelOriginChoices(text: string): LabelOriginChoice[] {
     if (!found.has(key) || labelled) found.set(key,{value,source:labelled ? previous + '\n' + line : line})
   }
   return [...found.values()]
+}
+
+/** A manually selectable literal, not a structured origin proposal. Reject
+ * competing/explicit provenance and obvious preceding non-origin contexts. */
+export function manualCountryTextFromScan(raw:string):string|undefined {
+  const rows=raw.split(/\r?\n/u)
+  // The experimental raw display is capped at 8000 characters; the last
+  // row might be incomplete even if its visible substring matches a country.
+  if(raw.length>=8000&&!raw.endsWith('\n'))rows.pop()
+  const lines=rows.map(row=>row.trim()).filter(Boolean)
+  const explicit=/^(?:country|origin|origen|region|страна|происхождение|регион)(?!\p{L})/iu
+  if(lines.some(line=>explicit.test(line)))return
+  const nonOrigin=/^(?:roast(?:ed|ing)?|made|packed|distributed|imported|sold|brand|variet(?:y|al|ies)|process(?:ing)?|blend|ingredients|сорт|разновидность|обработка|обжар\p{L}*|произвед\p{L}*|упак\p{L}*|импорт\p{L}*|купаж|состав|бренд)(?!\p{L})/iu
+  const found=new Map<string,string>()
+  for(const [i,row] of lines.entries()) {
+    if(!knownCountry(row))continue
+    const previous=lines[i-1]??''
+    if(nonOrigin.test(previous)||nonOriginHeading.test(previous)||/[,;\/+&]$/u.test(previous))return
+    const key=row.toLowerCase().normalize('NFC')
+    if(!found.has(key))found.set(key,row)
+  }
+  return found.size===1?[...found.values()][0]:undefined
 }
 
 const VARIETY_WORDS = new Set([

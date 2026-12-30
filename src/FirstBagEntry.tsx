@@ -2,16 +2,20 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { BEAN_PROCESSES } from './beans/processLabel'
 import { VarietalOptions } from './beans/VarietalOptions'
 import { LabelCropEditor } from './beans/LabelCropEditor'
-import { type LabelCrop, fullLabelCrop } from './ai/labelCrop'
+import { inspectExperimentalImage } from './ai/experimentalImageAdmission'
+import { type LabelCrop, fullLabelCrop, validLabelCrop } from './ai/labelCrop'
 import { BeanElevationField } from './beans/BeanElevationField'
 import { formatBeanElevation, parseBeanElevation } from './beans/beanFacts'
 import { type PackageLabel } from './ai/packageLabel'
+import { manualCountryTextFromScan } from './ai/localLabelText'
 import { evidenceNames, evidenceOrigins, evidenceText, recordLabelRead, type LabelScanEvidence } from './ai/labelScanEvidence'
 import { compactLabelDraft, emptyLabelReview, editLabelReview, mergeLabelReview, replaceLabelPhoto } from './ai/compactLabelDraft'
 import { englishProcessLabels, firstBagMessages, previewLocale } from './i18n/firstBagMessages'
 import { setFirstBagActivity } from './pwa/firstBagActivity'
 import './firstBag.css'
 import { Icon } from './ui/shell/Icon'
+import type { ExperimentalChoice } from './ai/paddleLabelExperiment'
+const PADDLE_EXPERIMENT = import.meta.env.VITE_BM_PADDLE_EXPERIMENT === '1'
 
 export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   onConfirm: (label: PackageLabel) => Promise<boolean>
@@ -21,6 +25,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   const locale = previewLocale(window.location.search)
   const en = locale === 'en'
   const m = firstBagMessages[locale]
+  const experimentalCropLabel = en ? 'Experimental scan of selected area (38 MB first use)' : 'Новое распознавание выделенного (эксперимент, 38 МБ при первом запуске)'
   const id = useId()
   const capture = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
@@ -34,6 +39,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   const generation = useRef(0)
   const run = useRef<AbortController | null>(null)
   const touched = useRef(new Set<keyof PackageLabel>())
+  const confirmedPhotoFields = useRef(new Set<keyof PackageLabel>())
   const [open, setOpen] = useState(false)
   const [review, setReview] = useState(emptyLabelReview)
   const label = review.label
@@ -48,10 +54,13 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   const [saving, setSaving] = useState(false)
   const saveLock = useRef(false)
   const [scanEvidence,setScanEvidence] = useState<LabelScanEvidence>([])
-  const raw = evidenceText(scanEvidence, en)
+  const [experimentalRaw,setExperimentalRaw] = useState<string|null>(null)
+  const [experimentalFresh,setExperimentalFresh] = useState(false)
+  const raw = experimentalRaw ?? evidenceText(scanEvidence, en)
   const suggestions = evidenceNames(scanEvidence)
   const [status, setStatus] = useState('')
   const [scanned, setScanned] = useState(false)
+  const [experimental, setExperimental] = useState<ExperimentalChoice[]>([])
   const [scanHasName, setScanHasName] = useState(false)
   const [copyState, setCopyState] = useState<'idle' | 'done' | 'failed'>('idle')
 
@@ -71,6 +80,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   const reset = () => {
     stopScan()
     touched.current.clear()
+    confirmedPhotoFields.current.clear()
     setReview(emptyLabelReview())
     setElevationText('')
     setHeightTouched(false)
@@ -79,7 +89,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
     photoSize.current = null
     setEditingPhoto(false)
     setCrop(undefined)
-    setScanEvidence([])
+    setScanEvidence([]); setExperimental([]); setExperimentalRaw(null)
     setStatus('')
     setScanned(false)
     setScanHasName(false)
@@ -93,27 +103,44 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
     onCancel?.()
     if (!onCancel) requestAnimationFrame(() => manualButton.current?.focus())
   }
+  const clearPhotoReview = () => {
+    confirmedPhotoFields.current.clear()
+    const edited = new Set(touched.current)
+    setReview(previous => replaceLabelPhoto(previous, edited))
+    if (!edited.has('elevationM')) setElevationText('')
+  }
   const manual = () => {
     start()
     requestAnimationFrame(() => nameInput.current?.focus())
   }
-  const select = (file?: File) => {
+  const select = async (file?: File) => {
     if (!file || saveLock.current) return
     stopScan()
     start()
-    const edited = new Set(touched.current)
-    setReview(previous => replaceLabelPhoto(previous, edited))
-    if (!edited.has('elevationM')) setElevationText('')
-    setPhoto({ file, url: URL.createObjectURL(file) })
+    clearPhotoReview()
+    const request = generation.current
+    if (PADDLE_EXPERIMENT) setPhoto(null)
     setPreviewFailed(false)
     photoSize.current = null
     setEditingPhoto(false)
     setCrop(undefined)
-    setScanEvidence([])
+    setScanEvidence([]); setExperimental([]); setExperimentalRaw(null)
     setScanned(false)
     setScanHasName(false)
     setStatus('')
     setCopyState('idle')
+    if (PADDLE_EXPERIMENT) {
+      // Preview itself decodes the original; admit input before creating its URL.
+      const admission = await inspectExperimentalImage(file)
+      if (request !== generation.current || saveLock.current) return
+      if (!admission.ok) {
+        setStatus(admission.reason==='bytes'||admission.reason==='dimensions'
+          ? (en?'Photo exceeds the experimental scan budget (16 MP, 16 MiB, 6000 px). Choose a smaller JPEG/PNG or enter manually.':'Фото слишком большое для нового OCR (16 Мп, 16 МиБ, 6000 px). Выбери меньший JPEG/PNG или введи вручную.')
+          : (en?'Experimental scan accepts static JPEG or PNG. Choose another photo or enter manually.':'Новый OCR принимает обычный JPEG или PNG. Выбери другое фото или введи вручную.'))
+        return
+      }
+    }
+    setPhoto({ file, url: URL.createObjectURL(file) })
   }
   const update = (patch: Partial<PackageLabel>) => {
     for (const key of Object.keys(patch) as (keyof PackageLabel)[]) touched.current.add(key)
@@ -125,6 +152,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
     const controller = new AbortController()
     run.current = controller
     setBusy(true)
+    setExperimental([]); setExperimentalRaw(null)
     setStatus('')
     try {
       const jpeg = await import('./ai/localLabelImage')
@@ -154,8 +182,9 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
       if (found) {
         // Draft suggestions are only merged into untouched, empty fields.
         const edited = new Set(touched.current)
+        const nameConfirmedFromPhoto = confirmedPhotoFields.current.has('name')
         setReview(prev => {
-          if (titleOnly && draft.name && prev.fromOcr.has('name') && !edited.has('name')) {
+          if (titleOnly && draft.name && prev.fromOcr.has('name') && !edited.has('name') && !nameConfirmedFromPhoto) {
             return { ...prev, label: { ...prev.label, name: draft.name } }
           }
           return mergeLabelReview(prev, draft, edited)
@@ -176,9 +205,59 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
       }
     }
   }
-  const originCandidates = !busy && raw ? evidenceOrigins(scanEvidence) : []
+  const scanPaddle = async (region: LabelCrop | null | undefined = crop) => {
+    if (!PADDLE_EXPERIMENT || !photo || run.current || saveLock.current || region && !validLabelCrop(region)) return
+    const request = ++generation.current
+    const controller = new AbortController()
+    run.current = controller
+    setBusy(true); setExperimental([]); setExperimentalFresh(false); setExperimentalRaw(previous => region ? '' : previous ?? ''); setCopyState('idle'); setStatus('')
+    try {
+      // Only a selected crop is prepared. The full photo reaches the runtime byte-for-byte.
+      let input = photo.file
+      if (region) {
+        const { prepareLocalLabelImage } = await import('./ai/localLabelImage')
+        if (request !== generation.current) return
+        const jpeg = await prepareLocalLabelImage(photo.file, region)
+        if (request !== generation.current) return
+        const bytes = Uint8Array.from(atob(jpeg.slice(jpeg.indexOf(',') + 1)), char => char.charCodeAt(0))
+        input = new File([bytes], 'label-crop.jpg', { type: 'image/jpeg' })
+      }
+      const module = await import('./ai/paddleLabelExperiment')
+      if (request !== generation.current) return
+      const result = await module.scanExperimentalLabel(input, controller.signal)
+      if (request !== generation.current) return
+      setCopyState('idle'); setExperimentalRaw(result.text); setExperimentalFresh(true)
+      setExperimental(result.choices)
+      setStatus(en ? 'Review the suggestions. Nothing was filled automatically.' : 'Проверь предложения. Поля не заполнены автоматически.')
+    } catch {
+      if (request === generation.current) setStatus(en ? 'Experimental scan unavailable. Use the regular scan or enter manually.' : 'Экспериментальное чтение недоступно. Используй обычное чтение или ручной ввод.')
+    } finally {
+      if (request === generation.current) { run.current=null; setBusy(false) }
+    }
+  }
+  const selectCrop = (region: LabelCrop) => {
+    const full = region.x === fullLabelCrop.x && region.y === fullLabelCrop.y && region.w === fullLabelCrop.w && region.h === fullLabelCrop.h
+    // A selected crop changes the evidence scope even if decoding fails
+    // or the user stops the scan. Already confirmed fields are kept.
+    setScanEvidence([]); setExperimental([]); setExperimentalRaw(null)
+    setCopyState('idle'); setScanned(false); setScanHasName(false)
+    setCrop(full ? undefined : region)
+    setEditingPhoto(false)
+    return full ? null : region
+  }
+  const applyExperimental = (choice: ExperimentalChoice) => {
+    if (!choice.patch || busy || saving || touched.current.has(choice.field) || label[choice.field] || choice.field==='elevationM' && elevationText.trim()) return
+    confirmedPhotoFields.current.add(choice.field)
+    const edited = new Set(touched.current)
+    setReview(previous => mergeLabelReview(previous, {...previous.label,...choice.patch}, edited))
+    if (choice.patch.elevationM) setElevationText(formatBeanElevation(choice.patch.elevationM))
+    setExperimental(previous => previous.filter(item => item.field !== choice.field))
+  }
+  const originCandidates = !busy && raw && experimentalRaw===null ? evidenceOrigins(scanEvidence) : []
   const originChoices = !label.origin.trim() && !touched.current.has('origin') ? originCandidates : []
-  const nameChoices = !busy && !label.name.trim() && raw
+  const manualCountryText = PADDLE_EXPERIMENT && !busy && experimentalFresh && experimentalRaw && !label.origin.trim() && !touched.current.has('origin') && !experimental.some(item=>item.field==='origin')
+    ? manualCountryTextFromScan(experimentalRaw) : undefined
+  const nameChoices = !busy && !label.name.trim() && raw && experimentalRaw===null
     ? suggestions.filter(row => !originCandidates.some(choice => choice.value.toLowerCase() === row.trim().replace(/\.$/u,'').toLowerCase()))
     : []
   const elevationM = parseBeanElevation(elevationText)
@@ -196,9 +275,9 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   return <section className="card first-bag compact-bag" data-compact-entry={compactEntry && !open ? '' : undefined} lang={locale} aria-labelledby={id}>
     <h2 id={id}>{m.title}</h2>
     <input type="file" accept="image/*" capture="environment" hidden ref={capture}
-      onChange={e => { select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
+      onChange={e => { void select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
     <input type="file" accept="image/*" hidden ref={gallery}
-      onChange={e => { select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
+      onChange={e => { void select(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
     {!open ? compactEntry ? <div className="today-bag-actions">
       <button type="button" className="today-bag-photo" onClick={() => gallery.current?.click()} aria-label={en ? 'Add bag photo' : 'Добавить фото пачки'}><Icon name="plus" size={21} /></button>
       <button ref={manualButton} type="button" className="today-bag-manual" onClick={manual}>{m.manual}</button>
@@ -238,18 +317,9 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
       }
     }}>
       {photo && editingPhoto && !previewFailed && <LabelCropEditor src={photo.url} crop={crop} en={en}
-        onCancel={() => { setEditingPhoto(false); requestAnimationFrame(() => cropButton.current?.focus()) }} onRead={(region, titleOnly) => {
-          const full = region.x === fullLabelCrop.x && region.y === fullLabelCrop.y && region.w === fullLabelCrop.w && region.h === fullLabelCrop.h
-          // A new crop is a different evidence scope even if decoding fails
-          // or the user stops the scan before it completes.
-          setScanEvidence([])
-          setCopyState('idle')
-          setScanned(false)
-          setScanHasName(false)
-          setCrop(full ? undefined : region)
-          setEditingPhoto(false)
-          void scan(false, full ? null : region, titleOnly)
-        }} />}
+        onCancel={() => { setEditingPhoto(false); requestAnimationFrame(() => cropButton.current?.focus()) }}
+        onRead={(region, titleOnly) => { void scan(false, selectCrop(region), titleOnly) }}
+        experimental={PADDLE_EXPERIMENT ? { label: experimentalCropLabel, onRead: region => { void scanPaddle(selectCrop(region)) } } : undefined} />}
       {photo && !editingPhoto && <div className="compact-bag-photo">
         {previewFailed && !status && <p className="small">{en ? 'Could not preview the photo.' : 'Не удалось показать фото.'}</p>}
         {!previewFailed && <button type="button" ref={cropButton} className="compact-bag-photo-view" disabled={busy || saving}
@@ -263,14 +333,21 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
               {busy ? m.localBusy : scanned || status ? m.localRetry : m.localScan}
             </button>}
         </div>
+        {PADDLE_EXPERIMENT && !busy && <button type="button" className="btn secondary" disabled={saving} onClick={() => void scanPaddle()}>{crop ? experimentalCropLabel : en ? 'Experimental local scan (38 MB first use)' : 'Новое распознавание (эксперимент, 38 МБ при первом запуске)'}</button>}
         {busy ? <button type="button" className="linkBtn compact-bag-photo-secondary" onClick={() => { stopScan(); setStatus('') }}>{en ? 'Stop scanning' : 'Остановить чтение'}</button>
             : <div className="compact-bag-inline compact-bag-photo-secondary">
               <button type="button" className="linkBtn" disabled={saving} onClick={() => capture.current?.click()}>{m.retake}</button>
               <button type="button" className="linkBtn" disabled={saving} onClick={() => gallery.current?.click()}>{m.gallery}</button>
-              <button type="button" className="linkBtn" disabled={saving} onClick={() => { stopScan(); setPhoto(null); setCrop(undefined); setScanEvidence([]); setScanned(false); setScanHasName(false); setStatus('') }}>{en ? 'Remove' : 'Убрать'}</button>
+              <button type="button" className="linkBtn" disabled={saving} onClick={() => { stopScan(); if (PADDLE_EXPERIMENT) clearPhotoReview(); setPhoto(null); setCrop(undefined); setScanEvidence([]); setExperimental([]); setExperimentalRaw(null); setScanned(false); setScanHasName(false); setStatus('') }}>{en ? 'Remove' : 'Убрать'}</button>
             </div>}
       </div>}
       {photo && !editingPhoto && !busy && scanned && !scanHasName && <button type="button" className="linkBtn compact-bag-enhance" disabled={saving} onClick={() => void scan(true)}>{m.localEnhance}</button>}
+      {PADDLE_EXPERIMENT && !busy && experimental.length>0 && <section aria-label={en ? 'Experimental OCR suggestions' : 'Предложения нового OCR'} className="compact-bag-details">
+        <p className="small">{en ? 'Select only values you can verify on the label.' : 'Выбирай только то, что видно на этикетке.'}</p>
+        {experimental.map((choice,index)=><div key={index}><small>{choice.originKind==='region' ? (en?'Region on the bag':'Регион с пачки') : ({name:m.name,origin:m.origin,variety:m.variety,process:m.process,roastDate:m.roastDate,elevationM:en?'Elevation':'Высота'})[choice.field]}</small>
+          {choice.patch && !label[choice.field] && !touched.current.has(choice.field) && !(choice.field==='elevationM'&&elevationText.trim()) ? <button type="button" className="chip" disabled={saving} onClick={()=>applyExperimental(choice)}>{choice.literal}</button> : <p>{choice.literal} · {en?'Review manually':'Проверь вручную'}</p>}
+          <small>{choice.evidence}</small></div>)}
+      </section>}
       {status && <p role="status" className="compact-bag-status small">{status}</p>}
       <fieldset className="compact-bag-inputs" disabled={saving}><label>{m.name}<input ref={nameInput} value={label.name} required maxLength={120} autoComplete="off" placeholder={en ? 'e.g. Colombia Geisha' : 'Например, Колумбия Гейша'}
         onChange={e => { e.currentTarget.setCustomValidity(''); update({ name: e.target.value }) }} /></label>
@@ -287,6 +364,11 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
           update({origin:choice.value}); setStatus(''); originInput.current?.focus()
         }}><span>{choice.value}</span>{choice.source !== choice.value && <small>{choice.source}</small>}</button>)}
       </div>}
+      {manualCountryText && <details className="compact-bag-details">
+        <summary>{en?'Choose country text manually':'Выбрать страну из текста вручную'}</summary>
+        <p className="small">{en?'Check that this is where the coffee was grown, not the roaster, brand, or variety.':'Проверь, что это происхождение, а не обжарщик, бренд или разновидность.'}</p>
+        <button type="button" className="chip" onClick={()=>{update({origin:manualCountryText});setStatus('');originInput.current?.focus()}}>{manualCountryText}</button>
+      </details>}
       <details ref={details} className="compact-bag-details">
         <summary><span>{en ? 'More about the coffee (optional)' : 'Ещё о зерне (необязательно)'}</span>
           {brief.length > 0 && <small className="compact-bag-brief">{brief.join(' · ')}</small>}
