@@ -1,0 +1,38 @@
+{
+  "LICENSE.txt": {
+    "bytes": 11376,
+    "sha256": "3840c5c0c61c294264d2dd77b8777be6ddd90121ef4e0e64abcd22edea581d6e"
+  },
+  "NOTICE.txt": {
+    "bytes": 398629,
+    "sha256": "106a35ec320f07704a8b265f744905e80a77b25e3e1a6ec7ff12a280e7542e47"
+  },
+  "assets/client-inputs.json": {
+    "bytes": 608,
+    "sha256": "deeb46f3aa778b00844bc16e02d6b1eb4930abec013e1729b6e26e863c8fc9aa"
+  },
+  "assets/ort.wasm.min-DYGNMjxd.js": {
+    "bytes": 51685,
+    "sha256": "dce6801876f3f1f37c58f6511d92c8c36d07afdbc03c305c20fc89cdded3020d"
+  },
+  "assets/worker-entry-yvp9lK9U.js": {
+    "bytes": 10464381,
+    "sha256": "feff0b63be738e8c5696a55cd5ca938b8f274d4988a5372985f77b9a5e69bbf3"
+  },
+  "assets/worker-inputs.json": {
+    "bytes": 1036,
+    "sha256": "b81b5a10cb87c3a6ac251c6bdcb077575978cad34406acd096b701c170f62d77"
+  },
+  "runtime.js": {
+    "bytes": 149777,
+    "sha256": "ae36b2883c647c9869178f1e4e228b1bfc83e21eee1bcdb1b06d0fc3950edd71"
+  },
+  "wasm/ort-wasm-simd-threaded.mjs": {
+    "bytes": 24738,
+    "sha256": "30ed0b5cd1182ede931fea448afb567d4dc705ec957af09f108a2be5f770dac3"
+  },
+  "wasm/ort-wasm-simd-threaded.wasm": {
+    "bytes": 14848852,
+    "sha256": "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d"
+  }
+}

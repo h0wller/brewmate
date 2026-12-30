@@ -1,0 +1,14 @@
+{
+  "PP-OCRv5_mobile_det_onnx": {
+    "revision": "e6f4fa85f00e168c862bc462aebca69eef9b3d3d",
+    "inference.onnx": null,
+    "inference.yml": null,
+    "tarSha256": null
+  },
+  "cyrillic_PP-OCRv5_mobile_rec_onnx": {
+    "revision": "2cef88145434beb8afa9dd82d77d799eb1ad7b29",
+    "inference.onnx": null,
+    "inference.yml": null,
+    "tarSha256": null
+  }
+}

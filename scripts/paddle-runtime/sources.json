@@ -1,0 +1,206 @@
+{
+  "src/index.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/index.ts",
+    "b74e0208ae4d13a6a6f861d6790f43f09224d11dacb0416f82ce9c59f0a38ed0"
+  ],
+  "src/models/common.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/models/common.ts",
+    "d50f7b740c1f8966c7b8c99b84c3ae0e688a0fe73966486efd4116d845cc4496"
+  ],
+  "src/models/det.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/models/det.ts",
+    "8ea4378c7cda0df51b605eacdd91aca9a4ea77025ff34dcb4d8d20a00ec6e5e7"
+  ],
+  "src/models/index.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/models/index.ts",
+    "0afcd4f795ff14afe644c1f88e9cb0eb3d9db4d25b3f41dd50868384bd2ee47d"
+  ],
+  "src/models/infer.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/models/infer.ts",
+    "e9b2cdad10457ddf5c75a803940db7e861e94a0e9cc60b4826c40e1da468bf2b"
+  ],
+  "src/models/rec.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/models/rec.ts",
+    "cbf13aa70e340fb9db2eaa6db368999415f9f46dcbc6d29d2ecf6f8acf7cdbdc"
+  ],
+  "src/pipelines/index.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/pipelines/index.ts",
+    "7d2d4a058267ed3ba25e3a1cc24f6d3db5588a69ee4969455f4bd7da2bdfe529"
+  ],
+  "src/pipelines/ocr/config.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/pipelines/ocr/config.ts",
+    "01956c487715ea5dd9a938b691b0816f4277de4deb797f403d7060e7441dfead"
+  ],
+  "src/pipelines/ocr/core.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/pipelines/ocr/core.ts",
+    "4fdb157717f433fef9b28d2fcc0565f685134d2b770cacf879315111a637706a"
+  ],
+  "src/pipelines/ocr/crop.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/pipelines/ocr/crop.ts",
+    "9a2ca52e86d32dc55ef493afff70ba900bc63b815f1ebee9a79c393f5f431b1d"
+  ],
+  "src/pipelines/ocr/default-config.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/pipelines/ocr/default-config.ts",
+    "6ce361b5762b02258c03622821526497765b0afa5a42879a7fffa907e12db015"
+  ],
+  "src/pipelines/ocr/index.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/pipelines/ocr/index.ts",
+    "11c6fdb0682b34abbd915969bb839831b97a36945b327617e21d260ceadca4c7"
+  ],
+  "src/pipelines/ocr/runtime-params.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/pipelines/ocr/runtime-params.ts",
+    "8272f83ff945df9184018674a4276bb92e492565fd61bdda02cd844246a7974b"
+  ],
+  "src/pipelines/ocr/shared.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/pipelines/ocr/shared.ts",
+    "ca15dfdbbbb537338bfc7f47f23c0f0dcb652689a1d8596ae7e4232537078cfa"
+  ],
+  "src/pipelines/ocr/worker-backed.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/pipelines/ocr/worker-backed.ts",
+    "81ce1f74fbace5909a3ac39f660037778c7684f26a2653f61a479b2650ff6839"
+  ],
+  "src/pipelines/ocr/worker-entry.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/pipelines/ocr/worker-entry.ts",
+    "44ee654f54c9ec80b556b182e09dc94f6fc8257a298482430c6b8497fa2a9388"
+  ],
+  "src/platform/browser.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/platform/browser.ts",
+    "a0c76ba05de4f5e6a73d759de7b9ac00b366213bd284333bd2272c3a181d6a11"
+  ],
+  "src/platform/worker.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/platform/worker.ts",
+    "e6d926338feafbda3d6c228dd28edc04fa4ae8814c3fff8a6628c2ddc905a396"
+  ],
+  "src/resources/index.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/resources/index.ts",
+    "f6fa0e592dabdc094695bd5dd440cf241a592f4624a1213768a30b0c060d0b8d"
+  ],
+  "src/resources/model-asset.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/resources/model-asset.ts",
+    "4e79fb183ee8cdf5332b18c3db2a7f751c24415e86a11f5e732af54e1eac94b7"
+  ],
+  "src/resources/tar.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/resources/tar.ts",
+    "8bc88c5834cd2cc3475b4ac4cfe88aee6098a362e5f71955303b396cc7f67b3f"
+  ],
+  "src/runtime/index.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/runtime/index.ts",
+    "da55a81307b5df56459cef407858ebf3a6b198c9dbee4a7b9ba75c3618783575"
+  ],
+  "src/runtime/opencv.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/runtime/opencv.ts",
+    "7ff0d53096a1c423315feca8ea59c7349b85f15254ab855de7d5d54f7afdb8bf"
+  ],
+  "src/runtime/ort.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/runtime/ort.ts",
+    "cfad473a5b42bbb04d6d501cb7257ecf6a2827fec4555e31a9e09098f4f3a866"
+  ],
+  "src/types/clipper-lib.d.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/types/clipper-lib.d.ts",
+    "36599b30cfd47133195bec61e2444f5b67b6e4217318c960e88e20cb346ada58"
+  ],
+  "src/types/index.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/types/index.ts",
+    "a924aa8ca4e1687974816c6f37066313e3aef6d22fe23f0d50509162e1604916"
+  ],
+  "src/types/opencv.d.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/types/opencv.d.ts",
+    "115ab7cbbf6791b6fff62bcd72ff96d6a65e5ea497b5c6eaea4d436c23824b91"
+  ],
+  "src/utils/common.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/utils/common.ts",
+    "a1530a3aaa5c16553ace4d28b3a9fa093fa03778bfc863ab53f6e8c27e6b98d8"
+  ],
+  "src/viz/canvas-factory.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/viz/canvas-factory.ts",
+    "bfe303cabad55558ed100e50cb6ba37f7955416912a5d1e9ba39d1fcc2093181"
+  ],
+  "src/viz/color.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/viz/color.ts",
+    "d69789a8979dfdeeae23dc38bc14fedce66c546ff150e3b9b8c193d3f0996b44"
+  ],
+  "src/viz/font.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/viz/font.ts",
+    "9cf722de0c1979dd90e13368cefabb85f320d3bc275ca9e03b07f805858b22ce"
+  ],
+  "src/viz/index.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/viz/index.ts",
+    "58c9f67de68287d9d4f176554c73bcb0a4ff427248c859053cf55b37609f9160"
+  ],
+  "src/viz/ocr/draw-boxes.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/viz/ocr/draw-boxes.ts",
+    "f3c35df6827afc12e952704e1a871ae8e609bd20bf811353570ca20836131080"
+  ],
+  "src/viz/ocr/draw-text.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/viz/ocr/draw-text.ts",
+    "9fa24ec15eec7abfeb20aad3a7bf8df7262311bbcf5556e70f5a23a8c33843ce"
+  ],
+  "src/viz/ocr/renderer.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/viz/ocr/renderer.ts",
+    "224a10e12e6e2c4fe879f6872fdac19bb226148202fae69c86423dddb2d57d57"
+  ],
+  "src/viz/ocr/side-by-side.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/viz/ocr/side-by-side.ts",
+    "75ef8098abefb06902b737ac26ffedd459c46bca7a524e4698e6b0cf2ca6d345"
+  ],
+  "src/viz/ocr/types.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/viz/ocr/types.ts",
+    "482aa9c8ef0ddad2b7f2ccc693cb6442ce7d40c79619260e77c9baa6d88fb5bf"
+  ],
+  "src/viz/types.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/viz/types.ts",
+    "9406de6fb0fd84ec1a39fc4dda06d9a9e53886fd42f276b1400defd6e8e4bff3"
+  ],
+  "src/worker/client.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/worker/client.ts",
+    "4795e7c4698b01c8565cb45e8546cf7e851ea7643827e51ad3dcb7b93686dc47"
+  ],
+  "src/worker/entry.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/worker/entry.ts",
+    "05eb78af8c90deb19f936ed9ea6b17f01d4dc9cdb34ca7b764afe7faffb3f256"
+  ],
+  "src/worker/protocol.ts": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/paddleocr-js/packages/core/src/worker/protocol.ts",
+    "6a6088623b6b68a5357b0788ca2134ffb175e39335a5e8ff3bdb107ca63e90dd"
+  ],
+  "notices/Paddle-LICENSE": [
+    "PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/LICENSE",
+    "3840c5c0c61c294264d2dd77b8777be6ddd90121ef4e0e64abcd22edea581d6e"
+  ],
+  "notices/ORT-LICENSE": [
+    "microsoft/onnxruntime/6af1a932e2286d5c58166085d24c68783033edee/LICENSE",
+    "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+  ],
+  "notices/ORT-ThirdPartyNotices": [
+    "microsoft/onnxruntime/6af1a932e2286d5c58166085d24c68783033edee/ThirdPartyNotices.txt",
+    "143764b952fdb1a7c69ce653bfba74a7744d6a8a573bfb73e235fba356c83de3"
+  ],
+  "notices/OpenCV-LICENSE": [
+    "opencv/opencv/71d3237a093b60a27601c20e9ee6c3e52154e8b1/LICENSE",
+    "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  ],
+  "notices/OpenCV-zlib": [
+    "opencv/opencv/71d3237a093b60a27601c20e9ee6c3e52154e8b1/3rdparty/zlib/README",
+    "d106dcdb2a0b3087cb3a2380b9f00a0bbadc7eb835cd80408f94a2d78d69727d"
+  ],
+  "notices/OpenCV-protobuf": [
+    "opencv/opencv/71d3237a093b60a27601c20e9ee6c3e52154e8b1/3rdparty/protobuf/LICENSE",
+    "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d"
+  ],
+  "notices/OpenCV-flatbuffers": [
+    "opencv/opencv/71d3237a093b60a27601c20e9ee6c3e52154e8b1/3rdparty/flatbuffers/LICENSE.txt",
+    "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  ],
+  "notices/OpenCV-openjpeg": [
+    "opencv/opencv/71d3237a093b60a27601c20e9ee6c3e52154e8b1/3rdparty/openjpeg/LICENSE",
+    "a6af136f3e15038a666b61f376612a07d9a4e48cb7c01adbf3e33b3f14ab49b6"
+  ],
+  "notices/Clipper-Boost": [
+    "boostorg/boost/65c1319bb92fe7a9a4abd588eff5818d9c2bccf9/LICENSE_1_0.txt",
+    "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
+  ],
+  "notices/JSBN-reference": [
+    "andyperlitch/jsbn/038459dc74668bfb43b45d78b33ffc9c8e7bf34a/LICENSE",
+    "e0e396530fd1624126e9a7e0df94811e4062e03baeccb07bc33c934b0fd93a85"
+  ]
+}
