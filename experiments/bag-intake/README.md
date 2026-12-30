@@ -39,3 +39,33 @@ BM_CHROMIUM_PATH can select a system Chromium. The harness opens a seeded
 journal entry and reports button availability. It exercises the pilot by
 direct import through Vite, with two IDB connections, then reopens the store.
 It does not simulate a product button, actual backup restore or journal deletion.
+
+## Backup checkpoint after 55c78c2
+
+The IDB pilot above remains isolated. No production records are migrated.
+A future local command must use the journal mutation lock and a single
+brewmate.bag-ledger.v1 localStorage value containing a nonempty JSON event array.
+There is no consumption UI, cloud writer or automatic debit.
+
+Settings wraps a normal export only when that key exists. Outer measurement
+backup version 4 carries the original wire and ledger as strings. Earlier
+readers reject this version. Legacy imports leave local inventory untouched.
+The application replays both histories and accepts only equality or forward
+extension. A missing cup is allowed. A conflicting live anchor is rejected.
+Recovery-only files retain their restrictions. An emergency memory download
+explicitly excludes inventory.
+
+Import is a sequence under the existing lock, without global crash atomicity.
+The ledger writes last. Readback failure triggers conditional compensation
+only while the attempted bytes still match. Earlier writes can remain and
+the application reports partial failure. Retain the source file for retry.
+
+Run with Vite as above, using synthetic data in isolated browser contexts.
+
+    BM_CHROMIUM_PATH=/usr/bin/chromium node experiments/bag-intake/backup.mjs
+    node experiments/bag-intake/backup.mjs --webkit
+    sh experiments/bag-intake/mixed-backup.sh
+
+The browser check uses the real Settings download and file input. The mixed
+check creates a temporary copy of the existing Enso fixture, wraps the input
+of its restore helper and runs only the mixed V1–V4 case.

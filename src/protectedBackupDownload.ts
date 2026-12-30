@@ -1,3 +1,4 @@
+import { BAG_KEY, assertBagBaseline, wrapBagBackup } from './bagBackup'
 import type { AppData } from './sync/merge'
 import type { GrinderProfile } from './types'
 import { prepareFreshBackup } from './journalSnapshot'
@@ -25,12 +26,17 @@ export async function downloadProtectedBackup(memory:()=>AppData,profile:Grinder
     if(baseline&&!outcomeSnapshotsMatch(baseline,capture(localStorage))){
       throw new Error('Данные сравнения Enso изменились. Повторите создание копии.')
     }
-    return {file,baseline,capture}
+    return {file,baseline,capture,ledger:file.recovery||('incomplete' in file&&file.incomplete)?undefined:localStorage.getItem(BAG_KEY)}
   })
-  const file=captured.baseline
+  const original=captured.baseline
     ?await addOutcomeBackupSection(captured.file,captured.baseline,globalThis.crypto?.subtle)
     :{...captured.file,notice:captured.file.notice+' Копия неполная: результаты сравнения Enso не удалось прочитать.'}
+  const file=captured.ledger===null?original:
+    captured.ledger===undefined
+      ?{...original,notice:original.notice+' История пачек в эту отдельную копию не включена.'}
+      :{...original,text:wrapBagBackup(original.text,captured.ledger)}
   await withJournalRead(()=>{
+    if(captured.ledger!==undefined)assertBagBaseline(captured.ledger)
     if(captured.baseline&&!outcomeSnapshotsMatch(captured.baseline,captured.capture(localStorage))){
       throw new Error('Данные сравнения Enso изменились. Повторите создание копии.')
     }

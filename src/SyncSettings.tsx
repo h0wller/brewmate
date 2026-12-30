@@ -1,3 +1,4 @@
+import { BAG_KEY, assertBagBaseline, assertBagCupAnchors, planBagRestore, readBagBackupFile } from './bagBackup'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { PairingSettings } from './PairingSettings'
 import { pairingEnabled } from './pairingFlag'
@@ -26,7 +27,7 @@ import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
 import { assertObservationRestoreUnchanged, commitObservationRestore, planObservationRestore, readObservationImport } from './brewlog/backupObservations'
 import { captureOutcomeSnapshot, commitTemperatureOutcomeRestore, hasTemperatureOutcomeBytes,
   outcomeFileSnapshot, outcomeRestoreBeforePersonalMatches, outcomeRestoreBaselineMatches, outcomeRestoreProjectionMatches, outcomeSnapshotsMatch,
-  planTemperatureOutcomeRestore, projectOutcomeDependencies, readTemperatureOutcomeBackupFile } from './brewlog/backupTemperatureOutcomes'
+  planTemperatureOutcomeRestore, projectOutcomeDependencies } from './brewlog/backupTemperatureOutcomes'
 import { downloadProtectedBackup } from './protectedBackupDownload'
 import { applyPersonalRestore, collectPersonalBackup, localPersonalState, personalRestoreReport, planPersonalRestore, readPersonalBackup, unreadableCva } from './backupPersonal'
 
@@ -215,7 +216,8 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
     const task = operationOwner.begin('import', 'Импорт файла…')
     if (!task) return
     try {
-      const {core:raw,outcomes:incomingOutcomes} = await readTemperatureOutcomeBackupFile(f)
+      const {core:raw,outcomes:incomingOutcomes,ledger} = await readBagBackupFile(f)
+      const bagBefore=ledger===null?null:localStorage.getItem(BAG_KEY)
       const rawObject = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {}
       // A malformed v1 personal section throws here, before any write; an unknown version is ignored below.
       const personal = readPersonalBackup(rawObject.personal)
@@ -241,11 +243,12 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       const onlyWater = !incoming.recipes.length && !incoming.sessions.length && !incoming.beans.length
         && !incoming.logs.length && !incoming.grindChecks.length && !incoming.dialInProfiles.length
         && !incoming.photoProfiles.length && !incomingProfile && !rawProfiles.length && !personal
-      if (onlyWater && !water.length && !concentrates.length) throw new Error(incomingOutcomes?.archived.length?'В файле только архивные результаты сравнения Enso. Они не применены; сохраните файл.':brewObservations?.archived.length
+      if (!ledger && onlyWater && !water.length && !concentrates.length) throw new Error(incomingOutcomes?.archived.length?'В файле только архивные результаты сравнения Enso. Они не применены; сохраните файл.':brewObservations?.archived.length
         ? 'В файле только архивные наблюдения Enso. Они не применены; сохраните исходный файл.' : 'в файле нет данных BrewMate')
       type OutcomePlan=Awaited<ReturnType<typeof planTemperatureOutcomeRestore>>
       type Prepared={local:ReturnType<typeof captureOutcomeSnapshot>;projected:ReturnType<typeof projectOutcomeDependencies>}
       const performImport = (outcomePlan?:OutcomePlan):string[]|Prepared => {
+        const commitBag=planBagRestore(bagBefore,ledger)
         const outcomeBefore=captureOutcomeSnapshot(localStorage)
         const protectOutcomes=!!incomingOutcomes||hasTemperatureOutcomeBytes(outcomeBefore)
         if(outcomePlan&&!outcomeRestoreBaselineMatches(outcomePlan,outcomeBefore))throw new Error('Исходные данные сравнения Enso изменились. Повторите импорт.')
@@ -255,20 +258,34 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         const currentBottles = concentrates.length ? loadBottles() : []
         const mergedBottles = mergeBottles(currentBottles, concentrates)
         concentratesAdded = mergedBottles.length - currentBottles.length
+        const finishWithBag=()=>{
+          try{
+            if(waterAdded)saveWaterProfiles(currentWater,mergedWater)
+            if(concentratesAdded)saveBottles(currentBottles,mergedBottles)
+          }catch{return ['вода или концентраты не подтверждены, история пачек не применена']}
+          return commitBag&&!commitBag()?['история пачек не подтверждена. Сохраните исходный файл и повторите импорт']:[]
+        }
         // A file containing only water must not trigger writes to the journal,
         // even when an otherwise empty backup still contains deletion markers.
         if (onlyWater && !measurements?.length) {
           if(incomingOutcomes)throw new Error('Файл результатов Enso не содержит полного журнала. Сохраните исходный файл.')
+          if(ledger){
+            assertBagCupAnchors(ledger,captureJournalSnapshot(assertBeansIdle).data.logs)
+            assertBagBaseline(bagBefore)
+            return finishWithBag()
+          }
           if (waterAdded) saveWaterProfiles(currentWater, mergedWater)
           if (concentratesAdded) saveBottles(currentBottles, mergedBottles)
           return []
         }
         const snapshot = captureJournalSnapshot(assertBeansIdle)
         const before = snapshot.data
+        if(ledger)assertBagCupAnchors(ledger,before.logs)
         const profileBefore = incomingProfile ? localStorage.getItem('brewmate.grinder.v1') : null
         restored = incomingProfile ? profileToRestore(raw, captureFreshProfile()) : null
         assertNoLiveBeanBackupCollision(before, incoming)
         const merged = mergeData(before, incoming)
+        if(ledger)assertBagCupAnchors(ledger,merged.logs)
         const measurementPlan = planExtractionRestore(
           localStorage.getItem(EXTRACTION_RECORDS_KEY), measurements, merged.logs, merged.deleted, before.logs,
         )
@@ -297,6 +314,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         }
         if (appliedBaselineChanged(snapshot.baseline) || (incomingProfile && localStorage.getItem('brewmate.grinder.v1') !== profileBefore)) throw new Error('Данные изменились во время импорта. Повторите действие.')
         if (observationPlan) assertObservationRestoreUnchanged(localStorage, observationPlan)
+        if(ledger)assertBagBaseline(bagBefore)
         const failures = applyLocalData(dataToApply, restored ?? undefined)
         if (!failures.length && measurementPlan) {
           try {
@@ -327,6 +345,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         if (personalPlan) {
           const applied=applyPersonalRestore(personalPlan)
           personalReport = personalRestoreReport(personalPlan, applied)
+          if(ledger&&applied.failed.length)return ['личные данные не подтверждены, история пачек не применена']
           if(outcomePlan&&applied.failed.length)return ['личные данные: не все подтверждены; результаты Enso не записаны. Сохраните исходный файл и повторите импорт']
         }
         if(outcomePlan){
@@ -336,15 +355,17 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         }
 
         // These keys are already persisted. A separate water write cannot undo them.
+        const bagFailures=ledger?finishWithBag():[]
+        if(bagFailures.length)return bagFailures
         onMerged(dataToApply)
         if (restored) onProfile(restored)
-        if (waterAdded) {
+        if (!ledger && waterAdded) {
           try { saveWaterProfiles(currentWater, mergedWater) }
           catch {
             throw new Error('Не удалось восстановить только профили воды. Остальные данные сохранены. Повторите импорт этого файла, чтобы добавить воду.')
           }
         }
-        if (concentratesAdded) {
+        if (!ledger && concentratesAdded) {
           try { saveBottles(currentBottles, mergedBottles) }
           catch {
             throw new Error('Не удалось восстановить только концентраты. Остальные данные сохранены. Повторите импорт этого файла, чтобы добавить концентраты.')
@@ -375,7 +396,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         (concentrates.length ? ` Добавлено концентратов: ${concentratesAdded}. Уже сохранённые концентраты оставлены без изменений.` : '') +
         (personalReport.length ? `\n${personalReport.join('. ')}` : '') +
         (personalUnknown ? ' Личные данные неизвестного формата не импортированы.' : '') +
-        (cvaUnreadable ? ' CVA не импортирована: локальный ключ повреждён и оставлен без изменений.' : '') + observationReport + outcomeReport,
+        (cvaUnreadable ? ' CVA не импортирована: локальный ключ повреждён и оставлен без изменений.' : '') + observationReport + outcomeReport + (ledger?' История пачек подтверждена.':''),
       )
     } catch (e) { task.message('❌ Импорт: ' + (e as Error).message) }
     finally { task.finish() }
