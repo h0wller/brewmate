@@ -1,4 +1,7 @@
 import { BAG_KEY, assertBagBaseline, wrapBagBackup } from './bagBackup'
+import {ESPRESSO_SHOTS_KEY,assertEspressoBaseline} from './extraction/espresso/shotJournalStorage'
+import {wrapEspressoBackup} from './extraction/espresso/shotBackup'
+import {parseShotJournal} from './extraction/espresso/shotJournal'
 import type { AppData } from './sync/merge'
 import type { GrinderProfile } from './types'
 import { prepareFreshBackup } from './journalSnapshot'
@@ -26,16 +29,24 @@ export async function downloadProtectedBackup(memory:()=>AppData,profile:Grinder
     if(baseline&&!outcomeSnapshotsMatch(baseline,capture(localStorage))){
       throw new Error('Данные сравнения Enso изменились. Повторите создание копии.')
     }
-    return {file,baseline,capture,ledger:file.recovery||('incomplete' in file&&file.incomplete)?undefined:localStorage.getItem(BAG_KEY)}
+    const incomplete=file.recovery||('incomplete' in file&&file.incomplete)
+    const espresso=incomplete?undefined:localStorage.getItem(ESPRESSO_SHOTS_KEY)
+    if(espresso!==undefined)parseShotJournal(espresso)
+    return {file,baseline,capture,ledger:incomplete?undefined:localStorage.getItem(BAG_KEY),espresso}
   })
   const original=captured.baseline
     ?await addOutcomeBackupSection(captured.file,captured.baseline,globalThis.crypto?.subtle)
     :{...captured.file,notice:captured.file.notice+' Копия неполная: результаты сравнения Enso не удалось прочитать.'}
-  const file=captured.ledger===null?original:
+  const bagFile=captured.ledger===null?original:
     captured.ledger===undefined
       ?{...original,notice:original.notice+' История пачек в эту отдельную копию не включена.'}
       :{...original,text:wrapBagBackup(original.text,captured.ledger)}
+  const file=captured.espresso===null?bagFile:
+    captured.espresso===undefined
+      ?{...bagFile,notice:bagFile.notice+' Журнал эспрессо в эту отдельную копию не включён.'}
+      :{...bagFile,text:wrapEspressoBackup(bagFile.text,captured.espresso),notice:bagFile.notice+' Журнал эспрессо включён.'}
   await withJournalRead(()=>{
+    if(captured.espresso!==undefined)assertEspressoBaseline(captured.espresso)
     if(captured.ledger!==undefined)assertBagBaseline(captured.ledger)
     if(captured.baseline&&!outcomeSnapshotsMatch(captured.baseline,captured.capture(localStorage))){
       throw new Error('Данные сравнения Enso изменились. Повторите создание копии.')

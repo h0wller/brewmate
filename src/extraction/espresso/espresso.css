@@ -15,3 +15,8 @@
 .espresso-choices { margin:0; padding:8px 12px; min-inline-size:0; border:1px solid currentColor; border-radius:8px; }
 .espresso-choices legend { padding-inline:4px; }
 .espresso-compare [role="status"] p { margin-block:8px 0; }
+
+.espresso-save { display:grid; gap:8px; margin-block-start:12px; }
+.espresso-save button,.espresso-result .btn { min-block-size:48px; }
+.espresso-journal { margin-block:12px; min-inline-size:0; }
+.espresso-journal summary { overflow-wrap:anywhere; }

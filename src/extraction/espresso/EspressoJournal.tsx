@@ -1,0 +1,42 @@
+import {useId,useState} from 'react'
+import {downloadText} from '../../download'
+import {ESPRESSO_SHOTS_KEY} from './shotJournalStorage'
+import {shotStats} from './shotJournal'
+import type {EspressoJournalState} from './useEspressoJournal'
+import './espresso.css'
+
+const format=(n:number,digits=1)=>new Intl.NumberFormat('ru-RU',{minimumFractionDigits:digits,maximumFractionDigits:3,useGrouping:false}).format(n)
+const derived=(n:number,digits=1)=>n>0&&n<10**-digits?'<' + (10**-digits).toFixed(digits).replace('.',','):n.toFixed(digits).replace('.',',')
+const timestamp=(n:number)=>new Date(n).toLocaleString('ru-RU')
+export function EspressoJournal({state}:{state:EspressoJournalState}){
+  const id=useId(),[error,setError]=useState<string|null>(null)
+  if(!state.unreadable&&!state.shots.length)return null
+  return <section className="espresso-journal" aria-labelledby={id+'-heading'}>
+    <h2 id={id+'-heading'}>Эспрессо</h2>
+    <p className="small">Ручные измерения. Локальные записи включаются в полную резервную копию. Оценки вкуса пока не сохраняются.</p>
+    {state.unreadable?<div className="card espresso-result">
+      <p role="status">Журнал эспрессо не удалось прочитать. Не перезаписываем данные.</p>
+      <button type="button" className="btn secondary" onClick={()=>{try{
+        const raw=localStorage.getItem(ESPRESSO_SHOTS_KEY)
+        if(raw===null)throw Error('Исходные данные недоступны.')
+        downloadText('brewmate-espresso-recovery.json',raw);setError(null)
+      }catch{setError('Не удалось скачать исходные данные.')}}}>Скачать исходные данные</button>
+      {error&&<p role="status">{error}</p>}
+    </div>:state.shots.slice().sort((a,b)=>b.recordedAt-a.recordedAt).map(shot=>{
+      const stats=shotStats(shot),source=shot.trialOf&&state.shots.find(s=>s.id===shot.trialOf?.shotId)
+      return <details key={shot.id} className="card espresso-result">
+        <summary>{format(shot.doseG)} → {format(shot.beverageG)} г · {timestamp(shot.recordedAt)}</summary>
+        <dl className="espresso-facts">
+          <dt>Доза кофе</dt><dd>{format(shot.doseG)} г</dd>
+          <dt>Выход напитка</dt><dd>{format(shot.beverageG)} г</dd>
+          <dt>Пропорция по выходу</dt><dd>1 : {derived(stats.ratio,2)}</dd>
+          <dt>Время</dt><dd>{shot.seconds===null?'Не указано':format(shot.seconds)+' с'}</dd>
+          <dt>TDS</dt><dd>{shot.tdsPercent===null?'Не указано':format(shot.tdsPercent,2)+' %'}</dd>
+          <dt>Расчётный EY</dt><dd>{stats.ey===null?'Нет данных':derived(stats.ey)+' %'}</dd>
+        </dl>
+        {source&&<p className="small">Проба исходной чашки {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Предложенный выход {format(shot.trialOf!.expectedOutputG)} г. Связь не подтверждает одинаковые условия.</p>}
+        <p className="small">Введено пользователем · время записи, не время заваривания.</p>
+      </details>
+    })}
+  </section>
+}

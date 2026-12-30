@@ -64,7 +64,7 @@ export function LabHome({ onOpen }: { onOpen: (route: Route) => void }) {
   const labId = useId()
   const route = useRoute()
   if (route.name === 'lab' && route.tool === 'water') return <WaterProfiles onBack={() => onOpen({ name: 'lab' })} />
-  if (route.name === 'lab' && route.tool === 'espresso') return <EspressoLab onBack={() => onOpen({name:'lab'})} />
+  if (route.name === 'lab' && route.tool === 'espresso') return <EspressoLab onBack={() => onOpen({name:'lab'})} onOpenJournal={() => onOpen({name:'journal'})} />
   if (route.name === 'lab' && route.tool === 'glossary') return <GlossaryBrowser locale={previewLocale(window.location.search)} onBack={() => onOpen({ name: 'lab' })} />
   return (
     <div className="bmux-lab-home">

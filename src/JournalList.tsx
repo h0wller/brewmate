@@ -14,6 +14,8 @@ import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatP
 import { formatRoute } from './route'
 import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
+import {EspressoJournal} from './extraction/espresso/EspressoJournal'
+import {useEspressoJournal} from './extraction/espresso/useEspressoJournal'
 import { hasUserReportedBrewLogField } from './brewlog/provenance'
 import { readJournalForBackup, readStoredDeleted } from './storage'
 import { sanitizeData, stableJson } from './sync/merge'
@@ -89,6 +91,7 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
   viewState?: JournalViewState | null
   onViewState?: (view: JournalViewState) => void
 }) {
+  const espresso=useEspressoJournal()
   const [repeatError, setRepeatError] = useState<string>()
   const [resumed] = useState(() => viewState ?? null)
   const [query, setQuery] = useState(resumed?.query ?? '')
@@ -230,6 +233,8 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
   return (
     <div className="journal-page">
       <h1>Журнал</h1>
+      <EspressoJournal state={espresso}/>
+      {(espresso.shots.length>0||espresso.unreadable)&&sorted.length>0&&<h2>Чашки из таймера</h2>}
       {sorted.length > 0 && (
         <div className="journal-tools">
           <FilterFrame {...(study && comparing ? {className:'study-journal-filters'} : {})}>
@@ -427,7 +432,7 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
 
       {sorted.length === 0 && (
         <div className="journal-empty">
-          <h2>Здесь появятся твои чашки</h2>
+          <h2>{espresso.shots.length>0||espresso.unreadable?'Здесь появятся чашки из таймера':'Здесь появятся твои чашки'}</h2>
            Завари кофе по рецепту и сохрани чашку с экрана таймера.
           <a href={formatRoute({ name: 'recipes' })}>Открыть рецепты →</a>
         </div>

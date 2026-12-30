@@ -1,4 +1,5 @@
-import {expect,test} from '@playwright/test'
+import {expect,test,type Page} from '@playwright/test'
+import {readFile} from 'node:fs/promises'
 for(const width of [320,390]) test(`espresso · real measurements and one explicit hypothesis · ${width}`,async({page,context,baseURL},info)=>{
   const origin=new URL(baseURL!).origin,remote:string[]=[]
   await context.route('**/*',route=>{
@@ -95,4 +96,140 @@ for(const width of [320,390]) test(`espresso · compare the actual trial before 
   await expect(form).toHaveCount(0)
   expect(await snapshot()).toEqual(before);expect(remote).toEqual([])
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+})
+
+const shotsKey='brewmate.espresso-shots.v1'
+const bagKey='brewmate.bag-ledger.v1'
+const rawShots=(page:Page)=>page.evaluate(key=>localStorage.getItem(key),shotsKey)
+const rawAll=(page:Page)=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).map(k=>[k,localStorage.getItem(k)])))
+const withoutShots=(data:Record<string,string|null>)=>Object.fromEntries(Object.entries(data).filter(([k])=>k!==shotsKey))
+async function openEspresso(page:Page){
+  await page.goto('/#/lab/espresso')
+  const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+}
+async function enterShot(page:Page,dose:string,out:string,tds:string,seconds:string,asTrial=false){
+  await page.getByLabel('Фактическая доза, г').fill(dose)
+  await page.getByLabel('Масса напитка, г',{exact:true}).fill(out)
+  await page.getByLabel('TDS рефрактометра, %',{exact:true}).fill(tds)
+  await page.getByLabel('Время пролива, с',{exact:true}).fill(seconds)
+  await page.getByLabel('Цель',{exact:true}).selectOption(asTrial?'sharp':'keep')
+  if(asTrial){await page.getByRole('checkbox',{name:'Могу повторить те же условия'}).check();await page.getByLabel('Изменение крепости').selectOption('allow')}
+  await page.getByRole('button',{name:'Разобрать чашку',exact:true}).click()
+}
+async function backupRegion(page:Page){
+  await page.goto('/#/settings')
+  const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+  return page.getByRole('region',{name:'Резервная копия'})
+}
+
+for(const width of [320,390]) test(`espresso · explicit linked journal, protected v5 restore · ${width}`,async({browser},info)=>{
+  test.setTimeout(60_000)
+  const opts={viewport:{width,height:width===320?568:844},acceptDownloads:true}
+  const source=await browser.newContext(opts),destination=await browser.newContext(opts)
+  try{
+    const page=await source.newPage()
+    // Synthetic existing protected inventory state: no espresso or outcomes seeded.
+    const ledger=JSON.stringify([{kind:'open',bag:'bag-a',bean:'lot-a',initialMg:100000}])
+    const filterPlan={id:'filter-plan',title:'V60 QA',method:'v60',doseG:15,waterG:250,tempC:93,steps:[{duration:180,pourTo:250}],createdAt:1}
+    const filterCup={...filterPlan,id:'filter-cup',recipeId:filterPlan.id,startedAt:10,createdAt:200000,durationS:180}
+    await page.addInitScript(({key,ledger,filterPlan,filterCup})=>{
+      if(localStorage.getItem(key)===null)localStorage.setItem(key,ledger)
+      if(localStorage.getItem('brewmate.recipes.v1')===null)localStorage.setItem('brewmate.recipes.v1',JSON.stringify([filterPlan]))
+      if(localStorage.getItem('brewmate.logs.v1')===null)localStorage.setItem('brewmate.logs.v1',JSON.stringify([filterCup]))
+    },{key:bagKey,ledger,filterPlan,filterCup})
+    await openEspresso(page)
+    const before=await rawAll(page)
+    await enterShot(page,'15,5','33,8','9,76','25',true)
+    expect(await rawShots(page)).toBeNull()
+    await page.getByRole('button',{name:'Сохранить исходную чашку',exact:true}).dblclick()
+    await expect(page.getByText('Исходная чашка сохранена.',{exact:true})).toBeVisible()
+    const first=JSON.parse((await rawShots(page))!).shots
+    expect(first).toHaveLength(1)
+    expect(first[0]).toMatchObject({source:'user_reported',doseG:15.5,beverageG:33.8,seconds:25,tdsPercent:9.76})
+    expect(first[0]).not.toHaveProperty('waterG')
+    await page.getByText('Сравнить пробную чашку',{exact:true}).click()
+    const form=page.getByRole('form',{name:'Пробная чашка'})
+    await form.getByLabel('Доза второй чашки, г').fill('15,5')
+    await form.getByLabel('Выход второй чашки, г').fill('35,5')
+    await form.getByLabel('TDS второй чашки, %').fill('9,2')
+    await form.getByLabel('Время второй чашки, с').fill('27')
+    await form.getByRole('checkbox',{name:'Условия сопоставимы'}).check()
+    await form.getByRole('radio',{name:'Меньше',exact:true}).check()
+    await form.getByRole('radio',{name:'Сохранились',exact:true}).check()
+    await form.getByRole('button',{name:'Оценить пробу'}).click()
+    expect(JSON.parse((await rawShots(page))!).shots).toEqual(first)
+    await page.getByRole('button',{name:'Сохранить пробную чашку',exact:true}).click()
+    await expect(page.getByText('Пробная чашка сохранена.',{exact:true})).toBeVisible()
+    const saved=(await rawShots(page))!,rows=JSON.parse(saved).shots
+    expect(rows).toHaveLength(2);expect(rows[0]).toEqual(first[0])
+    expect(rows[1]).toMatchObject({doseG:15.5,beverageG:35.5,seconds:27,tdsPercent:9.2,trialOf:{contract:'espresso-output-v1',shotId:rows[0].id,recordedAt:rows[0].recordedAt,expectedOutputG:35.5}})
+    expect(rows[1]).not.toHaveProperty('sharpness');expect(rows[1]).not.toHaveProperty('pleasant')
+    expect(withoutShots(await rawAll(page))).toEqual(withoutShots(before))
+    await page.getByRole('region',{name:'Сохранение пробной чашки'}).getByRole('button',{name:'Открыть журнал'}).click()
+    await page.reload()
+    const history=page.getByRole('region',{name:'Эспрессо',exact:true})
+    await expect(history.getByText(/15,5 → 35,5 г/)).toBeVisible()
+    await history.getByText(/15,5 → 35,5 г/).click()
+    await expect(history.getByText(/Проба исходной чашки/)).toBeVisible()
+    await expect(history.getByText('21,1 %',{exact:true})).toBeVisible()
+    expect(await rawShots(page)).toBe(saved)
+    const backup=await backupRegion(page)
+    const pending=page.waitForEvent('download')
+    await backup.getByRole('button',{name:'Скачать копию',exact:true}).click()
+    const path=info.outputPath('espresso-v5.json');await (await pending).saveAs(path)
+    const file=JSON.parse(await readFile(path,'utf8'))
+    expect(file).toMatchObject({app:'brewmate-measurements-backup',version:5,espressoShots:saved})
+    expect(JSON.parse(file.wire)).toMatchObject({version:4,ledger})
+    const dest=await destination.newPage()
+    await openEspresso(dest)
+    await enterShot(dest,'16','36','','',false)
+    await dest.getByRole('button',{name:'Сохранить исходную чашку',exact:true}).click()
+    await expect(dest.getByText('Исходная чашка сохранена.',{exact:true})).toBeVisible()
+    const local=JSON.parse((await rawShots(dest))!).shots[0]
+    const transfer=await backupRegion(dest),input=transfer.locator('input[type=file]'),status=transfer.getByRole('status')
+    await input.setInputFiles(path);await expect(status).toContainText('Импорт завершён')
+    expect(JSON.parse((await rawShots(dest))!).shots).toEqual([local,...rows])
+    expect(await dest.evaluate(key=>localStorage.getItem(key),bagKey)).toBe(ledger)
+    expect(JSON.parse((await rawAll(dest))['brewmate.logs.v1']!)).toMatchObject([{id:filterCup.id,recipeId:filterPlan.id,doseG:15,waterG:250}])
+    const restored=await rawAll(dest)
+    await input.setInputFiles(path);await expect(status).toContainText('Импорт завершён')
+    expect(await rawAll(dest)).toEqual(restored)
+    const legacy=JSON.parse(file.wire).wire
+    await input.setInputFiles({name:'legacy.json',mimeType:'application/json',buffer:Buffer.from(legacy)})
+    await expect(status).toContainText('Импорт завершён')
+    expect(await rawShots(dest)).toBe(restored[shotsKey])
+    const conflict={...file,espressoShots:JSON.stringify({version:1,shots:[{...rows[0],tdsPercent:9.77},rows[1]]})}
+    const audit=await dest.evaluateHandle(()=>{
+      const writes:string[]=[];const {setItem,removeItem,clear}=Storage.prototype
+      Storage.prototype.setItem=function(k,v){if(this===localStorage)writes.push(k);setItem.call(this,k,v)}
+      Storage.prototype.removeItem=function(k){if(this===localStorage)writes.push(k);removeItem.call(this,k)}
+      Storage.prototype.clear=function(){if(this===localStorage)writes.push('clear');clear.call(this)}
+      return writes
+    })
+    await input.setInputFiles({name:'conflict.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(conflict))})
+    await expect(status).toContainText('уже существует и отличается')
+    expect(await audit.jsonValue()).toEqual([])
+    expect(await rawShots(dest)).toBe(restored[shotsKey])
+    await dest.goto('/#/journal');await expect(dest.getByRole('region',{name:'Эспрессо'}).getByText(/16,0 → 36,0 г/)).toBeVisible()
+  }finally{await source.close();await destination.close()}
+})
+
+test('espresso · two tabs, simultaneous explicit saves cannot lose a shot',async({context})=>{
+  const a=await context.newPage(),b=await context.newPage()
+  await Promise.all([openEspresso(a),openEspresso(b)])
+  await Promise.all([enterShot(a,'15,5','33,8','','',false),enterShot(b,'16','36','','',false)])
+  const button=(page:Page)=>page.getByRole('button',{name:'Сохранить исходную чашку',exact:true})
+  const success=(page:Page)=>page.getByText('Исходная чашка сохранена.',{exact:true})
+  expect(await rawShots(a)).toBeNull()
+  await Promise.all([button(a).click(),button(b).click()])
+  for(const page of [a,b]){
+    await expect.poll(async()=>await success(page).isVisible()||await page.getByText(/занят другой вкладкой|Журнал эспрессо изменился/).isVisible()).toBe(true)
+  }
+  for(const page of [a,b])if(!await success(page).isVisible()){
+    await button(page).click();await expect(success(page)).toBeVisible()
+  }
+  await a.reload()
+  const rows=JSON.parse((await rawShots(a))!).shots
+  expect(rows).toHaveLength(2)
+  expect(rows.map((s:{doseG:number})=>s.doseG).sort()).toEqual([15.5,16])
 })

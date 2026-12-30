@@ -2,6 +2,7 @@ import {useId,useState} from 'react'
 import {reviewEspresso,type EspressoInput,type EspressoReview,type EspressoGoal,type StrengthChoice} from './review'
 import {evidenceForContextClaim} from '../../../experiments/enso-knowledge/knowledgeCore'
 import {EspressoTrialComparisonForm} from './EspressoTrialComparison'
+import {useEspressoShotSave} from './useEspressoShotSave'
 import './espresso.css'
 
 const format=(n:number,digits=1)=>n.toFixed(digits).replace('.',',')
@@ -20,17 +21,18 @@ const strengthChoices:ReadonlyArray<{value:StrengthChoice;label:string}>=[
 ]
 const evidence=evidenceForContextClaim('EC-ESPRESSO-01','espresso')
 
-export function EspressoLab({onBack}:{onBack:()=>void}){
+export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJournal:()=>void}){
   const id=useId()
   const [values,setValues]=useState<Omit<EspressoInput,'now'>>({dose:'',beverage:'',seconds:'',tds:'',goal:'unknown',conditions:false,strength:'unknown'})
   const [result,setResult]=useState<EspressoReview|null>(null)
+  const shot=useEspressoShotSave(values)
   function change<K extends keyof typeof values>(key:K,value:typeof values[K]){
     setValues(previous=>({...previous,[key]:value,...(key==='conditions'||key==='strength'?{}:{conditions:false,strength:'unknown' as const})}));setResult(null)
   }
   return <div className="espresso-lab">
     <button type="button" className="link" onClick={onBack}>← Лаборатория</button>
     <h1>Эспрессо</h1>
-    <p className="small">Разбор фактической чашки. Пока без сохранения в журнал.</p>
+    <p className="small">Разбор фактической чашки. Сохраняй реальные измерения явно; оценка вкуса пока временная.</p>
     <form className="card espresso-form" aria-labelledby={id+'-input'} onSubmit={event=>{event.preventDefault();setResult(reviewEspresso({...values,now:Date.now()}))}}>
       <h2 id={id+'-input'}>Что получилось</h2>
       <p className="small">Введи реальные массы, не плановую воду. Время и TDS можно оставить пустыми.</p>
@@ -80,6 +82,11 @@ export function EspressoLab({onBack}:{onBack:()=>void}){
         </details>}
       </>}
     </div>
-    {result?.kind==='trial'&&<EspressoTrialComparisonForm baseline={result}/>}
+    {result&&result.ratio!==null&&shot.canSave&&<section className="card espresso-result" aria-label="Сохранение исходной чашки">
+      {!shot.saved?<button type="button" className="btn secondary" disabled={shot.busy} onClick={()=>void shot.save()}>{shot.busy?'Сохраняю…':'Сохранить исходную чашку'}</button>:
+        <><p role="status">Исходная чашка сохранена.</p><button type="button" className="btn secondary" onClick={onOpenJournal}>Открыть журнал</button></>}
+      {shot.error&&<p role="status">{shot.error}</p>}
+    </section>}
+    {result?.kind==='trial'&&<EspressoTrialComparisonForm baseline={result} sourceShot={shot.saved} onOpenJournal={onOpenJournal}/>}
   </div>
 }

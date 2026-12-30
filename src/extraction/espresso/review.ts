@@ -17,6 +17,14 @@ function positive(text:string,max:number):number|null {
   const n=Number(text.trim().replace(',','.'))
   return Number.isFinite(n)&&n>0&&n<=max?n:NaN
 }
+/** Stable numerical proposal contract v1. Keep this helper unchanged for
+ * validation of persisted v1 proposal links if future advice diverges. */
+export function espressoOutputTrialV1(dose:number,beverage:number):number|null {
+  const ratio=beverage/dose
+  if(!Number.isFinite(dose)||!Number.isFinite(beverage)||dose<5||dose>40||ratio<.5||ratio>6)return null
+  const targetG=Math.min(beverage+2,Math.round((beverage+Math.min(beverage*.05,2))*10)/10)
+  return targetG>beverage&&targetG<=1000?targetG:null
+}
 export function reviewEspresso(input:EspressoInput):EspressoReview {
   const dose=positive(input.dose,500),beverage=positive(input.beverage,1000),time=positive(input.seconds,3600),tds=positive(input.tds,100)
   const empty:Stats={ratio:null,ey:null,seconds:null,tds:null}
@@ -38,7 +46,7 @@ export function reviewEspresso(input:EspressoInput):EspressoReview {
   // Describe other plausible measured shots, but do not offer numbers outside
   // this initially supported dose/ratio envelope.
   if(dose<5||dose>40||ratio===null||ratio<.5||ratio>6)return {...stats,kind:'control',message:'Численная проба для такого соотношения пока не поддерживается. Повтори контрольную чашку без изменения параметров.'}
-  const targetG=Math.min(beverage+2,Math.round((beverage+Math.min(beverage*.05,2))*10)/10)
-  if(targetG<=beverage||targetG>1000)return {...stats,kind:'control',message:'Повтори исходные условия. Для численной пробы не хватает точности.'}
+  const targetG=espressoOutputTrialV1(dose,beverage)
+  if(targetG===null)return {...stats,kind:'control',message:'Повтори исходные условия. Для численной пробы не хватает точности.'}
   return {...stats,kind:'trial',targetG,baselineG:beverage,doseG:dose,message:'Гипотеза, не гарантия: останови следующую чашку немного позже. Крепость может измениться.'}
 }

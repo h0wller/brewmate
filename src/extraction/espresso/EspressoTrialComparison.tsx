@@ -1,15 +1,18 @@
 import {useId,useState} from 'react'
 import {compareEspressoTrial,type EspressoTrial,type EspressoTrialComparison,type EspressoTrialInput} from './comparison'
+import {useEspressoShotSave} from './useEspressoShotSave'
+import type {EspressoShotV1} from './shotJournal'
 
 const format=(n:number,digits=1)=>n.toFixed(digits).replace('.',',')
 const fields=[['dose','Доза второй чашки, г'],['beverage','Выход второй чашки, г'],['seconds','Время второй чашки, с'],['tds','TDS второй чашки, %']] as const
 const sharpness=[['less','Меньше'],['same','Так же'],['more','Больше'],['unknown','Не знаю']] as const
 const pleasant=[['preserved','Сохранились'],['lost','Стали хуже'],['unknown','Не знаю']] as const
 
-export function EspressoTrialComparisonForm({baseline}:{baseline:EspressoTrial}){
+export function EspressoTrialComparisonForm({baseline,sourceShot,onOpenJournal}:{baseline:EspressoTrial;sourceShot:EspressoShotV1|null;onOpenJournal:()=>void}){
   const id=useId()
   const [values,setValues]=useState<Omit<EspressoTrialInput,'now'>>({dose:'',beverage:'',seconds:'',tds:'',conditions:false,sharpness:null,pleasant:null})
   const [result,setResult]=useState<EspressoTrialComparison|null>(null)
+  const shot=useEspressoShotSave(values,sourceShot?{contract:'espresso-output-v1',shotId:sourceShot.id,recordedAt:sourceShot.recordedAt,expectedOutputG:baseline.targetG}:undefined)
   function change<K extends keyof typeof values>(key:K,value:typeof values[K]){
     const facts=key==='dose'||key==='beverage'||key==='seconds'||key==='tds'
     setValues(previous=>({...previous,[key]:value,...(facts?{conditions:false,sharpness:null,pleasant:null}:{})}))
@@ -45,8 +48,14 @@ export function EspressoTrialComparisonForm({baseline}:{baseline:EspressoTrial})
           {baseline.seconds!==null&&result.seconds!==null&&<><dt>Время</dt><dd>{format(baseline.seconds)} → {format(result.seconds)} с</dd></>}
         </dl>}
         <p>{result.message}</p>
-        <p className="small">Пока оценка временная. В журнал и память ничего не записано.</p>
+        <p className="small">Оценка вкуса временная, в память Enso не записана.</p>
       </>}
     </div>
+    {result&&result.actualOutputG!==null&&shot.canSave&&<section className="espresso-save" aria-label="Сохранение пробной чашки">
+      {!sourceShot?<p className="small">Для связанной пробы сначала сохрани исходную чашку.</p>:shot.saved?
+        <><p role="status">Пробная чашка сохранена.</p><button type="button" className="btn secondary" onClick={onOpenJournal}>Открыть журнал</button></>:
+        <button type="button" className="btn secondary" disabled={shot.busy} onClick={()=>void shot.save()}>{shot.busy?'Сохраняю…':'Сохранить пробную чашку'}</button>}
+      {shot.error&&<p role="status">{shot.error}</p>}
+    </section>}
   </details>
 }

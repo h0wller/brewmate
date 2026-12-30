@@ -1,0 +1,58 @@
+import {assertJournalMutationHeld,withJournalMutation} from '../../journalMutation'
+import {appendShot,mergeShotJournals,parseShotJournal,type EspressoShotV1} from './shotJournal'
+
+export const ESPRESSO_SHOTS_KEY='brewmate.espresso-shots.v1'
+const changed=()=>new Error('Журнал эспрессо изменился. Повторите действие; исходные данные сохранены.')
+export function readEspressoShots(storage:Pick<Storage,'getItem'>=localStorage){return parseShotJournal(storage.getItem(ESPRESSO_SHOTS_KEY))}
+export function assertEspressoBaseline(raw:string|null,storage:Pick<Storage,'getItem'>=localStorage){
+  if(storage.getItem(ESPRESSO_SHOTS_KEY)!==raw)throw changed()
+}
+/** One nonqueued writer gate for shot saves and v5 imports, in addition to
+ * the shared core journal lock. Avoid queued cross-tab writes on WebKit. */
+export async function withEspressoShotGate<T>(operation:()=>T|Promise<T>):Promise<T>{
+  const locks=globalThis.navigator?.locks
+  if(!locks||typeof locks.request!=='function')throw Error('Браузер не поддерживает безопасное сохранение эспрессо.')
+  return locks.request('brewmate:espresso-shot-write:v1',{ifAvailable:true},lock=>{
+    if(!lock)throw Error('Журнал эспрессо занят другой вкладкой. Повторите позже.')
+    return operation()
+  })
+}
+function commit(before:string|null,next:string,storage:Pick<Storage,'getItem'|'setItem'|'removeItem'>){
+  assertJournalMutationHeld()
+  assertEspressoBaseline(before,storage)
+  if(next===before)return true
+  try{
+    storage.setItem(ESPRESSO_SHOTS_KEY,next)
+    assertEspressoBaseline(next,storage)
+    return true
+  }catch{
+    // Never overwrite divergent bytes, and never claim unverified success.
+    try{
+      if(storage.getItem(ESPRESSO_SHOTS_KEY)===next){
+        if(before===null)storage.removeItem(ESPRESSO_SHOTS_KEY)
+        else storage.setItem(ESPRESSO_SHOTS_KEY,before)
+        assertEspressoBaseline(before,storage)
+      }
+    }catch{/* caller reports unconfirmed persistence */}
+    return false
+  }
+}
+export async function saveEspressoShot(shot:EspressoShotV1,expectedRaw:string|null){
+  return withEspressoShotGate(()=>withJournalMutation(()=>{
+    const before=localStorage.getItem(ESPRESSO_SHOTS_KEY)
+    const next=appendShot(before,shot)
+    if(next===before)return true // exact retry, no write, before freshness
+    if(before!==expectedRaw)throw changed()
+    if(!commit(before,next,localStorage))throw Error('Сохранение эспрессо не подтверждено. Повторите действие.')
+    return true
+  }))
+}
+/** Plan synchronously under core lock before any existing backup writes. A
+ * V1–V4 file has no shot section, thus must never erase the local key. */
+export function planEspressoRestore(before:string|null,incoming:string|null,storage:Pick<Storage,'getItem'|'setItem'|'removeItem'>=localStorage){
+  if(incoming===null)return null
+  assertEspressoBaseline(before,storage)
+  const next=mergeShotJournals(before,incoming)
+  if(next===null||next===before)return null
+  return ()=>{try{return commit(before,next,storage)}catch{return false}}
+}
