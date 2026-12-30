@@ -1,4 +1,5 @@
 import { MixInstruction } from './water/MixInstruction'
+import { actualCupWater } from './brewlog/actualWater'
 import { describeWater, supportsCupWater, supportsWaterPlan, waterSnapshot } from './water/profiles'
 import './logView.css'
 import { METHODS, type MethodKey } from './beans/engine'
@@ -394,8 +395,8 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
         <p style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(log.waterPlan)}</p>
         <MixInstruction water={log.waterPlan} label="Как приготовить воду по плану" />
       </>}
-      {supportsCupWater(log.method) && <p style={{ overflowWrap: 'anywhere' }}>Вода чашки · {describeWater(log.waterSnapshot)}</p>}
-      {supportsCupWater(log.method) && <MixInstruction water={log.waterSnapshot} label="Как приготовить воду чашки" />}
+      {supportsCupWater(log.method) && <p style={{ overflowWrap: 'anywhere' }}>Вода чашки · {describeWater(actualCupWater(log))}</p>}
+      {supportsCupWater(log.method) && <MixInstruction water={actualCupWater(log)} label="Как приготовить воду чашки" />}
 
       {(repeatability && !log.trial && !log.reference && relatedTrials.length > 0 ||
         comparable || log.reference || candidateProfile || canCompareSteps && log.trial) && (

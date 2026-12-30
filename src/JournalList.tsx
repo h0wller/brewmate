@@ -1,4 +1,4 @@
-import { supportsCupWater, waterSnapshot } from './water/profiles'
+import { actualCupWater } from './brewlog/actualWater'
 import { METHODS, type MethodKey } from './beans/engine'
 import './recipeJournal.css'
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -416,7 +416,7 @@ export function JournalList({ logs, onOpen, onRepeat, expandedPair, onExpandedPa
                 fmtDate(l.startedAt),
                 !inSeries && methodLabel,
                 l.beanName,
-                supportsCupWater(l.method) && waterSnapshot(l.waterSnapshot)?.name,
+                actualCupWater(l)?.name,
                 `${planValue(l, 'doseG', ' г') ?? 'Доза не указана'} → ${journalWeight(l)}`,
                 journalTimeLabel(l),
               ].filter(Boolean).join(' · ')}

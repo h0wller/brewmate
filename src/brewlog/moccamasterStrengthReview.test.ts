@@ -51,3 +51,19 @@ it('does not compare on changed plan/context, unknown profile, edited or delayed
   }
   expect(moccamasterStrengthReview(b,[a,b],read(undefined,{...grinder,label:'Другая'}))).toEqual({kind:'unavailable'})
 })
+
+// The old unknown/unknown pair remains transient. Only complete, explicitly
+// selected and equal water records qualify when either cup recorded water.
+it('checks recorded actual-water evidence without promoting a partial profile',()=>{
+  const source=cup('a',30,a.createdAt,{waterSnapshot:water})
+  const child=cup('b',28.5,b.createdAt,{waterSnapshot:water})
+  expect(moccamasterStrengthReview(child,[source,child],read())).toMatchObject({kind:'confirm',actualWaterRecorded:true})
+  for(const snapshot of [{...water,gh:70},{name:'TDS only',tds:20}]){
+    const changed=cup('b',28.5,b.createdAt,{waterSnapshot:snapshot})
+    expect(moccamasterStrengthReview(changed,[source,changed],read())).toEqual({kind:'unavailable'})
+  }
+  const partialA=cup('a',30,a.createdAt,{waterSnapshot:{name:'TDS only',tds:20}})
+  const partialB=cup('b',28.5,b.createdAt,{waterSnapshot:{name:'TDS only',tds:20}})
+  expect(moccamasterStrengthReview(partialB,[partialA,partialB],read())).toEqual({kind:'unavailable'})
+  expect(moccamasterStrengthReview(child,[a,child],read())).toEqual({kind:'unavailable'})
+})

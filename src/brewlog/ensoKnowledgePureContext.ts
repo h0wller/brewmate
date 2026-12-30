@@ -1,6 +1,7 @@
 /** Read-only projection of an explicit event on the current recorded cup.
  * Not a trusted comparison witness, physical measurement or recipe action. */
 import type { BrewLog } from '../types';
+import { hasMoccamasterWaterSelection } from './provenance';
 import { supportsCupWater, supportsWaterPlan, waterSnapshot } from '../water/profiles';
 import { stableJson } from '../sync/merge';
 import { analyzeBrewEvidence, type BrewOperatorObservation } from './brewEvidence';
@@ -108,7 +109,7 @@ function losslessWater(raw: unknown) { const v = waterSnapshot(raw); return v &&
 function waterFor(log: BrewLog): EnsoCupWaterContext {
     const actual = log.waterSnapshot;
     // An unsupported imported actual field never establishes actual selection.
-    if (present(actual) && !supportsCupWater(log.method))
+    if (present(actual) && (!supportsCupWater(log.method) || (log.method === 'moccamaster' && !hasMoccamasterWaterSelection(log))))
         return { kind: 'unsupported-actual-record', measurement: 'unknown' };
     if (!present(actual)) {
         if (supportsWaterPlan(log.method) && present(log.waterPlan))

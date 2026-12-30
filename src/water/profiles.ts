@@ -36,12 +36,12 @@ export type WaterProfile = {
 }
 
 export function supportsCupWater(method: string) {
-  return method === 'v60' || method === 'hario-switch'
+  return method === 'v60' || method === 'hario-switch' || method === 'moccamaster'
 }
 
-// A machine recipe can carry planned water without recording actual cup water.
+// A plan can exist without any explicit actual selection.
 export function supportsWaterPlan(method: string) {
-  return supportsCupWater(method) || method === 'moccamaster'
+  return supportsCupWater(method)
 }
 
 export const WATER_KEY = 'brewmate.water-profiles.v1'

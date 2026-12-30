@@ -11,6 +11,7 @@ import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
 import { canRepeatStoredPlan, loadRecipeListSnapshot, readJournalForBackup, readStoredDeleted, uid } from './storage'
 import { dryTemperatureReview, strengthDoseReview, sweetnessTemperatureReview, temperatureReview } from './brewlog/temperatureReview'
+import { actualCupWater } from './brewlog/actualWater'
 import { moccamasterStrengthReview } from './brewlog/moccamasterStrengthReview'
 import { captureOutcomeSnapshot, freshOutcomeComparison } from './brewlog/backupTemperatureOutcomes'
 import { historicalDryTemperatureOutcome, historicalTemperatureOutcome, outcomeAnchor, saveDryTemperatureOutcome, saveTemperatureOutcome, readStrengthHistory, verifyStrengthHistory, saveStrengthOutcome } from './brewlog/temperatureOutcomeStorage'
@@ -124,7 +125,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const [draft, setDraft] = useState('')
   const [waterProfiles, setWaterProfiles] = useState<ReturnType<typeof loadWaterProfiles> | null>(null)
   const waterSelectId = useId()
-  const sourceWater = waterSnapshot(log.waterSnapshot)
+  const sourceWater = log.method === 'moccamaster' ? actualCupWater(log) : waterSnapshot(log.waterSnapshot)
   const [error, setError] = useState('')
   const tasteKey = 'brewmate.taste-trial.v1.' + JSON.stringify([log.id, log.createdAt])
   const storedTaste = (() => {
@@ -1378,7 +1379,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         : effectiveImprove==='too-strong'&&strengthReview?.kind==='confirm'
           ? <StrengthReview cueEnabled={linkedCueAllowed} key={strengthReview.witness} before={strengthReview.source.doseG} after={log.doseG} onValidate={()=>validateStrengthComparison(strengthReview.witness)} onRecord={(result,stillSelected)=>recordStrengthReviewedOutcome(result,strengthReview.witness,stillSelected)} />
         : effectiveImprove==='too-strong'&&moccaReview?.kind==='confirm'
-          ? <StrengthReview cueEnabled={linkedCueAllowed} moccamaster key={moccaReview.witness} before={moccaReview.source.doseG} after={log.doseG} onValidate={()=>validateMoccaStrengthComparison(moccaReview.witness)} />
+          ? <StrengthReview cueEnabled={linkedCueAllowed} moccamaster moccamasterWaterRecorded={moccaReview.actualWaterRecorded} key={moccaReview.witness} before={moccaReview.source.doseG} after={log.doseG} onValidate={()=>validateMoccaStrengthComparison(moccaReview.witness)} />
         : effectiveImprove==='low-sweetness'&&sweetnessReview?.kind==='confirm'
           ? <StrengthReview cueEnabled={linkedCueAllowed} sweetness key={sweetnessReview.witness} before={sweetnessReview.source.tempC} after={log.tempC} onValidate={()=>validateSweetnessComparison(sweetnessReview.witness)} />
         : effectiveImprove==='astringent'
@@ -1622,7 +1623,7 @@ function BitternessReview({ before, after, onRepeat, onRecord }: {
 
 // Perceived strength comparison has an explicit local Save. Sweetness stays transient.
 const strengthChoices=['Меньше','Так же','Больше','Не знаю'] as const
-function StrengthReview({before,after,onValidate,sweetness=false,moccamaster=false,onRecord,cueEnabled}:{before:number;after:number;onValidate:()=>boolean;sweetness?:boolean;moccamaster?:boolean;cueEnabled:boolean;
+function StrengthReview({before,after,onValidate,sweetness=false,moccamaster=false,moccamasterWaterRecorded=false,onRecord,cueEnabled}:{before:number;after:number;onValidate:()=>boolean;sweetness?:boolean;moccamaster?:boolean;moccamasterWaterRecorded?:boolean;cueEnabled:boolean;
   onRecord?:(result:TemperatureOutcome['result'],stillSelected:()=>boolean)=>Promise<DrySaveUIStatus>}){
   const [confirmed,setConfirmed]=useState<boolean>()
   const [result,setResult]=useState<typeof strengthChoices[number]>()
@@ -1659,7 +1660,7 @@ function StrengthReview({before,after,onValidate,sweetness=false,moccamaster=fal
         {sweetness
           ? <p>План {before} → {after} °C. В исходной чашке тоже хотел больше сладости? Подтверди сопоставимое приготовление обеих чашек, равномерный слив и только одно изменение плановой температуры.</p>
           : moccamaster
-            ? <p>План {before} → {after} г. В исходной чашке тоже хотел меньше крепости? Подтверди сопоставимое приготовление с той же фактической водой и только одно изменение дозы. Фактическая вода не записана, таймер не измеряет этапы подачи или стекания.</p>
+            ? <p>План {before} → {after} г. В исходной чашке тоже хотел меньше крепости? Подтверди сопоставимое приготовление с той же фактической водой и только одно изменение дозы. {moccamasterWaterRecorded?"Профили фактической воды совпадают, это не замер её состава.":"Фактическая вода не записана."} Таймер не измеряет этапы подачи или стекания.</p>
             : <p>План {before} → {after} г. В исходной чашке тоже хотел меньше крепости? Подтверди сопоставимое приготовление, равномерный слив и только одно изменение дозы.</p>}
         <div className="lotChips" role="group" aria-labelledby={headingId}>
           <button type="button" className="chip" onClick={()=>{if(!pending.current&&validate()){selection.current={confirmed:true};setConfirmed(true)}}}>Подтверждаю условия</button>

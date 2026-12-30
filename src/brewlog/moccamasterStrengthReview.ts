@@ -4,6 +4,7 @@ import { GRINDER_KEY, loadProfile } from '../grinders/profile'
 import { stableJson } from '../sync/merge'
 import { assessTasteTiming, canOpenGuidedTrial, decisionKey, readDecision, sourceKey, trialSource } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
+import { actualCupWater } from './actualWater'
 import { knownWater, knownProvenance, validRoastDate } from './triedTrials'
 
 type IO = {read:(key:string)=>string|null;grinder:()=>Grind['grinder']}
@@ -18,7 +19,7 @@ function exactPlan(cup:BrewLog) {
     (cup.updatedAt!==undefined&&cup.updatedAt!==cup.createdAt)||
     !cup.beanId?.trim()||!validRoastDate(cup.beanRoastDate)||plan.tempC<=0||plan.tempC>100||
     !plan.grind?.setting||hasHiddenGrindFieldsInObject(cup.grind)||
-    !knownWater(cup.waterPlan)||cup.waterSnapshot!==undefined||cup.waterTrialTarget!==undefined||
+    !knownWater(cup.waterPlan)||cup.waterTrialTarget!==undefined||
     stableJson(cup.steps)!==stableJson(plan.steps)||plan.steps.at(-1)?.pourTo!==plan.waterG||
     !knownProvenance(cup)||plannedFields.some(field=>cup.provenance?.fields?.[field]?.kind!=='recipe_snapshot')||
     cup.provenance?.fields?.durationS?.kind!=='timer'||assessTasteTiming(cup,plan).kind!=='ordinary'||
@@ -28,8 +29,8 @@ function exactPlan(cup:BrewLog) {
 }
 
 // This narrow transient comparison concerns a planned dose-only pair. The
-// Moccamaster timer has no actual-water selector. A matching plan is not a
-// measured condition, and the previous goal is not part of the link.
+// A matching plan is not a measured condition, and the previous goal is
+// not part of the link. Legacy unknown water requires explicit attestation.
 export function moccamasterStrengthReview(log:BrewLog, history:BrewLog[], io:IO=defaultIO) {
   if(log.method!=='moccamaster')return
   try {
@@ -48,11 +49,16 @@ export function moccamasterStrengthReview(log:BrewLog, history:BrewLog[], io:IO=
     if(link===JSON.stringify([source.id,source.createdAt,'repeat']))
       return source.doseG===child.doseG&&stableJson(before)===stableJson(after)?undefined:unavailable
     if(link!==JSON.stringify([source.id,source.createdAt]))return unavailable
+    const recorded=source.waterSnapshot!==undefined||child.waterSnapshot!==undefined
+    if(recorded){
+      const a=knownWater(actualCupWater(source)),b=knownWater(actualCupWater(child))
+      if(!a||!b||stableJson(a)!==stableJson(b))return unavailable
+    }
     if(Math.round(source.doseG*0.95*10)/10!==child.doseG||source.doseG<=child.doseG)return
     if(stableJson(before)!==stableJson(after)||
       !sameGrinderProfile(source.grind?.grinder,child.grind?.grinder)||
       !sameGrinderProfile(child.grind?.grinder,io.grinder()))return unavailable
-    return {kind:'confirm' as const,source,witness:stableJson([source,child,link,io.read(GRINDER_KEY),
+    return {kind:'confirm' as const,source,actualWaterRecorded:recorded,witness:stableJson([source,child,link,io.read(GRINDER_KEY),
       io.read(decisionKey(source)),io.read(decisionKey(child))])}
   } catch{return unavailable}
 }

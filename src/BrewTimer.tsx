@@ -1,5 +1,6 @@
 import { sameWaterRecord } from './brewlog/waterTrial'
 import { MixInstruction } from './water/MixInstruction'
+import { actualCupWater } from './brewlog/actualWater'
 import { describeWater, loadWaterProfiles, SIMPLE_WATER_OPTIONS, supportsCupWater, supportsWaterPlan, waterSnapshot } from './water/profiles'
 import { fmtDate } from './brewlog/format'
 import { switchPlanSummary } from './brewlog/compare'
@@ -73,7 +74,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, pl
     ? trialSource({ recipeId: recipe.id }, history) : undefined
   const closedPour = recipe.method === 'hario-switch' && status === 'idle' ? largestClosedPour(recipe) : 0
   const planned = supportsWaterPlan(recipe.method) ? waterSnapshot(recipe.waterPlan) : undefined
-  const previous = waterSnapshot(sourceCup?.waterSnapshot)
+  const previous = sourceCup ? actualCupWater(sourceCup) : undefined
   const sourceRepeatWater = (() => {
     try { return sourceCup && isRepeatOf(recipe.id, sourceCup) ? repeatWaterContext(sourceCup) : undefined }
     catch { return undefined }
@@ -260,7 +261,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, pl
             {Number.isFinite(sourceCup.startedAt) && sourceCup.startedAt > 0 && ' · ' + fmtDate(sourceCup.startedAt)}
           </p>}
           {sourceCup && recipe.method === 'hario-switch' && <p className="small" style={{ overflowWrap: 'anywhere' }}>{switchPlanSummary(sourceCup, recipe)}</p>}
-          {sourceCup && <p>Вода исходной чашки · {describeWater(sourceCup.waterSnapshot)}</p>}
+          {sourceCup && <p>Вода исходной чашки · {describeWater(previous)}</p>}
           {sourceRepeatWater?.kind === 'planned-only' && sameWaterRecord(planned, sourceRepeatWater.planned) && <p className="small">Фактическая вода исходной чашки неизвестна. Повтор использует плановую воду.</p>}
           {sourceRepeatWater?.kind === 'unconfirmed' && sameWaterRecord(planned, sourceRepeatWater.planned) && <p className="small">Недостаточно данных, чтобы сопоставить плановую воду и воду исходной чашки. Для повтора сохранена плановая вода.</p>}
           {sourceCup && <MixInstruction water={previous} label="Как приготовить воду исходной чашки" />}
@@ -285,7 +286,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, pl
 </>
   ) : null
   const waterHint = canControl && status === 'idle' && onEditDose && !isSharedCopy(recipe) && v60WaterHint(recipe)
-  const capacityNotice = canControl && status === 'idle' && canRecordWater ? (
+  const capacityNotice = canControl && status === 'idle' && recipe.method === 'hario-switch' ? (
     <>
           {closedPour !== 0 && <div role="note" aria-label="Вместимость Switch">
             <p className="small">

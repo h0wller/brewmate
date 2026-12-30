@@ -18,10 +18,10 @@ describe('compare two cups', () => {
     const b: BrewLog = { ...a, id: 'b', waterSnapshot: { ...waterPlan, name: 'Legacy' } }
     const comparison = compareCups(a, b)
     expect(comparison.water).toBeUndefined()
-    expect(comparison.context).toContain('Фактическая вода не записывается для Moccamaster; сопоставимость не подтверждена.')
+    expect(comparison.context).toContain('Фактическая вода не указана или не подтверждена для Moccamaster; сопоставимость не подтверждена.')
     expect(comparison.rows.some(row => row.label === 'Жёсткость GH' || row.label === 'TDS воды')).toBe(false)
     expect(comparison.keyChanges).toEqual([])
-    expect(compareCups(cup, cup).context).not.toContain('Фактическая вода не записывается для Moccamaster; сопоставимость не подтверждена.')
+    expect(compareCups(cup, cup).context).not.toContain('Фактическая вода не указана или не подтверждена для Moccamaster; сопоставимость не подтверждена.')
   })
 
   it('shows recorded plan differences first without mutating the source cups', () => {

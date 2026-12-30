@@ -24,7 +24,7 @@ for(const [method,width] of [['moccamaster',320],['moccamaster',390],['v60',390]
   const directSource=page.locator(`a[href="${source}"]`)
   if(method==='moccamaster'){
     // Neutral plan water with TDS-only data is not evidence of RO or actual cup water.
-    await expect(page.getByRole('combobox',{name:/Вода для этой чашки/})).toHaveCount(0)
+    await expect(page.getByRole('combobox',{name:/Вода для этой чашки/})).toHaveValue('')
     expect.soft(await details.count(),'Moccamaster offers optional manufacturer recommendation').toBe(1)
     if(await details.count()===1){
       await expect(details).not.toHaveAttribute('open','')
@@ -49,5 +49,5 @@ for(const [method,width] of [['moccamaster',320],['moccamaster',390],['v60',390]
   await expect(page.getByRole('timer')).toHaveText('0:01')
   await expect(page.getByRole('button',{name:'Пауза',exact:true})).toBeVisible()
   expect((await raw(page))['brewmate.logs.v1']).toBe(before['brewmate.logs.v1'])
-  console.log(JSON.stringify({method,width,waterPlan:water,actualWaterSelector:method==='moccamaster'?'unavailable':'supported',rawPreservedBeforeStart:true,started:true,sourceNote:await details.count()}))
+  console.log(JSON.stringify({method,width,waterPlan:water,actualWaterSelector:'supported',rawPreservedBeforeStart:true,started:true,sourceNote:await details.count()}))
 })

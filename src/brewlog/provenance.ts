@@ -68,6 +68,12 @@ export function createBrewLogProvenance(log: BrewLog, capturedAtMs: number): Bre
     })
   }
 
+  // Only new machine timer logs carry this marker. Older imported machine
+  // snapshots without explicit selection provenance remain opaque evidence.
+  if (log.method === 'moccamaster' && log.waterSnapshot !== undefined) {
+    put(fields, 'waterSnapshot', { kind: 'user_selected', capturedAtMs, context: 'brew_context' })
+  }
+
   if (validTime(log.durationS)) {
     put(fields, 'durationS', {
       kind: 'timer',
@@ -237,6 +243,7 @@ const FIELD_SOURCE_KINDS: Record<BrewLogProvenanceFieldV1, readonly SourceKind[]
   beanRoastDate: RECIPE_OR_SELECTION,
   beanName: ['user_selected'],
   waterTdsBand: ['user_selected'],
+  waterSnapshot: ['user_selected'],
   startedAt: ['derived'],
   durationS: ['timer'],
   finalG: ['calculated'],
@@ -324,6 +331,16 @@ function isValidProvenanceV1(value: UnknownRecord, log: BrewLog): boolean {
     }
   }
   return true
+}
+
+/** Selection at brew start is reported, not measured. Legacy and opaque machine rows are not promoted. */
+export function hasMoccamasterWaterSelection(log: BrewLog): boolean {
+  const provenance = log.provenance
+  if (log.method !== 'moccamaster' || log.waterSnapshot === undefined || !isRecord(provenance) || !isValidProvenanceV1(provenance, log)) return false
+  const source = provenance.fields?.waterSnapshot
+  return source?.kind === 'user_selected' && source.context === 'brew_context' &&
+    Number.isSafeInteger(log.createdAt) && log.createdAt > 0 && source.capturedAtMs === log.createdAt &&
+    Object.keys(source).length === 3 && ['kind','capturedAtMs','context'].every(key => Object.hasOwn(source,key))
 }
 
 /**

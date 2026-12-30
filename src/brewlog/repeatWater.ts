@@ -1,6 +1,7 @@
 import type { BrewLog } from '../types'
-import { recordedWaterDiffers, supportsCupWater, supportsWaterPlan, waterSnapshot, type WaterSnapshot } from '../water/profiles'
+import { recordedWaterDiffers, supportsWaterPlan, waterSnapshot, type WaterSnapshot } from '../water/profiles'
 import { sameWaterRecord } from './waterTrial'
+import { actualCupWater } from './actualWater'
 import { stableJson } from '../sync/merge'
 
 export type RepeatWaterContext =
@@ -29,7 +30,7 @@ export function repeatWaterContext(log: BrewLog): RepeatWaterContext {
   if (!supportsWaterPlan(log.method)) return { kind: 'none', target: false }
   const target = log.method === 'v60' ? waterSnapshot(log.waterTrialTarget) : undefined
   const planned = target ?? waterSnapshot(log.waterPlan)
-  const actual = supportsCupWater(log.method) ? waterSnapshot(log.waterSnapshot) : undefined
+  const actual = actualCupWater(log)
   if (!planned) return actual ? { kind: 'recorded-only', actual, target: false } : { kind: 'none', target: false }
   if (!actual) return { kind: 'planned-only', planned, target: !!target }
   // The existing comparison recognizes differences on jointly recorded axes and labels.
