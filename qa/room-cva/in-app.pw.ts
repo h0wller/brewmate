@@ -2,6 +2,13 @@ import { readInvite } from './readInvite'
 import { readFile } from 'node:fs/promises'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 
+// Tests use separate browser profiles; isolate the loopback room store as well.
+// The production service and the per-test capacity guard are unchanged.
+test.beforeEach(async({request})=>{
+  const reset = await request.post('/__bm-qa-room-reset',{headers:{'x-bm-qa-room-reset':'1'}})
+  expect(reset.status()).toBe(204)
+})
+
 async function downloadResults(page:Page) {
   // A disclosed snapshot should still be exportable if the connection drops.
   await page.context().setOffline(true)

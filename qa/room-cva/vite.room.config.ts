@@ -36,6 +36,15 @@ function loopbackRoomFixture(): Plugin {
       const route = cuppingLobbyHttp({service,origin, authorizeHost:async () => true})
       server.middlewares.use(async (req,res,next) => {
         const requested = new URL(req.url ?? '/',origin)
+        // One isolated in-memory store per browser test. The 24-room guard
+        // remains in force within each test; only the loopback fixture can reset.
+        if (requested.pathname === '/__bm-qa-room-reset') {
+          if (requested.search || req.method !== 'POST' || req.headers.host !== new URL(origin).host ||
+              req.socket.remoteAddress !== '127.0.0.1' || req.headers['x-bm-qa-room-reset'] !== '1') {
+            res.writeHead(403).end();return
+          }
+          storage.clear();res.writeHead(204,{'cache-control':'no-store'}).end();return
+        }
         // Synthetic local OAuth provider: a genuine HTTP 302 for WebKit.
         // Never allow an arbitrary return URL or a remote request.
         if (requested.pathname === '/auth/v1/authorize') {
