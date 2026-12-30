@@ -13,7 +13,7 @@ const raw = (page: Page) => page.evaluate(() => Object.fromEntries(
   Object.keys(localStorage).sort().map(key => [key, localStorage.getItem(key)!]),
 ))
 
-const question='Крепость нравится. Хочешь более плотное ощущение во рту при той же крепости или более насыщенный напиток?'
+const question=process.env.VITE_BM_RECIPE_STUDY==='1'?'Крепость нравится. Плотнее тело или насыщеннее?':'Крепость нравится. Хочешь более плотное ощущение во рту при той же крепости или более насыщенный напиток?'
 const choices=['Плотнее, та же крепость','Насыщеннее','Не уверен'] as const
 // Only seed a plan. Every case records its own cup through the timer.
 for (const plan of plans) for (const scenario of ['ordinary no-liked','liked more','liked same','liked unknown','liked skip','liked late','liked early','liked stale'] as const) {

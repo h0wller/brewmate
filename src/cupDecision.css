@@ -31,6 +31,21 @@
 .taste-evidence, .taste-question { border: 0; padding: 0; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .taste-question legend { padding: 0 0 6px; font-weight: 600; }
 .body-strength-choice > .chip, .body-strength-skip { min-height: 44px; }
+/* Reserve only the active heading's cue space; the existing decorative actor
+   never takes the choices' hit area. Legacy and passive states are unchanged. */
+[data-recipe-study] .body-strength-choice[data-enso-cue] > legend[data-enso-target],
+[data-recipe-study] .temperature-memory-card[data-enso-cue] > h3[data-enso-target] {min-block-size:44px}
+[data-recipe-study] .temperature-memory-card[data-enso-cue] > h3[data-enso-target] {display:flex;align-items:center}
+[data-recipe-study] .dryness-review[data-enso-cue] > h3[data-enso-target] {min-block-size:64px;display:flex;align-items:center}
+/* The wider walking gesture needs a little more room between the existing
+   edit button and the verdict options. Do not expand quiet/reduced cards. */
+@media (min-width:351px) and (prefers-reduced-motion:no-preference) {
+  [data-recipe-study] .dryness-review[data-enso-cue] > h3[data-enso-target][tabindex="-1"] {min-block-size:84px}
+}
+/* At the wider motion scale the first row can share the actor's x-axis. */
+@media (min-width:351px) {
+  [data-recipe-study] .body-strength-choice[data-enso-cue] > legend[data-enso-target] {padding-block-end:22px}
+}
 .dryness-review .chip { min-block-size: 48px; min-inline-size: 44px; max-inline-size: 100%; white-space: normal; }
 .dryness-review .dry-save { min-block-size: 48px; min-height: 48px; padding: 8px 12px; font-size: 14px; }
 .dryness-review .dry-save + .chip { margin-block-start: 6px; }

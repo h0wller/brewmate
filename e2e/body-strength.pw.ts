@@ -7,7 +7,7 @@ const lot={id:'lot',name:'Кения',origin:'Кения',roastDate:'2026-10-10'
 const plan:Recipe={id:'v',title:'V60 QA',method:'v60',doseG:15,waterG:250,tempC:93,createdAt:1,
   beanId:lot.id,beanRoastDate:lot.roastDate,waterPlan:water,
   grind:{size:'medium',grinder,setting:'24 клика'},steps:[{duration:45,pourTo:45},{duration:45,pourTo:150},{duration:90,pourTo:250}]}
-const question='Крепость нравится. Хочешь более плотное ощущение во рту при той же крепости или более насыщенный напиток?'
+const question=process.env.VITE_BM_RECIPE_STUDY==='1'?'Крепость нравится. Плотнее тело или насыщеннее?':'Крепость нравится. Хочешь более плотное ощущение во рту при той же крепости или более насыщенный напиток?'
 const choices=['Плотнее, та же крепость','Насыщеннее','Не уверен'] as const
 const outcomes=[...choices,'Не сейчас'] as const
 

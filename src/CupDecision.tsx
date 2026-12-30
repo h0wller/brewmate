@@ -142,6 +142,8 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const proposalAnchor = useRef<HTMLDivElement>(null)
   const questionAnchor = useRef<HTMLDivElement>(null)
   const evidenceAnchor = useRef<HTMLDivElement>(null)
+  const bodyCueAnchor = useRef<HTMLFieldSetElement>(null)
+  const memoryCueAnchor = useRef<HTMLElement>(null)
   const [confirmedSameGrinder, setConfirmedSameGrinder] = useState(false)
   // Answers refer to this exact anchored source revision, not merely its route id.
   const observationWitness = useMemo(() => triedWitness([log]), [log])
@@ -1073,6 +1075,11 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     ? (v60Evidence && needFinish && !observation.finish ? 'finish' : 'flow')
     : undefined
   const proposalCue = guidedOpen && !sourceChanged && !experiment && !!(trialProposal || guidedGrindProposal)
+  const bodyQuestionVisible = !sourceChanged && memory.kind==='none' && !review && !pourCountMismatch && bodyGate?.kind==='ask'
+  const decisionCueAllowed = study && guidedFirst && guidedOpen && !sourceChanged && !experiment && !timingClarification && showHints(loadSkillLevel())
+  const bodyCue = decisionCueAllowed && bodyQuestionVisible
+  const memoryCue = decisionCueAllowed && !!memoryReady && !memoryNeutral && !memoryBusy
+  const linkedCueAllowed = decisionCueAllowed && !memoryCue && !bodyCue && !proposalCue && !pourCountMismatch && !reviewTimingPriority
   const evidenceQuestion = (kind: 'finish' | 'flow', text: string) => timingClarification === kind
     ? <div ref={evidenceAnchor} className="study-cup-question study-proposal-heading" data-enso-hero="">
         <h3 data-enso-target="">{text}</h3>
@@ -1294,13 +1301,13 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
             </>}
           </>}
         </div>}
-      {memoryReady ? <section className="taste-trial temperature-memory-card" aria-label="Предыдущая сопоставимая проба">
+      {memoryReady ? <section ref={memoryCueAnchor} className="taste-trial temperature-memory-card" aria-label="Предыдущая сопоставимая проба" data-enso-cue={memoryCue ? '' : undefined}>
         {memoryNeutral ? <>
           <h3>{memoryStrength?'Меньше крепости':'Меньше сухости'} · прошлый опыт</h3>
           <p>{memoryStrength?(memoryReady.record.result==='same'?'В прошлой пробе крепость не изменилась (твоя оценка).':'В прошлой пробе крепость не удалось сравнить.'):(memoryReady.record.result==='same'?'В прошлой пробе сухость не изменилась (твоя оценка).':'В прошлой пробе сухость не удалось сравнить.')}</p>
           <p className="small">Не предлагаю изменение по этому результату. Настрой пробу вручную.</p>
         </> : memoryConfirmed!==memoryReady ? <>
-          <h3>{memoryStrength?'Меньше крепости':memoryDry?'Меньше сухости':'Меньше горечи'} · прошлый опыт</h3>
+          <h3 data-enso-target={memoryCue ? '' : undefined}>{memoryStrength?'Меньше крепости':memoryDry?'Меньше сухости':'Меньше горечи'} · прошлый опыт</h3>
           <p>План {memoryStrength?`${memoryReady.source.doseG} → ${memoryReady.child.doseG} г`:`${memoryReady.source.tempC} → ${memoryReady.child.tempC} °C`}. {memoryStrength?(memoryReady.record.result==='better'?'Крепость стала меньше':'Крепость стала больше'):memoryDry?(memoryReady.record.result==='better'?'Сухость стала меньше':'Сухость стала больше'):(memoryReady.record.result==='better'?'Горечь стала меньше':'Горечь стала больше')} (твоя оценка).</p>
           <p className="small">{improve===memoryReady.record.pair.goal?'Сопоставимы с прошлой парой: зерно, вода, помол, слив?':memoryStrength?'Цель — меньше крепости. Сопоставимы зерно, вода, помол и слив?':memoryDry?'Цель — меньше сухости. Сопоставимы зерно, вода, помол и слив?':'Цель — меньше горечи. Сопоставимы зерно, вода, помол и слив?'}</p>
           <div className="guided-proposal-actions">
@@ -1308,7 +1315,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
             {declineAction}
           </div>
         </> : <>
-          <h3>{memoryReady.record.result==='better'?`Проверить ${memoryStrength?memoryReady.child.doseG+' г':memoryReady.child.tempC+' °C'}`:`Оставить ${memoryStrength?log.doseG+' г':log.tempC+' °C'}`}</h3>
+          <h3 data-enso-target={memoryCue ? '' : undefined}>{memoryReady.record.result==='better'?`Проверить ${memoryStrength?memoryReady.child.doseG+' г':memoryReady.child.tempC+' °C'}`:`Оставить ${memoryStrength?log.doseG+' г':log.tempC+' °C'}`}</h3>
           <p>В прошлой пробе (план {memoryStrength?memoryReady.child.doseG+' г':memoryReady.child.tempC+' °C'}) ты отметил {memoryReady.record.result==='better'?'меньше':'больше'} {memoryStrength?'крепости':memoryDry?'сухости':'горечи'}.</p>
           <p className="small">{memoryReady.record.result==='better'?'Гипотеза, не гарантия.':'Контрольная чашка, не гарантия.'}</p>
           <div className="guided-proposal-actions">
@@ -1326,17 +1333,17 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'confirm' && (storedObservation?.kind === 'unavailable' || staleObservationDraft
         ? <p>Проверь ответы о заваривании перед сравнением.</p>
         : effectiveImprove==='too-strong'&&strengthReview?.kind==='confirm'
-          ? <StrengthReview key={strengthReview.witness} before={strengthReview.source.doseG} after={log.doseG} onValidate={()=>validateStrengthComparison(strengthReview.witness)} onRecord={(result,stillSelected)=>recordStrengthReviewedOutcome(result,strengthReview.witness,stillSelected)} />
+          ? <StrengthReview cueEnabled={linkedCueAllowed} key={strengthReview.witness} before={strengthReview.source.doseG} after={log.doseG} onValidate={()=>validateStrengthComparison(strengthReview.witness)} onRecord={(result,stillSelected)=>recordStrengthReviewedOutcome(result,strengthReview.witness,stillSelected)} />
         : effectiveImprove==='low-sweetness'&&sweetnessReview?.kind==='confirm'
-          ? <StrengthReview sweetness key={sweetnessReview.witness} before={sweetnessReview.source.tempC} after={log.tempC} onValidate={()=>validateSweetnessComparison(sweetnessReview.witness)} />
+          ? <StrengthReview cueEnabled={linkedCueAllowed} sweetness key={sweetnessReview.witness} before={sweetnessReview.source.tempC} after={log.tempC} onValidate={()=>validateSweetnessComparison(sweetnessReview.witness)} />
         : effectiveImprove==='astringent'
           ? <DrynessReview key={review.witness} before={review.source.tempC} after={log.tempC} onValidate={()=>validateDryComparison(review.witness)}
               onRecord={(result,stillSelected)=>recordDryReviewedOutcome(result,review.witness,stillSelected)} />
           : <BitternessReview key={review.witness} before={review.source.tempC}
             after={log.tempC} onRepeat={result=>repeatReviewedPlan(result, review.witness)} onRecord={(result,stillSelected)=>recordReviewedOutcome(result,review.witness,stillSelected)} />)}
       {!sourceChanged && memory.kind==='none' && !review && !pourCountMismatch && bodyGate?.kind==='wait' && <button type="button" className="chip body-strength-skip" onClick={()=>answerChange(false)}>Не сейчас</button>}
-      {!sourceChanged && memory.kind==='none' && !review && !pourCountMismatch && bodyGate?.kind==='ask' && <fieldset className="taste-question body-strength-choice">
-        <legend>{bodyStrengthQuestion}</legend>
+      {bodyQuestionVisible && <fieldset ref={bodyCueAnchor} className="taste-question body-strength-choice" data-enso-cue={bodyCue ? '' : undefined}>
+        <legend data-enso-target={bodyCue ? '' : undefined}>{study ? 'Крепость нравится. Плотнее тело или насыщеннее?' : bodyStrengthQuestion}</legend>
         {bodyStrengthChoices.map(([choice,label])=><button key={choice} type="button" className="chip" onClick={()=>{setBodyStrengthPick({witness:observationWitness,goal:'too-weak',raw:savedRaw,answers:{...observation},choice});setError('')}}>{label}</button>)}
         <button type="button" className="chip" onClick={()=>answerChange(false)}>Не сейчас</button>
       </fieldset>}
@@ -1482,9 +1489,9 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       </details>}
       {guidedFirst && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && !experiment && !moccaUnconfirmed && !bodyConflict && !slowSharpAcid && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
     </div>}
-    {study && guidedFirst && <LivingEnsoCue anchor={timingClarification ? evidenceAnchor : proposalAnchor} stay
-      enabled={!!timingClarification || proposalCue}
-      scene={timingClarification ? `proposal:timing-clarify:${timing.kind}:${timingClarification}` : proposalCue ? `proposal:${effectiveImprove}:${clarify ?? ''}` : ''} />}
+    {study && guidedFirst && <LivingEnsoCue anchor={timingClarification ? evidenceAnchor : memoryCue ? memoryCueAnchor : bodyCue ? bodyCueAnchor : proposalAnchor} stay
+      enabled={!!timingClarification || memoryCue || bodyCue || proposalCue}
+      scene={timingClarification ? `proposal:timing-clarify:${timing.kind}:${timingClarification}` : memoryCue ? `proposal:memory:${effectiveImprove}:${memoryConfirmed===memoryReady?'action':'confirm'}` : bodyCue ? 'proposal:body-clarification' : proposalCue ? `proposal:${effectiveImprove}:${clarify ?? ''}` : ''} />}
     <ActionFrame {...(combinedRecord ? {className:"study-cup-actions"} : {})}>
       {combinedRecord && !guidedOpen && saveRecipe}
       {showTrial && <details className="taste-manual">
@@ -1570,7 +1577,7 @@ function BitternessReview({ before, after, onRepeat, onRecord }: {
 
 // Perceived strength comparison has an explicit local Save. Sweetness stays transient.
 const strengthChoices=['Меньше','Так же','Больше','Не знаю'] as const
-function StrengthReview({before,after,onValidate,sweetness=false,onRecord}:{before:number;after:number;onValidate:()=>boolean;sweetness?:boolean;
+function StrengthReview({before,after,onValidate,sweetness=false,onRecord,cueEnabled}:{before:number;after:number;onValidate:()=>boolean;sweetness?:boolean;cueEnabled:boolean;
   onRecord?:(result:TemperatureOutcome['result'],stillSelected:()=>boolean)=>Promise<DrySaveUIStatus>}){
   const [confirmed,setConfirmed]=useState<boolean>()
   const [result,setResult]=useState<typeof strengthChoices[number]>()
@@ -1579,7 +1586,12 @@ function StrengthReview({before,after,onValidate,sweetness=false,onRecord}:{befo
   const [busy,setBusy]=useState(false)
   const pending=useRef(false),mounted=useRef(false)
   const selection=useRef<{confirmed?:boolean;result?:typeof strengthChoices[number]}>({})
+  const cueAnchor=useRef<HTMLDivElement>(null)
   const heading=useRef<HTMLHeadingElement>(null),reopen=useRef<HTMLButtonElement>(null),headingId=useId()
+  // Refusal, skipped/failed/saved verdicts and a completed transient answer
+  // are quiet states. A selected strength answer keeps the existing heading
+  // cue until the explicit Save, without targeting or activating its button.
+  const cue=cueEnabled && !skipped && confirmed!==false && !busy && !status && (!sweetness||!result)
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;selection.current={}}},[])
   useEffect(()=>{if(confirmed)heading.current?.focus();else if(skipped)reopen.current?.focus()},[confirmed,skipped])
   const reset=()=>{selection.current={};setConfirmed(undefined);setResult(undefined);setStatus(undefined)}
@@ -1594,10 +1606,11 @@ function StrengthReview({before,after,onValidate,sweetness=false,onRecord}:{befo
       if(mounted.current){if(answer==='stale')reset();else setStatus(answer)}
     }finally{pending.current=false;if(mounted.current)setBusy(false)}
   }
-  return <div className="taste-trial dryness-review">
+  return <div ref={cueAnchor} className="taste-trial dryness-review" data-enso-cue={cue ? '' : undefined}>
+    <LivingEnsoCue anchor={cueAnchor} stay enabled={cue} scene={`proposal:linked-review:${sweetness?'sweetness':'strength'}:${confirmed?'verdict':'conditions'}`} />
     {skipped ? <><p>Сравнение пропущено. Ничего не записано.</p><button ref={reopen} type="button" className="chip" onClick={()=>setSkipped(false)}>Сравнить снова</button></>
       : confirmed!==true ? <>
-        <h3 id={headingId}>{sweetness?'Сопоставимы ли чашки по сладости?':'Сопоставимы ли чашки по крепости?'}</h3>
+        <h3 id={headingId} data-enso-target={cue ? '' : undefined}>{sweetness?'Сопоставимы ли чашки по сладости?':'Сопоставимы ли чашки по крепости?'}</h3>
         {sweetness
           ? <p>План {before} → {after} °C. В исходной чашке тоже хотел больше сладости? Подтверди сопоставимое приготовление обеих чашек, равномерный слив и только одно изменение плановой температуры.</p>
           : <p>План {before} → {after} г. В исходной чашке тоже хотел меньше крепости? Подтверди сопоставимое приготовление, равномерный слив и только одно изменение дозы.</p>}
@@ -1608,7 +1621,7 @@ function StrengthReview({before,after,onValidate,sweetness=false,onRecord}:{befo
         {confirmed===false&&<p>Условия не подтверждены. Сравнение не записано.</p>}
       </> : <>
         <button type="button" className="chip" disabled={busy} onClick={()=>{if(!pending.current)reset()}}>Условия подтверждены · Изменить</button>
-        <h3 id={headingId} ref={heading} tabIndex={-1}>{sweetness?'Сладость':'Крепость'} по сравнению с исходной чашкой</h3>
+        <h3 id={headingId} ref={heading} tabIndex={-1} data-enso-target={cue ? '' : undefined}>{sweetness?'Сладость':'Крепость'} по сравнению с исходной чашкой</h3>
         <div className="lotChips" role="group" aria-labelledby={headingId}>
           {strengthChoices.map(label=><button type="button" key={label} className={'chip'+(result===label?' on':'')} aria-pressed={result===label} disabled={busy} onClick={()=>{if(!pending.current&&validate()){selection.current={confirmed:true,result:label};setResult(label);setStatus(undefined)}}}>{label}</button>)}
         </div>
