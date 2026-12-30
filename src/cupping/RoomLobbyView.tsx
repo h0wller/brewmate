@@ -557,7 +557,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   </section>
   const activeStage = view?.phase === 'running' && !closed && stage !== undefined
   const showBallot = view?.joinedAsParticipant && view.phase === 'running' && !showResults && draft && (hasFields || view.submitted)
-  return <section className="room-lobby" data-active-stage={activeStage}>
+  return <section className="room-lobby" data-active-stage={activeStage} data-inviting={Boolean(view?.progress && view.phase === 'waiting' && !closed)}>
     <button className="back" disabled={draftPending || archiveStatus === 'saving' || busy} onClick={onBack}>← Каппинг</button>
     <h1 className={view?.phase === 'running' ? 'room-title-compact' : undefined}>{view?.progress && view.phase === 'waiting' && !closed && view.joined < 2 ? 'Пригласить участников' : 'Комната каппинга'}</h1>
     {view && <div className="room-context">

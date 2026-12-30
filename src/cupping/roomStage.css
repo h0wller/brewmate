@@ -313,3 +313,33 @@
     .room-ballot > :is(h2,p) { margin-block:.2rem; }
   }
 }
+
+/* Keep the verified name without pushing the invitation below the tabs on
+   compact phones. Preserve the QR size and its four-module quiet zone. */
+@media (max-height:620px) {
+  [data-recipe-study="recipe32"] .room-lobby[data-inviting="true"] > h1 {
+    font-size:1.3rem;
+    margin-block:.3rem;
+  }
+  [data-recipe-study="recipe32"] .room-lobby[data-inviting="true"] .room-context {
+    display:grid;
+    grid-template-columns:max-content minmax(0,1fr);
+    align-items:center;
+    gap:.15rem .5rem;
+  }
+  [data-recipe-study="recipe32"] .room-lobby[data-inviting="true"] .room-method {
+    grid-column:1/-1;
+    margin:0;
+  }
+  [data-recipe-study="recipe32"] .room-lobby[data-inviting="true"] :is(.room-roster,.room-own-name) {
+    font-size:.875rem;
+    line-height:1.4;
+    margin:0;
+    padding:0;
+    border:0;
+  }
+  [data-recipe-study="recipe32"] .room-lobby[data-inviting="true"] .room-invitation {
+    padding:8px;
+    margin-block-start:.35rem;
+  }
+}

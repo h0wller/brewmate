@@ -1549,8 +1549,17 @@ for (const width of [320,390]) test(`named room blind until reveal at ${width}px
     const invite=await readInvite(host)
     await expect(host.getByText('Вы: Ведущий',{exact:true})).toBeVisible()
     await shot(host,'02-host-invitation')
-    await aboveNav(host.getByRole('img',{name:'QR-код для входа в комнату'}))
+    const hostQr=host.getByRole('img',{name:'QR-код для входа в комнату'})
+    await aboveNav(hostQr)
     await aboveNav(host.getByRole('button',{name:'Скопировать ссылку',exact:true}))
+    if(study && width===320) {
+      // A reserve prevents typical system-font differences from clipping the QR.
+      await expect.poll(()=>hostQr.evaluate(el=>{
+        const r=el.getBoundingClientRect(),nav=document.querySelector('.tabs')?.getBoundingClientRect()
+        return (nav?.top??innerHeight)-r.bottom
+      }),{message:'Compact invitation keeps a 24px vertical reserve above navigation'}).toBeGreaterThanOrEqual(24)
+      await expect.poll(()=>hostQr.evaluate(el=>el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(184)
+    }
     const guests=await Promise.all(contexts.map(ctx=>ctx.newPage()))
     for(const [index,guest] of guests.entries()) {
       await guest.goto(invite)
