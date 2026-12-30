@@ -1,0 +1,41 @@
+# #454 · saved-cup accounting boundary
+
+Base b8b432b. Uses the composite identity and physical revision rules of
+#465 acfb42e. This pilot begins after a saved cup is available. Unlike the
+earlier crash-recovery experiment it never writes a cup, pending intent,
+AppData or production storage. All physical bags share one test IDB record.
+Retries with the original revision are inert. Reusing a journal ID with a
+different anchor requires resolution. A later weighing supersedes the balance
+without erasing consumed identities. No deletion or refund command exists.
+
+## Stop before UI
+
+The existing V1 measurement reader silently discards a sibling bagLedgers
+section. See compatibility.test.ts. A missing ledger must preserve local
+events. Journal deletion must never remove a consumption event. An older
+history can only supply an exact prefix. A divergent history needs explicit
+resolution. The pilot recover function only compares internal event arrays.
+
+Before enabling writes, agree a separately discriminated backup envelope
+that legacy readers reject, validate the entire ledger before any restore,
+include it in rollback and verify V1/V2/V3 imports with V1–V4 outcome records.
+Do not repurpose an outcome record version. The eventual command must verify
+the live saved cup and the user's selected physical bag under the mutation
+lock. The isolated transaction cannot establish that cross-store guarantee.
+No cloud sync, migration, or UI registration here.
+
+## Local checks from repository root
+
+    npx vitest run experiments/bag-intake src/brewlog/backupStrengthOutcomes.test.ts
+    npx oxlint experiments/bag-intake
+    npx vite --host 127.0.0.1 --port 5197 --strictPort
+
+In another terminal run the following commands with installed Playwright browsers.
+
+    node experiments/bag-intake/browser.mjs
+    node experiments/bag-intake/browser.mjs --webkit
+
+BM_CHROMIUM_PATH can select a system Chromium. The harness opens a seeded
+journal entry and reports button availability. It exercises the pilot by
+direct import through Vite, with two IDB connections, then reopens the store.
+It does not simulate a product button, actual backup restore or journal deletion.
