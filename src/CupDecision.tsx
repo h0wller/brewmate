@@ -10,7 +10,7 @@ import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profile
 import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
 import { canRepeatStoredPlan, loadRecipeListSnapshot, readJournalForBackup, readStoredDeleted, uid } from './storage'
-import { dryTemperatureReview, temperatureReview } from './brewlog/temperatureReview'
+import { dryTemperatureReview, sweetnessTemperatureReview, temperatureReview } from './brewlog/temperatureReview'
 import { captureOutcomeSnapshot, freshOutcomeComparison } from './brewlog/backupTemperatureOutcomes'
 import { historicalDryTemperatureOutcome, historicalTemperatureOutcome, outcomeAnchor, saveDryTemperatureOutcome, saveTemperatureOutcome } from './brewlog/temperatureOutcomeStorage'
 import type { DryTemperatureOutcome, TemperatureOutcome } from './brewlog/temperatureOutcome'
@@ -359,6 +359,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const drySavedConflict=observationFields.some(field=>savedAnswers[field]!==undefined&&savedAnswers[field]!==observation[field])
   const rawReview = useMemo(() => {
     if(!guidedOpen||sourceChanged||!effectiveImprove)return undefined
+    if(effectiveImprove==='low-sweetness')return sweetnessTemperatureReview(log,evidenceInputs.history,observation)
     if(effectiveImprove!=='astringent')return temperatureReview(log,evidenceInputs.history,effectiveImprove,observation)
     const dry=dryTemperatureReview(log,evidenceInputs.history,observation,{read:key=>localStorage.getItem(key),grinder:()=>loadProfile().grinder,observation:readBrewObservation})
     if(dry?.kind==='confirm'&&(storedObservation?.kind==='unavailable'||staleObservationDraft||drySavedConflict||!dryComparisonMatches(dry.source,log,observation,dry.witness)))
@@ -1228,7 +1229,9 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'unavailable' && <p>Не могу подтвердить сопоставимость чашек. Проверь условия перед новой пробой.</p>}
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'confirm' && (storedObservation?.kind === 'unavailable' || staleObservationDraft
         ? <p>Проверь ответы о заваривании перед сравнением.</p>
-        : effectiveImprove==='astringent'
+        : effectiveImprove==='low-sweetness'
+          ? <SweetnessReview key={review.witness} before={review.source.tempC} after={log.tempC} />
+          : effectiveImprove==='astringent'
           ? <DrynessReview key={review.witness} before={review.source.tempC} after={log.tempC} onValidate={()=>validateDryComparison(review.witness)}
               onRecord={(result,stillSelected)=>recordDryReviewedOutcome(result,review.witness,stillSelected)} />
           : <BitternessReview key={review.witness} before={review.source.tempC}
@@ -1466,6 +1469,38 @@ function BitternessReview({ before, after, onRepeat, onRecord }: {
   </div>
 }
 
+
+// Nothing here is saved and nothing is recommended: one cup pair, one personal answer.
+const sweetnessChoices=['Больше','Так же','Меньше','Не знаю'] as const
+function SweetnessReview({before,after}:{before:number;after:number}){
+  const [confirmed,setConfirmed]=useState<boolean>()
+  const [result,setResult]=useState<typeof sweetnessChoices[number]>()
+  const [skipped,setSkipped]=useState(false)
+  const headingId=useId()
+  const heading=useRef<HTMLHeadingElement>(null),reopen=useRef<HTMLButtonElement>(null)
+  useEffect(()=>{if(confirmed===true)heading.current?.focus();else if(skipped)reopen.current?.focus()},[confirmed,skipped])
+  const reset=()=>{setConfirmed(undefined);setResult(undefined)}
+  return <div className="taste-trial">
+    {skipped ? <><p>Сравнение пропущено.</p><button ref={reopen} type="button" className="chip" onClick={()=>setSkipped(false)}>Сравнить снова</button></>
+      : confirmed!==true ? <>
+        <h3 id={headingId}>Сопоставимы ли чашки по сладости?</h3>
+        <p>План {before} → {after} °C. В исходной чашке тоже хотел больше сладости? Подтверди сопоставимое приготовление, равномерный слив и только одно изменение температуры.</p>
+        <div className="lotChips" role="group" aria-labelledby={headingId}>
+          <button type="button" className="chip" onClick={()=>setConfirmed(true)}>Подтверждаю условия</button>
+          <button type="button" className="chip" aria-pressed={confirmed===false} onClick={()=>setConfirmed(false)}>Не могу подтвердить условия</button>
+        </div>
+        {confirmed===false&&<p>Условия не подтверждены. Не считаю сравнение результатом.</p>}
+      </> : <>
+        <button type="button" className="chip" onClick={reset}>Условия подтверждены · Изменить</button>
+        <h3 id={headingId} ref={heading} tabIndex={-1}>Сладости по сравнению с исходной чашкой стало…</h3>
+        <div className="lotChips" role="group" aria-labelledby={headingId}>
+          {sweetnessChoices.map(label=><button type="button" key={label} className={'chip'+(result===label?' on':'')} aria-pressed={result===label} onClick={()=>setResult(label)}>{label}</button>)}
+        </div>
+        <p role="status">{result&&`Твой ответ: ${result}. Это оценка одной пробы, она не сохраняется и рецепт не меняется.`}</p>
+      </>}
+    {!skipped&&<button type="button" className="chip" onClick={()=>{reset();setSkipped(true)}}>Не сравнивать сейчас</button>}
+  </div>
+}
 
 // Dryness is a tactile goal, not a relabelled bitter verdict. Selection remains
 // transient. Only the explicit Save delegates to the protected shared writer.

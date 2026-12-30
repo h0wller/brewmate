@@ -22,9 +22,13 @@ export function temperatureReview(log: BrewLog, history: BrewLog[], goal: TasteI
 export function dryTemperatureReview(log: BrewLog, history: BrewLog[], observation: BrewOperatorObservation, io: ReviewIO) {
   return reviewTemperature(log,history,'astringent',observation,undefined,io,'astringent')
 }
+/** Transient sweetness comparison: the same protected exact pair, nothing is stored. */
+export function sweetnessTemperatureReview(log: BrewLog, history: BrewLog[], observation: BrewOperatorObservation) {
+  return reviewTemperature(log,history,'low-sweetness',observation,undefined,defaultIO,'low-sweetness')
+}
 function reviewTemperature(log: BrewLog, history: BrewLog[], goal: TasteImprove,
   observation: BrewOperatorObservation, confirmedWitness: string|undefined, io: ReviewIO,
-  expectedGoal: 'bitter'|'astringent') {
+  expectedGoal: 'bitter'|'astringent'|'low-sweetness') {
   if (log.method !== 'v60' || !log.recipeId) return
   const unavailable = { kind: 'unavailable' } as const
   try {
@@ -43,7 +47,9 @@ function reviewTemperature(log: BrewLog, history: BrewLog[], goal: TasteImprove,
     const before = repeatPlanFromLog(source)
     const after = repeatPlanFromLog(child)
     const sourceDecision = readDecision(source,io.read), childDecision = readDecision(child,io.read)
-    if (!before || !after || source.tempC - child.tempC !== 1 || source.createdAt > child.startedAt ||
+    // Bitter and dry trials go one degree down; a sweetness question has no preset direction.
+    const step = source.tempC - child.tempC
+    if (!before || !after || (expectedGoal === 'low-sweetness' ? Math.abs(step) !== 1 : step !== 1) || source.createdAt > child.startedAt ||
         source.recipeId === child.recipeId || source.waterTrialTarget || child.waterTrialTarget ||
         !sameGrinderProfile(child.grind?.grinder, io.grinder()) ||
         !sameWaterRecord(child.waterPlan, child.waterSnapshot) ||
