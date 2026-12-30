@@ -511,6 +511,12 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, pl
         {canControl && status === 'done' && onLog && (
           <button className="btn secondary" onClick={resetTimer}>Ещё раз</button>
         )}
+        {canControl && isMoccamaster && status === 'idle' && <details className="moccamaster-water-advice">
+          <summary>Рекомендация производителя по воде</summary>
+          <p>Moccamaster не рекомендует дистиллированную воду и воду после обратного осмоса: очень низкая минерализация может повредить медный нагреватель.</p>
+          <p>Допустимый состав реминерализованной воды производитель не указал. Проверь руководство своей модели.</p>
+          <a href="https://support.moccamaster.com/hc/en-us/articles/1500009388901-What-kind-of-water-should-I-use" target="_blank" rel="noreferrer">Рекомендация Moccamaster</a>
+        </details>}
         {ensoClock && optionalWater && <section className="guided-preparation-details" aria-label="Дополнительные параметры чашки">
           <h2>Перед стартом · по желанию</h2>
           {optionalWater}

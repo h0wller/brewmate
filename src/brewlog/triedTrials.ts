@@ -23,7 +23,7 @@ export function knownWater(value: unknown) {
   return snapshot
 }
 
-function validRoastDate(value: string | undefined) {
+export function validRoastDate(value: string | undefined) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
   const date = new Date(value + 'T00:00:00Z')
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value
@@ -50,7 +50,7 @@ function sameLot(a: BrewLog, b: BrewLog) {
 // provenance key; require complete raw records instead, not inferred chemistry.
 // All tracked plan fields and completion/timestamp evidence require known v1
 // provenance, not missing, estimated, incompatible or sanitized-away metadata.
-function knownProvenance(cup: BrewLog) {
+export function knownProvenance(cup: BrewLog) {
   const provenance = cup.provenance
   if (provenance?.version !== 1 || !provenance.fields ||
       stableJson(sanitizeBrewLogProvenance(cup).provenance) !== stableJson(provenance)) return false

@@ -90,3 +90,9 @@ main:has(.timer-page) { max-width: 1000px; }
 .live-plan { stroke: var(--bmux-muted); stroke-width: 1.5; stroke-dasharray: 4 4; }
 .live-fact { stroke: var(--bmux-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .live-dot { fill: var(--bmux-accent); }
+
+/* Optional method-specific water guidance stays below the primary timer action. */
+.moccamaster-water-advice { margin-block-start: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.moccamaster-water-advice > summary { min-block-size: 44px; align-content: center; cursor: pointer; }
+.moccamaster-water-advice > p { margin-block: 4px; }
+.moccamaster-water-advice > a { display: inline-flex; min-block-size: 44px; align-items: center; color: inherit; text-decoration: underline; }

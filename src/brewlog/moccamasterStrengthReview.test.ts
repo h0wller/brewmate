@@ -1,0 +1,53 @@
+import { expect, it } from 'vitest'
+import type { BrewLog } from '../types'
+import { sourceKey } from './cupDecision'
+import { createBrewLogProvenance } from './provenance'
+import { moccamasterStrengthReview } from './moccamasterStrengthReview'
+
+const grinder={id:'timemore-c3-esp',label:'Моя кофемолка',profileId:'01234567-1234-4321-8123-456789abcdef'}
+const water={name:'Профиль A',gh:60,alkalinity:30,tds:100}
+function cup(id:string,doseG:number,createdAt:number,patch:Partial<BrewLog>={}):BrewLog {
+  const row:BrewLog={id,recipeId:'recipe-'+id,title:'Moccamaster',method:'moccamaster',doseG,waterG:500,tempC:93,
+    steps:[{duration:300,pourTo:500}],grind:{size:'medium',grinder,setting:'24 клика'},beanId:'lot',beanRoastDate:'2026-10-10',
+    waterPlan:water,createdAt,startedAt:createdAt-300_000,durationS:300,...patch}
+  return {...row,provenance:createBrewLogProvenance(row,row.createdAt)}
+}
+const a=cup('a',30,1_000_000), b=cup('b',28.5,1_301_000)
+function read(link:string|null=JSON.stringify([a.id,a.createdAt]),active=grinder) {
+  return {read:(key:string)=>key===sourceKey(b.recipeId!)?link:null,grinder:()=>active}
+}
+it('recognizes only an exact planned dose pair, without inventing actual water or prior goal',()=>{
+  const io=read()
+  const review=moccamasterStrengthReview(b,[a,b],io)
+  expect(review).toMatchObject({kind:'confirm',source:a})
+  expect(a.waterSnapshot).toBeUndefined()
+  expect(b.waterSnapshot).toBeUndefined()
+  expect(moccamasterStrengthReview(b,[a,b],read(null))).toBeUndefined()
+  expect(moccamasterStrengthReview(b,[a,b],read(JSON.stringify([a.id,a.createdAt,'repeat'])))).toEqual({kind:'unavailable'})
+  const repeat=cup('b',30,b.createdAt)
+  expect(moccamasterStrengthReview(repeat,[a,repeat],read(JSON.stringify([a.id,a.createdAt,'repeat'])))).toBeUndefined()
+  expect(moccamasterStrengthReview(cup('b',31,1_301_000),[a,cup('b',31,1_301_000)],io)).toBeUndefined()
+})
+it('fails closed for missing, ambiguous or opaque linked anchors',()=>{
+  const io=read()
+  expect(moccamasterStrengthReview(b,[b],io)).toEqual({kind:'unavailable'})
+  expect(moccamasterStrengthReview(b,[a,a,b],io)).toEqual({kind:'unavailable'})
+  expect(moccamasterStrengthReview(b,[a,b,b],io)).toEqual({kind:'unavailable'})
+  expect(moccamasterStrengthReview(b,[a,b],read('opaque'))).toEqual({kind:'unavailable'})
+  expect(moccamasterStrengthReview(b,[a,{...b,doseG:28}],io)).toEqual({kind:'unavailable'})
+  expect(moccamasterStrengthReview(b,[{...a,updatedAt:a.createdAt+1},b],io)).toEqual({kind:'unavailable'})
+  expect(moccamasterStrengthReview(b,[{...a,provenance:undefined},b],io)).toEqual({kind:'unavailable'})
+  expect(moccamasterStrengthReview(b,[a,b],{...io,read:()=>{throw Error()}})).toEqual({kind:'unavailable'})
+})
+it('does not compare on changed plan/context, unknown profile, edited or delayed cup',()=>{
+  const io=read()
+  for(const changed of [
+    {waterPlan:{...water,gh:90}}, {waterPlan:undefined}, {waterSnapshot:water},
+    {grind:{...b.grind!,setting:'25 кликов'}}, {beanId:'other'}, {tempC:94}, {tempC:0}, {waterG:600},
+    {steps:[{duration:310,pourTo:500}]}, {durationS:780,startedAt:b.createdAt-780_000},
+  ] as Partial<BrewLog>[]){
+    const c=cup('b',28.5,b.createdAt,changed)
+    expect(moccamasterStrengthReview(c,[a,c],io),JSON.stringify(changed)).toEqual({kind:'unavailable'})
+  }
+  expect(moccamasterStrengthReview(b,[a,b],read(undefined,{...grinder,label:'Другая'}))).toEqual({kind:'unavailable'})
+})
