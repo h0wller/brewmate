@@ -217,7 +217,9 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
     if (!task) return
     try {
       const {core:raw,outcomes:incomingOutcomes,ledger} = await readBagBackupFile(f)
-      const bagBefore=ledger===null?null:localStorage.getItem(BAG_KEY)
+      const bagBefore=localStorage.getItem(BAG_KEY)
+      const effectiveHistory=ledger??bagBefore
+      let published=false
       const rawObject = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {}
       // A malformed v1 personal section throws here, before any write; an unknown version is ignored below.
       const personal = readPersonalBackup(rawObject.personal)
@@ -248,6 +250,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       type OutcomePlan=Awaited<ReturnType<typeof planTemperatureOutcomeRestore>>
       type Prepared={local:ReturnType<typeof captureOutcomeSnapshot>;projected:ReturnType<typeof projectOutcomeDependencies>}
       const performImport = (outcomePlan?:OutcomePlan):string[]|Prepared => {
+        assertBagBaseline(bagBefore)
         const commitBag=planBagRestore(bagBefore,ledger)
         const outcomeBefore=captureOutcomeSnapshot(localStorage)
         const protectOutcomes=!!incomingOutcomes||hasTemperatureOutcomeBytes(outcomeBefore)
@@ -269,23 +272,21 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         // even when an otherwise empty backup still contains deletion markers.
         if (onlyWater && !measurements?.length) {
           if(incomingOutcomes)throw new Error('Файл результатов Enso не содержит полного журнала. Сохраните исходный файл.')
-          if(ledger){
-            assertBagCupAnchors(ledger,captureJournalSnapshot(assertBeansIdle).data.logs)
-            assertBagBaseline(bagBefore)
-            return finishWithBag()
-          }
+          if(effectiveHistory!==null)assertBagCupAnchors(effectiveHistory,captureJournalSnapshot(assertBeansIdle).data.logs)
+          assertBagBaseline(bagBefore)
+          if(ledger)return finishWithBag()
           if (waterAdded) saveWaterProfiles(currentWater, mergedWater)
           if (concentratesAdded) saveBottles(currentBottles, mergedBottles)
           return []
         }
         const snapshot = captureJournalSnapshot(assertBeansIdle)
         const before = snapshot.data
-        if(ledger)assertBagCupAnchors(ledger,before.logs)
+        if(effectiveHistory!==null)assertBagCupAnchors(effectiveHistory,before.logs)
         const profileBefore = incomingProfile ? localStorage.getItem('brewmate.grinder.v1') : null
         restored = incomingProfile ? profileToRestore(raw, captureFreshProfile()) : null
         assertNoLiveBeanBackupCollision(before, incoming)
         const merged = mergeData(before, incoming)
-        if(ledger)assertBagCupAnchors(ledger,merged.logs)
+        if(effectiveHistory!==null)assertBagCupAnchors(effectiveHistory,merged.logs)
         const measurementPlan = planExtractionRestore(
           localStorage.getItem(EXTRACTION_RECORDS_KEY), measurements, merged.logs, merged.deleted, before.logs,
         )
@@ -314,7 +315,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         }
         if (appliedBaselineChanged(snapshot.baseline) || (incomingProfile && localStorage.getItem('brewmate.grinder.v1') !== profileBefore)) throw new Error('Данные изменились во время импорта. Повторите действие.')
         if (observationPlan) assertObservationRestoreUnchanged(localStorage, observationPlan)
-        if(ledger)assertBagBaseline(bagBefore)
+        assertBagBaseline(bagBefore)
         const failures = applyLocalData(dataToApply, restored ?? undefined)
         if (!failures.length && measurementPlan) {
           try {
@@ -356,9 +357,10 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
 
         // These keys are already persisted. A separate water write cannot undo them.
         const bagFailures=ledger?finishWithBag():[]
-        if(bagFailures.length)return bagFailures
         onMerged(dataToApply)
         if (restored) onProfile(restored)
+        published=true
+        if(bagFailures.length)return bagFailures
         if (!ledger && waterAdded) {
           try { saveWaterProfiles(currentWater, mergedWater) }
           catch {
@@ -384,6 +386,10 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
         failed=result
       }
       if (failed.length) {
+        if(published){
+          task.message('❌ Импорт частичный. Журнал сохранён и обновлён в приложении. Ошибка записи: '+failed.join(', ')+'.')
+          return
+        }
         task.message('❌ Импорт не применён в интерфейсе. Ошибка локальной записи: ' + failed.join(', ') + '. Часть ключей могла сохраниться; проверьте резервную копию.')
         return
       }

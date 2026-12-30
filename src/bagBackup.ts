@@ -82,8 +82,10 @@ export function planBagRestore(before:string|null,incoming:string|null){
   assertBagBaseline(before)
   const local=before===null?[]:history(before)
   const next=history(incoming)
-  if(next.length<local.length)throw invalid()
-  try{if(recover(local,next)===local)return null}catch{throw invalid()}
+  let merged:History
+  try{merged=recover(local,next)}catch{throw invalid()}
+  if(next.length<local.length)throw Error('В файле устаревшая история пачек. Импорт остановлен, местная история сохранена.')
+  if(merged===local)return null
   return ()=>{
     try{assertBagBaseline(before)}catch{return false}
     try{

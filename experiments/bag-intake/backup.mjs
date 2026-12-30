@@ -69,7 +69,7 @@ try{
   }
   await check(file,raw,raw,/✅/)
   await check(JSON.parse(file.wire),raw,raw,/✅/)
-  await check({...file,ledger:prefix},raw,raw,/❌/)
+  await check({...file,ledger:prefix},raw,raw,/❌.*устаревшая/)
   await check({...file,ledger:raw.replace('14000','12000')},raw,raw,/❌/)
   await check({...file,ledger:raw.replace('14000','-1')},prefix,prefix,/❌/)
   const emptyWire=JSON.stringify({app:'brewmate',version:1,logs:[],recipes:[],deleted:{'cup-a':130000}})
