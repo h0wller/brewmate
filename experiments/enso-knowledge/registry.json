@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 2,
-  "registryVersion": "0.2.0-rd",
+  "schemaVersion": 3,
+  "registryVersion": "0.3.0-rd",
   "base": {
     "commit": "1f6f971c05911a58eaef1869d876d74f43e60dd9",
     "tree": "2523e4358dbf585c0809ecbc8e0e601a7b704c94"
@@ -31,6 +31,83 @@
       "title": "The Physics of Espresso",
       "authors": "Jonathan Gagné",
       "edition": "2025, ISBN 979-8-3507-4773-7"
+    },
+    "wcr-varieties": {
+      "title": "World Coffee Research Coffee Varieties Catalog",
+      "authors": "World Coffee Research",
+      "edition": "living catalog; checked 2026-12-30",
+      "url": "https://varieties.worldcoffeeresearch.org/about-the-catalog",
+      "checkedAt": "2026-12-30"
+    },
+    "soil-cup": {
+      "title": "On the soil-bean-cup relationships in Coffea arabica L.",
+      "authors": "Morales-Ramos et al.",
+      "edition": "Journal of the Science of Food and Agriculture 2020; DOI 10.1002/jsfa.10594",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/32562262/",
+      "checkedAt": "2026-12-30"
+    },
+    "altitude-shade": {
+      "title": "Interactive effects of altitude, shade and processing on coffee quality",
+      "authors": "Worku et al.",
+      "edition": "2018; PMID 29433216",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/29433216/",
+      "checkedAt": "2026-12-30"
+    },
+    "batali-temperature": {
+      "title": "Brew temperature, at fixed brew strength and extraction, has little impact on the sensory profile of drip brew coffee",
+      "authors": "Batali et al.",
+      "edition": "Scientific Reports 2020; DOI 10.1038/s41598-020-73341-4",
+      "url": "https://www.nature.com/articles/s41598-020-73341-4",
+      "checkedAt": "2026-12-30"
+    },
+    "liang-immersion": {
+      "title": "An equilibrium desorption model for the strength and extraction yield of full immersion brewed coffee",
+      "authors": "Liang et al.",
+      "edition": "Scientific Reports 2021; PMCID PMC7994670",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7994670/",
+      "checkedAt": "2026-12-30"
+    },
+    "hendon-ions": {
+      "title": "The role of dissolved cations in coffee extraction",
+      "authors": "Hendon et al.",
+      "edition": "Journal of Agricultural and Food Chemistry 2014; PMID 24802110",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/24802110/",
+      "checkedAt": "2026-12-30"
+    },
+    "mocca-water": {
+      "title": "What kind of water should I use?",
+      "authors": "Moccamaster USA Support",
+      "edition": "Manufacturer guidance; checked 2026-12-30",
+      "url": "https://support.moccamaster.com/hc/en-us/articles/1500009388901-What-kind-of-water-should-I-use",
+      "checkedAt": "2026-12-30"
+    },
+    "cameron-espresso": {
+      "title": "Systematically Improving Espresso: Insights from Mathematical Modeling and Experiment",
+      "authors": "Cameron et al.",
+      "edition": "Matter 2020; DOI 10.1016/j.matt.2019.12.019",
+      "url": "https://www.sciencedirect.com/science/article/pii/S2590238519304102",
+      "checkedAt": "2026-12-30"
+    },
+    "wcr-lexicon": {
+      "title": "Sensory Lexicon",
+      "authors": "World Coffee Research",
+      "edition": "reference framework; checked 2026-12-30",
+      "url": "https://worldcoffeeresearch.org/resources/sensory-lexicon",
+      "checkedAt": "2026-12-30"
+    },
+    "smrke-degassing": {
+      "title": "Time-Resolved Gravimetric Method To Assess Degassing of Roasted Coffee",
+      "authors": "Smrke et al.",
+      "edition": "Journal of Agricultural and Food Chemistry 2017; DOI 10.1021/acs.jafc.7b03310",
+      "url": "https://pubs.acs.org/doi/10.1021/acs.jafc.7b03310",
+      "checkedAt": "2026-12-30"
+    },
+    "sca-cva": {
+      "title": "Coffee Value Assessment",
+      "authors": "Specialty Coffee Association",
+      "edition": "Official CVA descriptive and affective assessment resources; checked 2026-12-30",
+      "url": "https://sca.coffee/value-assessment",
+      "checkedAt": "2026-12-30"
     }
   },
   "methods": [
@@ -1052,5 +1129,203 @@
       ],
       "source": "internal-only: raw current ordered pair + context + explicit opt-in + current trusted adapter pair witness + exact matching supported method/goal; cannot be provided by user raw input"
     }
-  }
+  },
+  "claims": [
+    {
+      "id": "EC-BEAN-01",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "wcr-varieties",
+          "locator": "About the Catalog; environmental and agronomic limitations"
+        }
+      ],
+      "finding": "Разновидность характеризует генетический и агрономический потенциал, а не гарантированный вкус конкретной чашки.",
+      "scope": "Кофейные разновидности WCR; конкретный лот нужен отдельно.",
+      "limits": "Нельзя выводить помол, температуру, вкус или подтверждённую разновидность из региона и высоты.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [
+        "EK-S01"
+      ],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-TERROIR-01",
+      "topic": "terroir",
+      "evidence": "observational-field",
+      "refs": [
+        {
+          "source": "soil-cup",
+          "locator": "Abstract, 139 Mexican plantations"
+        },
+        {
+          "source": "altitude-shade",
+          "locator": "Abstract: altitude, shade, post-harvest interactions"
+        }
+      ],
+      "finding": "Состав почвы, высота и агрономия связаны с качеством зерна; эффекты меняются совместно с другими условиями.",
+      "scope": "Арабика; исследования конкретных плантаций, не рецепты заваривания.",
+      "limits": "Не переносить ассоциацию почвы/высоты на численный рецепт или личный вкус; неизвестные условия не заполнять.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [
+        "EK-S01"
+      ],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-SENSORY-01",
+      "topic": "sensory",
+      "evidence": "vocabulary",
+      "refs": [
+        {
+          "source": "wcr-lexicon",
+          "locator": "Reference sensory attributes and intensity"
+        },
+        {
+          "source": "sca-cva",
+          "locator": "CVA descriptive and affective assessments are distinct"
+        }
+      ],
+      "finding": "Дескриптор и интенсивность помогают наблюдать, а аффективная оценка качества и личное предпочтение фиксируются отдельно.",
+      "scope": "Сенсорный словарь, не физический прибор и не оценка качества конкретной чашки.",
+      "limits": "Нельзя из подсказки на пачке, показателя TDS или одной оценки заключать о личном вкусе.",
+      "recipeAuthority": "guard-only",
+      "ruleIds": [
+        "EK-S01",
+        "EK-G01",
+        "EK-C02",
+        "EK-C03"
+      ],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-TEMP-01",
+      "topic": "extraction",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "batali-temperature",
+          "locator": "Abstract, strength and extraction controlled"
+        }
+      ],
+      "finding": "В исследованном диапазоне температура сама по себе мало меняла сенсорный профиль при фиксированной крепости и экстракции.",
+      "scope": "Капельный фильтр; условия контролируемого исследования.",
+      "limits": "Не значит, что температура неважна при обычном варьировании экстракции; не задаёт универсальную температуру или направление пробы.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "v60",
+        "moccamaster"
+      ]
+    },
+    {
+      "id": "EC-EY-01",
+      "topic": "extraction",
+      "evidence": "model",
+      "refs": [
+        {
+          "source": "liang-immersion",
+          "locator": "Equilibrium model definition of extraction and brew ratio"
+        }
+      ],
+      "finding": "Равновесная модель полного погружения учитывает растворённое во всей жидкости, включая удержанную гущей; расчёт EY по массе напитка учитывает только полученный напиток. Оба относят массу растворённых веществ к исходной сухой дозе.",
+      "scope": "Полное погружение; теоретическая модель. В журнале EY = TDS × масса напитка / сухая доза.",
+      "limits": "Не подменять фактическую массу напитка заданной массой воды. EY не является оценкой вкуса и не доказывает причину дефекта.",
+      "recipeAuthority": "guard-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-WATER-01",
+      "topic": "water",
+      "evidence": "mechanistic",
+      "refs": [
+        {
+          "source": "hendon-ions",
+          "locator": "Computational interaction energies of dissolved cations with coffee compounds"
+        }
+      ],
+      "finding": "Растворённые ионы могут взаимодействовать с кофейными соединениями; молекулярная модель не равна дегустации.",
+      "scope": "Химическая модель взаимодействий ионов; не подтверждённый личный профиль воды.",
+      "limits": "Одинаковый TDS не означает одинаковый состав; нужны измеренные GH и щёлочность с единицами. Не выводить безопасные дозировки солей.",
+      "recipeAuthority": "guard-only",
+      "ruleIds": [
+        "EK-W02",
+        "EK-W03",
+        "EK-W03M"
+      ],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-MOCCA-01",
+      "topic": "equipment",
+      "evidence": "manufacturer",
+      "refs": [
+        {
+          "source": "mocca-water",
+          "locator": "Manufacturer FAQ: reverse osmosis and distilled water"
+        }
+      ],
+      "finding": "Производитель не рекомендует дистиллированную воду и воду после обратного осмоса: очень низкое содержание минералов может повредить медный нагревательный элемент.",
+      "scope": "Moccamaster; ограничение изготовителя, а не универсальная сенсорная норма.",
+      "limits": "Производитель не устанавливает численный порог GH/KH/TDS или подтверждённую безопасность реминерализованного осмоса.",
+      "recipeAuthority": "guard-only",
+      "ruleIds": [
+        "EK-W01",
+        "EK-W01U"
+      ],
+      "methods": [
+        "moccamaster"
+      ]
+    },
+    {
+      "id": "EC-ESPRESSO-01",
+      "topic": "espresso",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "cameron-espresso",
+          "locator": "Model and experimental espresso results"
+        }
+      ],
+      "finding": "В исследовании чрезмерно мелкий помол мог снизить отдачу экстракции при неравномерном потоке.",
+      "scope": "Экспериментальные эспрессо и модель. Конкретная кофемолка, корзина, давление и фактический пролив должны быть известны.",
+      "limits": "Не выводить из высокой или низкой EY причину либо точное число кликов. Следующую пробу проверять при сопоставимых условиях.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-ROAST-01",
+      "topic": "roast",
+      "evidence": "controlled-lab",
+      "refs": [
+        {
+          "source": "smrke-degassing",
+          "locator": "Degassing of roasted coffee, effect of roasting and grinding"
+        }
+      ],
+      "finding": "Дегазация зависит от обжарки и состояния зерна, поэтому одна дата не задаёт универсальную корректировку рецепта.",
+      "scope": "Исследование дегазации, не универсальная сенсорная рекомендация.",
+      "limits": "Не придумывать влажность, дегазацию, Agtron или обязательное направление помола из возраста зерна.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    }
+  ]
 }

@@ -103,6 +103,11 @@ type Rule = {
     feedback: string;
     benchmark: string;
 };
+export interface EvidenceClaim {
+ readonly id:string; readonly topic:string; readonly evidence:string;
+ readonly refs:ReadonlyArray<{source:string;locator:string}>; readonly finding:string;
+ readonly scope:string; readonly limits:string; readonly methods:readonly string[]; readonly recipeAuthority:'context-only'|'guard-only'; readonly ruleIds:readonly string[];
+}
 interface Registry {
     schemaVersion: number;
     registryVersion: string;
@@ -115,7 +120,10 @@ interface Registry {
         title: string;
         authors: string;
         edition: string;
+        url?: string;
+        checkedAt?: string;
     }>;
+    claims: EvidenceClaim[];
     methods: string[];
     inputs: Record<string, EnumSpec | MeasureSpec | PairSpec>;
     derivedInputs: Record<string, EnumSpec>;
@@ -149,15 +157,36 @@ else
 const hasEq = (r: Rule, field: string, value: string) => r.when.some(g => g.op === 'eq' && g.field === field && g.value === value);
 /** Schema + safety invariants, not a second registry. */
 export function validateKnowledgeRegistry(v: unknown): Registry {
-    const o = exact(v, ['schemaVersion', 'registryVersion', 'base', 'mode', 'sources', 'methods', 'inputs', 'derivedInputs', 'rules', 'default', 'defaultsByTopic']);
-    check(o.schemaVersion === 2 && o.registryVersion === '0.2.0-rd' && o.mode === 'read-only-synthetic-rd', 'unsupported registry version/mode');
+    const o = exact(v, ['schemaVersion', 'registryVersion', 'base', 'mode', 'sources', 'methods', 'inputs', 'derivedInputs', 'rules', 'default', 'defaultsByTopic', 'claims']);
+    check(o.schemaVersion === 3 && o.registryVersion === '0.3.0-rd' && o.mode === 'read-only-synthetic-rd', 'unsupported registry version/mode');
     const b = exact(o.base, ['commit', 'tree']);
     check(b.commit === '1f6f971c05911a58eaef1869d876d74f43e60dd9' && b.tree === '2523e4358dbf585c0809ecbc8e0e601a7b704c94', 'wrong registry scope base');
     check(list(o.methods) && o.methods.includes('unknown'), 'bad methods');
     const sources = row(o.sources);
-    check(Object.keys(sources).length === 5, 'sources');
-    for (const s of Object.values(sources))
-        check(Object.values(exact(s, ['title', 'authors', 'edition'])).every(text), 'source reference empty');
+    check(Object.keys(sources).length >= 5 && Object.keys(sources).length <= 128, 'sources');
+    for (const item of Object.values(sources)) {
+        const source = exact(item, ['title', 'authors', 'edition'], ['url','checkedAt']);
+        check(Object.values(source).every(text), 'source reference empty');
+        if(own(source,'url') || own(source,'checkedAt')) {
+            check(text(source.url) && text(source.checkedAt) && /^\d{4}-\d{2}-\d{2}$/.test(source.checkedAt), 'source URL/date');
+            const day=new Date(source.checkedAt+'T00:00:00Z');check(Number.isFinite(+day)&&day.toISOString().slice(0,10)===source.checkedAt,'source URL/date');
+            check(/^https:\/\//.test(source.url),'unsafe source URL');const url=new URL(source.url); check(url.protocol==='https:' && !url.username && !url.password && !url.search && !url.hash,'unsafe source URL');
+        }
+    }
+    const claimIds=new Set<string>();
+    const claims=arr(o.claims);check(claims.length>0&&claims.length<=128,'claims not curated');
+    for(const value of claims){
+        const c=exact(value,['id','topic','evidence','refs','finding','scope','limits','recipeAuthority','ruleIds','methods']);
+        check(text(c.id)&&/^EC-[A-Z]+-\d{2}$/.test(c.id)&&!claimIds.has(c.id),'duplicate/invalid claim ID');claimIds.add(c.id);
+        check(oneOf(c.topic,['variety','terroir','sensory','extraction','water','equipment','espresso','roast']), 'claim topic');
+        check(oneOf(c.evidence,['catalog','observational-field','vocabulary','controlled-brew','controlled-lab','model','mechanistic','manufacturer']), 'claim evidence');
+        check([c.finding,c.scope,c.limits].every(v=>text(v)&&v.length<=700), 'claim finding/scope/limits');
+        check(oneOf(c.recipeAuthority,['context-only','guard-only']),'claim cannot authorize recipe action');
+        check(list(c.methods)&&(sameList(c.methods,['all'])||c.methods.every(m=>m!=='unknown'&&(o.methods as string[]).includes(m))),'claim method scope');
+        check(Array.isArray(c.ruleIds)&&(c.ruleIds.length===0||list(c.ruleIds)), 'claim rule links');
+        const refs=arr(c.refs);check(refs.length>0&&refs.length<=8,'claim missing source');
+        for(const v of refs){const ref=exact(v,['source','locator']);check(text(ref.source)&&own(sources,ref.source)&&text(ref.locator),'claim citation missing');}
+    }
     const inputs = row(o.inputs);
     for (const [k, v] of Object.entries(inputs)) {
         const s = row(v);
@@ -247,6 +276,7 @@ export function validateKnowledgeRegistry(v: unknown): Registry {
             check(hasEq(rule, 'waterRequestKind', 'candidate') && hasEq(rule, 'equipment', rule.allowed.action === 'block_candidate' ? 'contraindicated' : 'unknown'), 'missing prospective/compatibility guard');
     }
     check(covered.size === topics.length, 'uncovered topic');
+    for(const value of claims)for(const id of row(value).ruleIds as string[])check(ids.has(id),'claim references unknown rule');
     return v as Registry;
 }
 function freeze<T>(value: T): T { if (value !== null && typeof value === 'object') {
@@ -255,6 +285,15 @@ function freeze<T>(value: T): T { if (value !== null && typeof value === 'object
     Object.freeze(value);
 } return value; }
 const registry = freeze(validateKnowledgeRegistry(structuredClone(canonical)));
+/** Optional Why? read-only explanation. Never selects an action or grants authority. */
+export function evidenceForKnowledgeRule(ruleId:string|null,method?:KnowledgeMethod) {
+    if(ruleId===null)return null;
+    const rule=registry.rules.find(r=>r.id===ruleId);if(!rule)return null;
+    const claims=registry.claims.filter(c=>c.ruleIds.includes(ruleId)&&(c.methods.includes('all')||method!==undefined&&c.methods.includes(method)));
+    const relevant=new Set([...rule.refs.map(r=>r.source),...claims.flatMap(c=>c.refs.map(r=>r.source))]);
+    return {ruleId,registryVersion:registry.registryVersion,claims,sources:Object.fromEntries([...relevant].map(id=>[id,registry.sources[id]])),ruleRefs:rule.refs};
+}
+
 function anchor(v: unknown): KnowledgeAnchor { const a = exact(v, ['logId', 'createdAt', 'startedAt']); check(Object.values(a).every(text), 'malformed exact pair anchor'); return a as unknown as KnowledgeAnchor; }
 function pair(v: unknown): KnowledgePair { const p = exact(v, ['sourceAnchor', 'childAnchor']); return { sourceAnchor: anchor(p.sourceAnchor), childAnchor: anchor(p.childAnchor) }; }
 const sameAnchor = (a: KnowledgeAnchor, b: KnowledgeAnchor) => a.logId === b.logId && a.createdAt === b.createdAt && a.startedAt === b.startedAt;

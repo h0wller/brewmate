@@ -5,6 +5,9 @@ No runtime imports, access to user data, writes, or network.
 import argparse
 import json
 import math
+import re
+from datetime import date
+from urllib.parse import urlparse
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -56,13 +59,31 @@ def validate_action(action):
 
 
 def validate_registry(r):
-    keys(r, ['schemaVersion','registryVersion','base','mode','sources','methods','inputs','derivedInputs','rules','default','defaultsByTopic'])
-    require(type(r['schemaVersion']) is int and r['schemaVersion']==2 and r['registryVersion']=='0.2.0-rd' and r['mode']=='read-only-synthetic-rd','unsupported registry version/mode')
+    keys(r, ['schemaVersion','registryVersion','base','mode','sources','methods','inputs','derivedInputs','rules','default','defaultsByTopic','claims'])
+    require(type(r['schemaVersion']) is int and r['schemaVersion']==3 and r['registryVersion']=='0.3.0-rd' and r['mode']=='read-only-synthetic-rd','unsupported registry version/mode')
     keys(r['base'], ['commit','tree']); require(r['base']=={'commit':'1f6f971c05911a58eaef1869d876d74f43e60dd9','tree':'2523e4358dbf585c0809ecbc8e0e601a7b704c94'},'wrong scope base')
     require(strings(r['methods']) and 'unknown' in r['methods'],'bad methods')
-    require(isinstance(r['sources'],dict) and len(r['sources'])==5,'sources')
+    require(isinstance(r['sources'],dict) and 5<=len(r['sources'])<=128,'sources')
     for source in r['sources'].values():
-        keys(source,['title','authors','edition']); require(all(nonempty(v) for v in source.values()),'source reference empty')
+        keys(source,['title','authors','edition'],['url','checkedAt']); require(all(nonempty(v) for v in source.values()),'source reference empty')
+        if 'url' in source or 'checkedAt' in source:
+            require('url' in source and 'checkedAt' in source and re.fullmatch(r'\d{4}-\d{2}-\d{2}', source['checkedAt']),'source URL/date')
+            date.fromisoformat(source['checkedAt'])
+            url=urlparse(source['url']);require(source['url'].startswith('https://') and url.scheme=='https' and url.netloc and not url.username and not url.password and not url.query and not url.fragment,'unsafe source URL')
+    require(isinstance(r['claims'],list) and 1<=len(r['claims'])<=128,'claims not curated')
+    claim_ids=set()
+    for c in r['claims']:
+        keys(c,['id','topic','evidence','refs','finding','scope','limits','recipeAuthority','ruleIds','methods'])
+        require(nonempty(c['id']) and re.fullmatch(r'EC-[A-Z]+-\d{2}',c['id']) and c['id'] not in claim_ids,'duplicate/invalid claim ID');claim_ids.add(c['id'])
+        require(c['topic'] in ['variety','terroir','sensory','extraction','water','equipment','espresso','roast'],'claim topic')
+        require(c['evidence'] in ['catalog','observational-field','vocabulary','controlled-brew','controlled-lab','model','mechanistic','manufacturer'],'claim evidence')
+        require(all(nonempty(c[k]) and len(c[k])<=700 for k in ['finding','scope','limits']),'claim finding/scope/limits')
+        require(c['recipeAuthority'] in ['context-only','guard-only'],'claim cannot authorize recipe action')
+        require(strings(c['methods']) and (c['methods']==['all'] or all(m!='unknown' and m in r['methods'] for m in c['methods'])),'claim method scope')
+        require(isinstance(c['ruleIds'],list) and (not c['ruleIds'] or strings(c['ruleIds'])),'claim rule links')
+        require(isinstance(c['refs'],list) and 1<=len(c['refs'])<=8,'claim missing source')
+        for ref in c['refs']:
+            keys(ref,['source','locator']);require(nonempty(ref['source']) and ref['source'] in r['sources'] and nonempty(ref['locator']),'claim citation missing')
     for field,d in r['inputs'].items():
         if 'values' in d:
             keys(d,['values','source'],['default']); require(strings(d['values']) and nonempty(d['source']),f'bad enum {field}')
@@ -120,6 +141,7 @@ def validate_registry(r):
             status='contraindicated' if rule['allowed']['action']=='block_candidate' else 'unknown'
             require({'op':'eq','field':'waterRequestKind','value':'candidate'} in rule['when'] and {'op':'eq','field':'equipment','value':status} in rule['when'],'missing prospective/compatibility guard')
     require(covered_topics==TOPICS,'uncovered topic')
+    require(all(link in ids for c in r['claims'] for link in c['ruleIds']),'claim references unknown rule')
 
 
 def validate_anchor(anchor):

@@ -16,9 +16,23 @@ class ContractTests(unittest.TestCase):
             v.unique_pairs([('goal','unknown'),('goal','less_strength')])
 
     def test_reject_unsupported_version(self):
-        for ver in (1,3):
+        for ver in (1,2,4):
             mutated=copy.deepcopy(self.r);mutated['schemaVersion']=ver
             with self.assertRaises(ValueError): v.validate_registry(mutated)
+
+    def test_claims_fail_closed(self):
+        def source(r): r['claims'][0]['refs'][0]['source']='unknown'
+        def authority(r): r['claims'][0]['recipeAuthority']='auto-adjust'
+        def duplicate(r): r['claims'].append(copy.deepcopy(r['claims'][0]))
+        def unknown_rule(r): r['claims'][0]['ruleIds']=['EK-UNKNOWN']
+        def unsafe_url(r): r['sources']['wcr-varieties']['url']='http://example.test/'
+        def noncanonical_url(r): r['sources']['wcr-varieties']['url']='https:example.test'
+        def invalid_date(r):r['sources']['wcr-varieties']['checkedAt']='2026-99-99'
+        def invalid_methods(r):r['claims'][0]['methods']=['all','v60']
+        for mutate in (source,authority,duplicate,unknown_rule,unsafe_url,noncanonical_url,invalid_date,invalid_methods):
+            with self.subTest(mutation=mutate.__name__):
+                r=copy.deepcopy(self.r);mutate(r)
+                with self.assertRaises(ValueError): v.validate_registry(r)
 
     def test_reject_w05_without_every_essential_gate(self):
         w=next(c for c in self.r['rules'] if c['id']=='EK-W05')

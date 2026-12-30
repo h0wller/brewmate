@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import rawRegistry from '../../experiments/enso-knowledge/registry.json';
 import { fixtures, fixtureReport } from '../../experiments/enso-knowledge/fixtureParity';
-import { evaluateSyntheticKnowledgeFixture, validateKnowledgeRegistry } from '../../experiments/enso-knowledge/knowledgeCore';
+import { evaluateSyntheticKnowledgeFixture, validateKnowledgeRegistry, evidenceForKnowledgeRule } from '../../experiments/enso-knowledge/knowledgeCore';
 import { evaluateEnsoKnowledge, type KnowledgeRequest } from './ensoKnowledgePure';
 const clone = () => structuredClone(rawRegistry);
 const ready = fixtures.cases.find(c => c.name === 'known-comparable-worse')!;
@@ -22,7 +22,7 @@ describe('Negative contracts and deterministic immutability', () => {
         expect(() => evaluateSyntheticKnowledgeFixture('{"task":"goal","goal":"unknown","goal":"less_strength"}')).toThrow('expected object');
         expect(() => evaluateSyntheticKnowledgeFixture(Object.create({ task: 'goal' }))).toThrow('expected object');
     });
-    it('rejects unsupported version', () => { for (const version of [1, 3]) {
+    it('rejects unsupported version', () => { for (const version of [1, 2, 4]) {
         const r = clone();
         r.schemaVersion = version;
         expect(() => validateKnowledgeRegistry(r)).toThrow('unsupported registry version');
@@ -73,4 +73,22 @@ describe('Unprojected runtime is fail-closed', () => {
             expect(x.decision).not.toHaveProperty('reportedVerdict');
         }
     } });
+});
+
+// The curated knowledge catalog is not an implicit new recipe generator.
+describe('versioned evidence catalog',()=>{
+ it('resolves only the invoked rule and its source cards; unknown rules have no explanation',()=>{
+  const evidence=evidenceForKnowledgeRule('EK-W01','moccamaster')!;
+  expect(evidence.claims.map(c=>c.id)).toEqual(['EC-MOCCA-01']);
+  expect(evidence.sources['mocca-water'].url).toContain('support.moccamaster.com');
+  expect(evidence.claims[0].limits).toContain('численный порог');
+  expect(evidenceForKnowledgeRule('EK-UNKNOWN')).toBeNull();
+  expect(evidenceForKnowledgeRule(null)).toBeNull();
+  expect(evidenceForKnowledgeRule('EK-W01','v60')?.claims).toEqual([]);
+  expect(evidenceForKnowledgeRule('EK-W01')?.claims).toEqual([]);
+ });
+ it('rejects invalid source links, recipe authority, duplicate claims and unknown rules',()=>{
+  const changes=[(r:any)=>{r.claims[0].refs[0].source='unverified'},(r:any)=>{r.claims[0].recipeAuthority='auto-adjust'},(r:any)=>{r.claims.push(r.claims[0])},(r:any)=>{r.claims[0].ruleIds=['EK-UNKNOWN']},(r:any)=>{r.sources['wcr-varieties'].url='http://example.test/'},(r:any)=>{r.sources['wcr-varieties'].url='https:example.test'},(r:any)=>{r.sources['wcr-varieties'].checkedAt='2026-99-99'},(r:any)=>{r.claims[0].methods=['all','v60']}];
+  for(const change of changes){const r=clone();change(r);expect(()=>validateKnowledgeRegistry(r)).toThrow()}
+ });
 });
