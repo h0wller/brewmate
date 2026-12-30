@@ -436,7 +436,7 @@ it('cancels a waiting or running room only by its host and never loses previousl
   expect(revealed.record()).toEqual(before)
 })
 
-it('requires valid named seats in opted-in rooms and discloses only after authorized reveal',async()=>{
+it('requires named seats, confirms only the caller name until authorized reveal',async()=>{
   const f=fixture(), unnamed='1'.repeat(32), stranger='2'.repeat(32)
   const request={...setup,target:4,hostTastes:true,namesRequired:true,creation:{id,key:hostKey}}
   expect(await f.api.create(request,true)).toMatchObject({status:422,body:{code:'invalid-name'}})
@@ -449,7 +449,7 @@ it('requires valid named seats in opted-in rooms and discloses only after author
     expect(await f.api.room(id,a,'join',bad===undefined?undefined:{participantName:bad})).toMatchObject({status:422,body:{code:'invalid-name'}})
     expect(f.record()).toEqual(initial)
   }
-  expect((await f.api.room(id,a,'join',{participantName:'  Лис  '})).status).toBe(200)
+  expect(await f.api.room(id,a,'join',{participantName:'  Лис  '})).toMatchObject({status:200,body:{ownParticipantName:'Лис'}})
   expect((await f.api.room(id,b,'join',{participantName:'Лис'})).status).toBe(200)
   expect((await f.api.room(id,unnamed,'join',{participantName:'Не отправил'})).status).toBe(200)
   const joined=f.record()
@@ -457,10 +457,13 @@ it('requires valid named seats in opted-in rooms and discloses only after author
   expect((await f.api.room(id,a,'join',{participantName:'Переименовать'})).status).toBe(409)
   expect(f.record()).toEqual(joined)
   const api=f.restart()
-  for (const key of [hostKey,a,b,unnamed,stranger]) {
+  for (const [key,name] of [[hostKey,'Ведущий'],[a,'Лис'],[b,'Лис'],[unnamed,'Не отправил'],[stranger,undefined]] as const) {
     const before=(await api.room(id,key,'read')).body
     expect(before).not.toHaveProperty('revealedRoster')
-    expect(JSON.stringify(before)).not.toMatch(/Ведущий|Лис|Не отправил/)
+    if(name)expect(before).toMatchObject({ownParticipantName:name})
+    else expect(before).not.toHaveProperty('ownParticipantName')
+    const {ownParticipantName:_,...blindView}=before as Record<string,unknown>
+    expect(JSON.stringify(blindView)).not.toMatch(/Ведущий|Лис|Не отправил/)
   }
   await api.room(id,hostKey,'start')
   const card=(score:number)=>({quality:Array(8).fill(score),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true})
@@ -474,6 +477,7 @@ it('requires valid named seats in opted-in rooms and discloses only after author
   const guest=(await api.room(id,a,'read')).body
   expect(guest).toHaveProperty('revealedRoster')
   expect(guest).not.toHaveProperty('participantResults')
+  for (const key of [hostKey,a,b,unnamed,stranger]) expect((await api.room(id,key,'read')).body).not.toHaveProperty('ownParticipantName')
   for (const key of [unnamed,stranger]) expect((await api.room(id,key,'read')).body).not.toHaveProperty('revealedRoster')
 })
 
@@ -483,10 +487,25 @@ it('allows legacy unnamed seats to explicitly set a display name without new sea
   await f.api.room(id,a,'join')
   await f.api.room(id,hostKey,'start')
   expect((await f.api.room(id,a,'read')).body).toMatchObject({joined:2,ownNameMissing:true})
-  expect((await f.api.room(id,a,'join',{participantName:'Гость'})).body).toMatchObject({joined:2,joinedAsParticipant:true})
+  expect((await f.api.room(id,a,'join',{participantName:'Гость'})).body).toMatchObject({joined:2,joinedAsParticipant:true,ownParticipantName:'Гость'})
   expect((await f.api.room(id,a,'read')).body).not.toHaveProperty('ownNameMissing')
   const card={quality:Array(8).fill(5),uneven:Array(5).fill(false),defective:Array(5).fill(false),defect:'',reviewed:true}
   await f.api.room(id,a,'submit',[card,card]);await f.api.room(id,hostKey,'submit',[card,card])
   expect((await f.api.room(id,hostKey,'reveal')).body).toMatchObject({revealedRoster:[{number:1,name:null,submitted:true},{number:2,name:'Гость',submitted:true}]})
   expect((await f.api.room(id,hostKey,'join-host',{participantName:'Позднее'})).status).toBe(409)
+})
+
+
+it('never gives a host who is not tasting, a stranger, or a cancelled room a participant name',async()=>{
+  const f=fixture(), stranger='9'.repeat(32)
+  await f.api.create({...setup,hostTastes:false,namesRequired:true},true)
+  expect(await f.api.room(id,a,'join',{participantName:'Личный псевдоним'})).toMatchObject({status:200,body:{ownParticipantName:'Личный псевдоним'}})
+  for(const key of [hostKey,stranger]) {
+    const {body}=await f.api.room(id,key,'read')
+    expect(body).not.toHaveProperty('ownParticipantName')
+    expect(JSON.stringify(body)).not.toContain('Личный псевдоним')
+  }
+  expect(await f.api.room(id,undefined,'read')).toMatchObject({status:403})
+  await f.api.room(id,hostKey,'cancel')
+  expect((await f.api.room(id,a,'read')).body).not.toHaveProperty('ownParticipantName')
 })

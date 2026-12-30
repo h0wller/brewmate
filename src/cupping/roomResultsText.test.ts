@@ -11,6 +11,7 @@ const view:LobbyView = {
 test('exports disclosed quality aggregates without inventing spread or including individual cards',() => {
   expect(roomResultsText(view)).toContain('Кения мытой обработки · карточек: 1 из 2 · среднее: 0')
   expect(roomResultsText(view)).not.toMatch(/разброс|979|18/)
+  expect(roomResultsText({...view,ownParticipantName:'Личное имя'})).toBe(roomResultsText(view))
   expect(roomResultsText({...view,revealed:false})).toBeNull()
   expect(roomResultsText({...view,results:undefined})).toBeNull()
 })

@@ -1547,6 +1547,7 @@ for (const width of [320,390]) test(`named room blind until reveal at ${width}px
     await name.fill('   ');await create.click();await expect(name).toBeFocused()
     await name.fill(' Ведущий ');await create.click()
     const invite=await readInvite(host)
+    await expect(host.getByText('Вы: Ведущий',{exact:true})).toBeVisible()
     await shot(host,'02-host-invitation')
     await aboveNav(host.getByRole('img',{name:'QR-код для входа в комнату'}))
     await aboveNav(host.getByRole('button',{name:'Скопировать ссылку',exact:true}))
@@ -1566,12 +1567,15 @@ for (const width of [320,390]) test(`named room blind until reveal at ${width}px
       await guest.screenshot({path:info.outputPath(`join-${index}.png`)})
       await join.click()
       await expect(guest.getByText('Вы в комнате. Ожидаем ведущего.')).toBeVisible()
+      await expect(guest.getByText('Вы: '+(index===0?'Лис':longName),{exact:true})).toBeVisible()
       await guest.reload()
       await expect(guest.getByText('Вы в комнате. Ожидаем ведущего.')).toBeVisible()
+      await expect(guest.getByText('Вы: '+(index===0?'Лис':longName),{exact:true})).toBeVisible()
       await expect(guest.getByRole('textbox',{name:'Имя или псевдоним'})).toHaveCount(0)
     }
     await expect(host.getByText('Дегустаторы: 3 из 3')).toBeVisible()
-    for(const page of [host,...guests]) {
+    for(const [index,page] of [host,...guests].entries()) {
+      for(const [otherIndex,other] of ['Ведущий','Лис',longName].entries())if(otherIndex!==index)await expect(page.getByText('Вы: '+other,{exact:true})).toHaveCount(0)
       await expect(page.locator('.room-lobby')).not.toContainText(/Участник \d+ · (Ведущий|Лис|Мята)/)
       await expect(page.getByText('Карточки участников',{exact:true})).toHaveCount(0)
       await expect(page.getByRole('list',{name:'Карточки участников'})).toHaveCount(0)

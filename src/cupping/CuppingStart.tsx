@@ -186,6 +186,11 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
     finally { setCreating(false) }
   }
 
+  const pilotCodeButton = requiresOrganizerCode && <button type="button" className="chip" onClick={() => {
+    setUseCode(!useCode); setCode(''); setError(''); setShowLogin(false);setRetryProvider(undefined)
+  }}>{useCode ? 'Использовать аккаунт' : 'Использовать одноразовый код'}</button>
+  const pilotDisclosure = authFirst && withAccount && !showLogin && !oauthReturning && (!checkedAccount || requiresOrganizerCode)
+
   const accessPanel = hostAuth && <fieldset disabled={creating || signing}>
       <legend>Доступ ведущего</legend>
       {withAccount && <>
@@ -195,6 +200,7 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
           <p>Вход выполнен · {account?.label}</p>
           <button type="button" className="chip" onClick={() => void logout()}>Выйти</button>
         </> : oauthReturning ? <p role="status">Завершаем вход…</p> : waitingForAccount ? <p role="status">Проверяем вход…</p> : showLogin ? <form onSubmit={event => { event.preventDefault(); void login(event.currentTarget) }}>
+          <p className="small">Только для ранее допущенных ведущих пилота. Это не регистрация.</p>
           <label>Почта ведущего<input name="email" type="email" autoComplete="username" required /></label>
           <label>Пароль<input name="password" type="password" autoComplete="current-password" required /></label>
           <button className="btn" type="submit">{signing ? 'Входим…' : 'Войти'}</button>
@@ -202,7 +208,7 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
         </form> : <>
           {hostAuth.selfServiceGoogle && <button type="button" className="btn" onClick={()=>void providerLogin('google')}>Войти через Google</button>}
           {hostAuth.selfServiceTelegram && <button type="button" className="btn" onClick={()=>void providerLogin('custom:telegram')}>Войти через Telegram</button>}
-          <button type="button" className={hostAuth.selfServiceGoogle ? 'chip' : 'btn'} onClick={() => {setShowLogin(true);setRetryProvider(undefined)}}>Войти как ведущий</button>
+          {!authFirst && <button type="button" className="btn" onClick={() => {setShowLogin(true);setRetryProvider(undefined)}}>Войти как ведущий</button>}
         </>}
         {!checkedAccount && retryProvider && <div>
           <p>Чтобы снова войти через {hostProviderLabel(retryProvider)}, придётся заполнить данные комнаты заново после перехода. Сейчас черновик ещё здесь.</p>
@@ -210,9 +216,12 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
           <button type="button" className="chip" onClick={()=>setRetryProvider(undefined)}>Оставить черновик</button>
         </div>}
       </>}
-      {requiresOrganizerCode && <button type="button" className="chip" onClick={() => {
-        setUseCode(!useCode); setCode(''); setError(''); setShowLogin(false);setRetryProvider(undefined)
-      }}>{useCode ? 'Использовать аккаунт' : 'Использовать одноразовый код'}</button>}
+      {pilotDisclosure ? <details className="cp-invite">
+        <summary>Допуск пилота</summary>
+        <p className="small">Только если у вас уже есть приглашение или аккаунт пилота. Для обычного входа используйте Google{hostAuth.selfServiceTelegram ? ' или Telegram' : ''}.</p>
+        {!checkedAccount && <button type="button" className="chip" onClick={() => {setShowLogin(true);setRetryProvider(undefined)}}>Войти с почтой и паролем пилота</button>}
+        {pilotCodeButton}
+      </details> : (!authFirst || useCode || showLogin) && pilotCodeButton}
     </fieldset>
 
   return <section className="bmux-lab-group cupping-start" aria-labelledby={title}>
@@ -305,7 +314,7 @@ export function CuppingStart({ hostAuth, onSolo, onCreateRoom, requiresOrganizer
           : 'Вы ведёте сессию, но не занимаете место дегустатора.'}</p>
         {hostTastes && <label>Имя или псевдоним
           <input required name="participant-name" autoComplete="off" maxLength={PARTICIPANT_NAME_MAX} pattern={String.raw`.*\S.*`} value={participantName} onChange={event => {setParticipantName(event.target.value);setError('')}} />
-          <span className="small">После раскрытия имя увидят ведущий и участники, отправившие оценки. Оно сохранится в их истории на устройстве, но не попадёт в экспорт.</span>
+          <span className="small">До раскрытия имя видно только вам. После — ведущему и отправившим оценки. История с именами, экспорт без имён.</span>
         </label>}
       </fieldset>
       {needsCode && <fieldset disabled={creating || signing}>

@@ -130,6 +130,7 @@ export function createCuppingLobbyService({
       const descriptive = state.workflow.setup.method === 'sca-103-2024'
       const view = (current: LobbyRecord) => {
         const own = current.workflow.members.find(member => member.id === scoringId)
+        const ownName = own && !current.cancelled && !current.revealed ? normalizeParticipantName(current.participantNames?.[scoringId]) : null
         const accepted = host || Boolean(own?.submitted)
         const stage = current.workflow.manualStage?.index
         const ready = current.stageReady
@@ -145,7 +146,7 @@ export function createCuppingLobbyService({
           ...(current.cancelled ? {cancelled:true} : {}),
           ...(stageReadiness ? {stageReadiness} : {}),
           canSubmit:!current.revealed && !current.cancelled && Boolean(own && !own.submitted) && roomSubmissionOpen(current.workflow),
-          ...(own && !current.cancelled && !current.revealed && !normalizeParticipantName(current.participantNames?.[scoringId]) ? {ownNameMissing:true} : {}),
+          ...(ownName ? {ownParticipantName:ownName} : own && !current.cancelled && !current.revealed ? {ownNameMissing:true} : {}),
           ...(current.revealed && accepted ? {revealedRoster:current.workflow.members.map((member,index) => ({number:index+1, name:normalizeParticipantName(current.participantNames?.[member.id]), submitted:member.submitted}))} : {}),
           ...(host ? {joinedAsParticipant:Boolean(own),submitted:own?.submitted ?? false} : {}),
           ...(current.revealed && accepted

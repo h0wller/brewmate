@@ -106,6 +106,7 @@
 }
 .room-lobby .room-title-compact { font-size:1.15rem; margin-block:.3rem; }
 .room-lobby .room-method { margin-block:.2rem; }
+.room-lobby .room-own-name { margin-block:.2rem; min-inline-size:0; max-inline-size:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .room-lobby .room-roster { font-size:.875rem; }
 .room-lobby > details { margin-block:.2rem; }
 .room-lobby > details > summary { min-block-size:44px; padding-block:.55rem; }
@@ -297,7 +298,7 @@
       column-gap:.5rem;
     }
     .room-context { justify-content:space-between; }
-    .room-context :is(.room-method,.room-roster) {
+    .room-context :is(.room-method,.room-roster,.room-own-name) {
       font-size:.8125rem;
       line-height:1.4;
       margin:0;

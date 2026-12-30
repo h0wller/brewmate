@@ -169,8 +169,8 @@ function RoomNameForm({label,busy,onJoin}:{label:string;busy:boolean;onJoin:(nam
         aria-describedby={hint} aria-invalid={invalid || undefined}
         onChange={event=>{setName(event.target.value);setInvalid(false)}} />
     </label>
-    <p id={hint} className="small">{invalid ? 'Введите имя или псевдоним (до 80 символов).' : 'После раскрытия имя увидят ведущий и участники, отправившие оценки. Оно сохранится в их истории на устройстве, но не попадёт в экспорт.'}</p>
     <button type="submit" className="btn" disabled={busy}>{label}</button>
+    <p id={hint} className="small">{invalid ? 'Введите имя или псевдоним (до 80 символов).' : 'До раскрытия имя видно только вам. После — ведущему и отправившим оценки. История с именами, экспорт без имён.'}</p>
   </form>
 }
 
@@ -563,6 +563,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     {view && <div className="room-context">
       <p className="small room-method"><strong>{view.progress ? (view.joinedAsParticipant ? 'Ведущий и дегустатор' : 'Ведущий') : 'Участник'}</strong> · {view.method === 'sca-103-2024' ? 'CVA‑103' : 'CVA‑104'}</p>
       <p className="room-roster">Дегустаторы: {view.joined} из {view.target}</p>
+      {!closed && view.joinedAsParticipant && normalizeParticipantName(view.ownParticipantName) && <p className="small room-own-name" title={view.ownParticipantName}>Вы: {view.ownParticipantName}</p>}
     </div>}
     {!view && !connectionNotice && <p>Открываем комнату…</p>}
     {view && <>

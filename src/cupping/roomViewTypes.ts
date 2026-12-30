@@ -13,6 +13,8 @@ export type LobbyView = {
   canSubmit?:boolean
   stageReadiness?:{stageIndex:number;ownReady:boolean;ownNumber?:number;ready?:number;people?:{number:number;ready:boolean}[]}
   ownNameMissing?:boolean
+  /** Confirmed name of the caller’s scoring seat only, never another member. */
+  ownParticipantName?:string
   revealedRoster?:{number:number;name:string|null;submitted:boolean}[]
   cancelled?:boolean
   revealed?:boolean
