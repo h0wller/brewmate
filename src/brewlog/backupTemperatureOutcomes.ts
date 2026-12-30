@@ -14,6 +14,7 @@ import { repeatPlanFromLog } from './repeatPlan'
 import { dryTemperatureReview, temperatureReview } from './temperatureReview'
 import { canonicalOutcomeWitness, outcomeDigest, outcomeKey, parseGoalTemperatureOutcome, type AnyTemperatureOutcome, type TemperatureOutcome,
   type OutcomeBasis } from './temperatureOutcome'
+import { parseStrengthOutcome, verifyStrengthOutcome } from './strengthOutcome'
 
 /** Inert Stage 2 adapter. The ordinary backup UI is NOT wired to this. */
 const FIELD='temperatureOutcomes'
@@ -46,19 +47,33 @@ export function storedOutcomeRaw(recordRaw:string,lifecycle:Lifecycle):string {
   if(!parseStoredOutcome(raw))throw fail()
   return raw
 }
-function parseStoredOutcome(raw:string):{lifecycle:Lifecycle;record:AnyTemperatureOutcome;recordRaw:string}|undefined {
+function parseStoredEnvelope(raw:string):{lifecycle:Lifecycle;recordRaw:string}|undefined {
   try {
     if(size(raw)>ENTRY_LIMIT)return
     const v=json(raw)
     if(!object(v)||!exact(v,['version','lifecycle','recordRaw'])||v.version!==1||
       (v.lifecycle!=='active'&&v.lifecycle!=='dormant'&&v.lifecycle!=='archived')||typeof v.recordRaw!=='string')return
-    const record=parseGoalTemperatureOutcome(v.recordRaw)
-    if(record)return {lifecycle:v.lifecycle,record,recordRaw:v.recordRaw}
+    return {lifecycle:v.lifecycle,recordRaw:v.recordRaw}
   } catch {return undefined}
+}
+function parseStoredOutcome(raw:string):{lifecycle:Lifecycle;record:AnyTemperatureOutcome;recordRaw:string}|undefined {
+  const envelope=parseStoredEnvelope(raw)
+  const record=envelope&&parseGoalTemperatureOutcome(envelope.recordRaw)
+  if(envelope&&record)return {...envelope,record}
 }
 export function recordFor(entry:RawEntry){
   const value=parseStoredOutcome(entry.raw)
   return value&&outcomeKey(value.record.pair)===entry.key?value:undefined
+}
+// The old goal-specific recordFor remains deliberately unchanged for all
+// legacy historical/save consumers. The protected backup and memory boundaries
+// recognize the strict inner V3 wire, never a markerless record.
+export function protectedRecordFor(entry:RawEntry){
+  const legacy=recordFor(entry)
+  if(legacy)return legacy
+  const envelope=parseStoredEnvelope(entry.raw)
+  const record=envelope&&parseStrengthOutcome(envelope.recordRaw,entry.key)
+  if(envelope&&record)return {...envelope,record}
 }
 type Parents={logs:BrewLog[];deleted:Record<string,number>;grinder:GrinderProfile['grinder']}
 function parents(snapshot:Snapshot):Parents {
@@ -80,7 +95,7 @@ function parents(snapshot:Snapshot):Parents {
 const covered=(p:Parents,a:TemperatureOutcome['pair']['source'])=>Object.hasOwn(p.deleted,a.logId)&&p.deleted[a.logId]>=a.createdAt
 function archiveTombstoneProof(entry:RawEntry,snapshot:Snapshot):boolean{
   try {
-    const record=recordFor(entry)?.record
+    const record=protectedRecordFor(entry)?.record
     if(!record)return false
     const p=parents(snapshot)
     return covered(p,record.pair.source)||covered(p,record.pair.child)
@@ -122,12 +137,13 @@ export function findTemperatureOutcomeForChild(snapshot:Snapshot,child:Temperatu
 }
 export async function classifyOutcomeEntry(entry:RawEntry,snapshot:Snapshot,subtle:SubtleCrypto):Promise<'active'|'archived'|'recovery'>{
   try {
-    const stored=recordFor(entry)
+    const stored=protectedRecordFor(entry)
     if(!stored)return 'recovery'
     if(stored.lifecycle==='archived')return 'archived'
     const p=parents(snapshot),record=stored.record
     if(covered(p,record.pair.source)||covered(p,record.pair.child))return 'archived'
     if(stored.lifecycle==='dormant')return 'recovery'
+    if(record.version===3)return await verifyStrengthOutcome(stored.recordRaw,entry.key,snapshot,subtle)?'active':'recovery'
     const basis=basisFor(record,snapshot,p),canonical=basis&&canonicalOutcomeWitness(basis)
     return canonical&&await outcomeDigest(canonical,subtle)===record.witness.digest?'active':'recovery'
   }catch{return 'recovery'}
@@ -203,7 +219,7 @@ function section(value:unknown):OutcomeSection {
         typeof item.raw!=='string'||seen.has(item.key))throw fail()
       seen.add(item.key);total+=size(item.key)+size(item.raw)
       if(total>SECTION_LIMIT)throw fail()
-      const stored=recordFor({key:item.key,raw:item.raw})
+      const stored=protectedRecordFor({key:item.key,raw:item.raw})
       if(kind!=='recovery'&&(!stored||(kind==='active'&&stored.lifecycle!=='active')))throw fail()
       return {key:item.key,raw:item.raw}
     })
@@ -288,6 +304,16 @@ export function wrapOutcomeBackupJson(legacyText:string,outcomes:OutcomeSection|
   return text
 }
 type RestorePlan={baseline:Snapshot;projected:Snapshot;writes:RawEntry[]}
+const sealedRestorePlans=new WeakMap<RestorePlan,RestorePlan>()
+function checkedRestorePlan(plan:RestorePlan):RestorePlan|undefined{
+  const sealed=sealedRestorePlans.get(plan)
+  if(!sealed)return
+  try{
+    if(!sameSnapshot(plan.baseline,sealed.baseline)||!sameSnapshot(plan.projected,sealed.projected)||
+      plan.writes.length!==sealed.writes.length||plan.writes.some((entry,i)=>entry.key!==sealed.writes[i].key||entry.raw!==sealed.writes[i].raw))return
+    return sealed
+  }catch{return undefined}
+}
 /** Pure async preflight. Existing active/recovery/archived bytes cannot be
  * rebound or invalidated through ordinary V1/V2/V3 import. No implicit
  * lifecycle marker mutation: delete/archive policy is a separate explicit
@@ -320,20 +346,24 @@ export async function planTemperatureOutcomeRestore(local:Snapshot,projected:Sna
       if(!baseline.has(entry.key))writes.push(entry)
     }
   }
-  return {baseline,projected:expected,writes:writes.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0)}
+  const plan={baseline,projected:expected,writes:writes.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0)}
+  sealedRestorePlans.set(plan,{baseline:new Map(baseline),projected:new Map(expected),writes:plan.writes.map(entry=>({...entry}))})
+  return plan
 }
-export function outcomeRestoreBaselineMatches(plan:RestorePlan,actual:Snapshot):boolean{return sameSnapshot(plan.baseline,actual)}
+export function outcomeRestoreBaselineMatches(plan:RestorePlan,actual:Snapshot):boolean{const sealed=checkedRestorePlan(plan);return !!sealed&&sameSnapshot(sealed.baseline,actual)}
 /** Last phase only, under cooperative lock after core/personal/observation
  * writes confirmed. Compare full expected dependencies + outcome raw baseline
  * before each write; no async hashing inside lock and no blind rollback. */
 export function commitTemperatureOutcomeRestore(plan:RestorePlan,store:Pick<Storage,'length'|'key'|'getItem'|'setItem'>){
   let written=0
-  const total=plan.writes.length,failResult=()=>({ok:false,written,total})
+  const sealed=checkedRestorePlan(plan)
+  if(!sealed)return {ok:false,written:0,total:0}
+  const total=sealed.writes.length,failResult=()=>({ok:false,written,total})
   try{
-    const expected=new Map(plan.projected)
+    const expected=new Map(sealed.projected)
     const unchanged=()=>sameSnapshot(expected,captureOutcomeSnapshot(store))
     if(!unchanged())return failResult()
-    for(const entry of plan.writes){
+    for(const entry of sealed.writes){
       if(!unchanged()||store.getItem(entry.key)!==null)return failResult()
       try{store.setItem(entry.key,entry.raw)}catch{/* independently confirm */}
       if(store.getItem(entry.key)!==entry.raw)return failResult()
@@ -406,14 +436,16 @@ export async function addOutcomeBackupSection<T extends {text:string;filename:st
     notice:file.notice+(outcomes.recovery.length?' Результаты сравнения Enso включены только для восстановления; обычный импорт недоступен. Сохраните файл.':
       outcomes.archived.length?' Архивные результаты сравнения Enso останутся в файле и не применяются при импорте.':' Результаты сравнения Enso включены.')}
 }
-export function outcomeRestoreProjectionMatches(plan:RestorePlan,actual:Snapshot):boolean{return sameSnapshot(plan.projected,actual)}
+export function outcomeRestoreProjectionMatches(plan:RestorePlan,actual:Snapshot):boolean{const sealed=checkedRestorePlan(plan);return !!sealed&&sameSnapshot(sealed.projected,actual)}
 
 /** Core/observation writes must be confirmed before personal writes, and
  * the raw personal baseline (including absent keys) must still be exact. */
 export function outcomeRestoreBeforePersonalMatches(plan:RestorePlan,actual:Snapshot):boolean{
-  const expected=new Map(plan.projected)
+  const sealed=checkedRestorePlan(plan)
+  if(!sealed)return false
+  const expected=new Map(sealed.projected)
   const personalKey=(key:string)=>DEPENDENCIES.slice(0,2).some(prefix=>key.startsWith(prefix))
   for(const key of expected.keys())if(personalKey(key))expected.delete(key)
-  for(const [key,raw] of plan.baseline)if(personalKey(key))expected.set(key,raw)
+  for(const [key,raw] of sealed.baseline)if(personalKey(key))expected.set(key,raw)
   return sameSnapshot(expected,actual)
 }

@@ -12,8 +12,9 @@ import { SavedExtractionComparison } from './extraction/SavedExtractionCompariso
 import { canRepeatStoredPlan, loadRecipeListSnapshot, readJournalForBackup, readStoredDeleted, uid } from './storage'
 import { dryTemperatureReview, strengthDoseReview, sweetnessTemperatureReview, temperatureReview } from './brewlog/temperatureReview'
 import { captureOutcomeSnapshot, freshOutcomeComparison } from './brewlog/backupTemperatureOutcomes'
-import { historicalDryTemperatureOutcome, historicalTemperatureOutcome, outcomeAnchor, saveDryTemperatureOutcome, saveTemperatureOutcome } from './brewlog/temperatureOutcomeStorage'
+import { historicalDryTemperatureOutcome, historicalTemperatureOutcome, outcomeAnchor, saveDryTemperatureOutcome, saveTemperatureOutcome, readStrengthHistory, verifyStrengthHistory, saveStrengthOutcome } from './brewlog/temperatureOutcomeStorage'
 import type { DryTemperatureOutcome, TemperatureOutcome } from './brewlog/temperatureOutcome'
+import { freshStrengthOutcome } from './brewlog/strengthOutcome'
 import { triedCups, triedWitness } from './brewlog/triedTrials'
 import { fmtDate } from './brewlog/format'
 import { fmt } from './useBrewTimer'
@@ -189,6 +190,19 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const [outcomeRevision,setOutcomeRevision] = useState(0)
   const historicalOutcome = useMemo(()=>({revision:[measurementRevision,outcomeRevision],value:log.method==='v60'?historicalTemperatureOutcome(outcomeAnchor(log)):undefined}),[log,measurementRevision,outcomeRevision]).value
   const historicalDryOutcome=useMemo(()=>({revision:[measurementRevision,outcomeRevision],value:log.method==='v60'?historicalDryTemperatureOutcome(outcomeAnchor(log)):undefined}),[log,measurementRevision,outcomeRevision]).value
+  const strengthHistoryRead=useMemo(()=>({revision:[measurementRevision,outcomeRevision,observationRevision],
+    value:log.method==='v60'?readStrengthHistory(outcomeAnchor(log)):undefined}),[log,measurementRevision,outcomeRevision,observationRevision]).value
+  const [strengthHistoryVerified,setStrengthHistoryVerified]=useState<{candidate:typeof strengthHistoryRead;valid:boolean}>()
+  useEffect(()=>{
+    if(strengthHistoryRead?.kind!=='candidate')return
+    let cancelled=false
+    void verifyStrengthHistory(strengthHistoryRead).then(valid=>{if(!cancelled)setStrengthHistoryVerified({candidate:strengthHistoryRead,valid})})
+    return ()=>{cancelled=true}
+  },[strengthHistoryRead])
+  const historicalStrengthOutcome=strengthHistoryRead?.kind==='candidate'&&strengthHistoryVerified?.candidate===strengthHistoryRead&&strengthHistoryVerified.valid
+    ?strengthHistoryRead.record:undefined
+  const hasStrengthHistory=!!strengthHistoryRead&&strengthHistoryRead.kind!=='none'
+  const strengthHistoryChecking=strengthHistoryRead?.kind==='candidate'&&strengthHistoryVerified?.candidate!==strengthHistoryRead
   useEffect(() => {
     const refresh = () => setMeasurementRevision(previous => previous + 1)
     const storageChanged = (event:StorageEvent) => {
@@ -387,7 +401,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     else if(recognizedStrength!==undefined)setRecognizedStrength(undefined)
   }
   if(rejectedStrength!==undefined&&rejectedStrength!==strengthScope)setRejectedStrength(undefined)
-  const strengthReview=strengthScope&&rejectedStrength===strengthScope?unavailableDryReview:
+  const strengthReview=strengthScope&&(rejectedStrength===strengthScope||hasStrengthHistory)?unavailableDryReview:
     strengthRead??(strengthScope&&recognizedStrength===strengthScope?unavailableDryReview:undefined)
   const strengthReviewActive=!!strengthReview
   const sweetnessScope=guidedOpen&&effectiveImprove==='low-sweetness'&&log.method==='v60'?JSON.stringify([log.id,log.createdAt,log.startedAt,effectiveImprove]):undefined
@@ -412,6 +426,9 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const reviewTimingPriority = !!review && (timing.kind !== 'ordinary' || flow === 'timer-left-running')
   const currentOutcomeWitness=useRef<string|undefined>(undefined)
   currentOutcomeWitness.current=effectiveImprove==='bitter'&&!pourCountMismatch&&!reviewTimingPriority&&review?.kind==='confirm'&&storedObservation?.kind!=='unavailable'&&!staleObservationDraft?review.witness:undefined
+  const currentStrengthWitness=useRef<string|undefined>(undefined)
+  currentStrengthWitness.current=strengthScope&&!pourCountMismatch&&!reviewTimingPriority&&strengthReview?.kind==='confirm'&&
+    storedObservation?.kind!=='unavailable'&&!staleObservationDraft&&!drySavedConflict?strengthReview.witness:undefined
   const currentDryWitness=useRef<string|undefined>(undefined)
   currentDryWitness.current=effectiveImprove==='astringent'&&!pourCountMismatch&&!reviewTimingPriority&&review?.kind==='confirm'&&storedObservation?.kind!=='unavailable'&&!staleObservationDraft&&!drySavedConflict?review.witness:undefined
   // New independently logged repeat only. A remembered result never restores
@@ -424,7 +441,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   // A memory we already surfaced for this exact cup and goal cannot silently
   // turn back into a generic numerical suggestion when its link/record is
   // lost. A fresh route or explicitly changed goal starts a neutral read.
-  const memoryScope=guidedOpen&&(effectiveImprove==='bitter'||effectiveImprove==='astringent')&&log.method==='v60'?JSON.stringify([log.id,log.createdAt,log.startedAt,effectiveImprove]):undefined
+  const memoryScope=guidedOpen&&(effectiveImprove==='bitter'||effectiveImprove==='astringent'||effectiveImprove==='too-strong')&&log.method==='v60'?JSON.stringify([log.id,log.createdAt,log.startedAt,effectiveImprove]):undefined
   const [recognizedMemory,setRecognizedMemory]=useState<string>()
   if(recognizedMemory!==memoryScope){
     if(memoryRead.kind!=='none'&&memoryScope)setRecognizedMemory(memoryScope)
@@ -442,7 +459,8 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const memoryCurrent=useRef<Candidate|undefined>(undefined)
   const memoryReady=memoryCandidate&&memoryVerified?.candidate===memoryCandidate&&memoryVerified.eligible?memoryCandidate:undefined
   const memoryDry=memoryReady?.record.version===2
-  const memoryDryNeutral=memoryDry&&(memoryReady.record.result==='same'||memoryReady.record.result==='unknown')
+  const memoryStrength=memoryReady?.record.version===3
+  const memoryNeutral=(memoryDry||memoryStrength)&&(memoryReady.record.result==='same'||memoryReady.record.result==='unknown')
   memoryCurrent.current=memoryReady
   useEffect(()=>()=>{memoryCurrent.current=undefined},[])
   useEffect(()=>{
@@ -836,16 +854,32 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     if(strengthScope&&strengthReview?.kind==='confirm'&&strengthReview.witness===confirmation&&!pourCountMismatch&&!reviewTimingPriority&&
        storedObservation?.kind!=='unavailable'&&!staleObservationDraft&&!drySavedConflict&&!preflight()&&observationStillCurrent()){
       try {
-        const entries=readJournalForBackup().entries
-        const rows=entries&&liveCups(entries)
-        const fresh=rows&&strengthDoseReview(log,rows,observation)
-        if(fresh?.kind==='confirm'&&fresh.witness===confirmation){setError('');return true}
+        if(observation.flow!=='normal'||(observation.finish!==undefined&&observation.finish!=='with-timer'))throw Error()
+        const fresh=freshStrengthOutcome({source:outcomeAnchor(strengthReview.source),child:outcomeAnchor(log),axis:'doseG',goal:'too-strong'},
+          {flow:'normal',finish:observation.finish??null,pourCount:observation.pourCount??null,pouringDurationS:observation.pouringDurationS??null},
+          captureOutcomeSnapshot(localStorage))
+        if(fresh?.confirmation===confirmation){setError('');return true}
       }catch{/* No decision from unavailable or changed inputs. */}
     }
     setRejectedStrength(strengthScope)
     setMeasurementRevision(previous=>previous+1)
     setError('Сравнение изменилось. Проверь условия заново. Результат не записан.')
     return false
+  }
+
+  async function recordStrengthReviewedOutcome(result:TemperatureOutcome['result'],confirmation:string,stillSelected:()=>boolean):Promise<DrySaveUIStatus>{
+    if(strengthReview?.kind!=='confirm'||currentStrengthWitness.current!==confirmation||!stillSelected()||observation.flow!=='normal'||
+       (observation.finish!==undefined&&observation.finish!=='with-timer')){setError('Сравнение изменилось. Результат не записан.');return 'stale'}
+    if(!validateStrengthComparison(confirmation))return 'stale'
+    const status=await saveStrengthOutcome({pair:{source:outcomeAnchor(strengthReview.source),child:outcomeAnchor(log),axis:'doseG',goal:'too-strong'},
+      answers:{flow:'normal',finish:observation.finish??null,pourCount:observation.pourCount??null,pouringDurationS:observation.pouringDurationS??null},result,confirmation,
+      stillCurrent:()=>stillSelected()&&currentStrengthWitness.current===confirmation})
+    if(status==='saved'){setError('');setOutcomeRevision(old=>old+1);return 'saved'}
+    if(status==='conflict'){setError('Для этой пары уже сохранён другой результат. Не меняю его.');return 'conflict'}
+    if(status==='uncertain'){setError('Не удалось подтвердить запись результата. Проверь сохранённую историю.');return 'uncertain'}
+    setRejectedStrength(strengthScope);setMeasurementRevision(old=>old+1)
+    setError('Сравнение изменилось или результат не сохранён. Проверь условия заново.')
+    return 'stale'
   }
 
   function validateSweetnessComparison(confirmation:string):boolean {
@@ -927,7 +961,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
           attempted=true
           // Existing synchronous recipe writer rechecks N, profile, plan,
           // duplicate and recipe list; this gate also rechecks old S/C.
-          if(candidate.record.result==='better')startTrial({field:'tempC',value:candidate.child.tempC,seen:candidate.seen})
+          if(candidate.record.result==='better')startTrial({field:candidate.record.version===3?'doseG':'tempC',value:candidate.record.version===3?candidate.child.doseG:candidate.child.tempC,seen:candidate.seen})
           else repeatTimingPlan()
         }
         return true
@@ -1161,6 +1195,8 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       <p className="small">Выбрано «Не повторять». Чтобы открыть новую пробу, сначала измени этот выбор.</p>}
     {decision === undefined &&
       <p className="small" role="status">Не удалось загрузить отметку. Рецепт всё ещё можно сохранить.</p>}
+    {historicalStrengthOutcome && <section aria-label="Сохранённый результат сравнения крепости"><p><b>Меньше крепости · {drynessChoices.find(([value])=>value===historicalStrengthOutcome.result)?.[1]}</b><br/>Сохранённый исторический результат. Не используется автоматически.</p></section>}
+    {hasStrengthHistory&&!historicalStrengthOutcome&&<p role="status">{strengthHistoryChecking?'Проверяю сохранённое сравнение крепости…':'Сохранённое сравнение крепости сейчас недоступно. Исходная запись не изменена.'}</p>}
     {historicalOutcome && <section aria-label="Сохранённый результат сравнения"><p><b>Меньше горечи · {bitternessChoices.find(([value])=>value===historicalOutcome.result)?.[1]}</b><br/>Сохранённый исторический результат. Не используется автоматически.</p></section>}
     {historicalDryOutcome && <section aria-label="Сохранённый результат сравнения сухости"><p><b>Меньше сухости · {drynessChoices.find(([value])=>value===historicalDryOutcome.result)?.[1]}</b><br/>Сохранённый исторический результат. Не используется автоматически.</p></section>}
     {error && <p role="alert">{error}</p>}
@@ -1259,37 +1295,38 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
           </>}
         </div>}
       {memoryReady ? <section className="taste-trial temperature-memory-card" aria-label="Предыдущая сопоставимая проба">
-        {memoryDryNeutral ? <>
-          <h3>Меньше сухости · прошлый опыт</h3>
-          <p>{memoryReady.record.result==='same'?'В прошлой пробе сухость не изменилась (твоя оценка).':'В прошлой пробе сухость не удалось сравнить.'}</p>
+        {memoryNeutral ? <>
+          <h3>{memoryStrength?'Меньше крепости':'Меньше сухости'} · прошлый опыт</h3>
+          <p>{memoryStrength?(memoryReady.record.result==='same'?'В прошлой пробе крепость не изменилась (твоя оценка).':'В прошлой пробе крепость не удалось сравнить.'):(memoryReady.record.result==='same'?'В прошлой пробе сухость не изменилась (твоя оценка).':'В прошлой пробе сухость не удалось сравнить.')}</p>
           <p className="small">Не предлагаю изменение по этому результату. Настрой пробу вручную.</p>
         </> : memoryConfirmed!==memoryReady ? <>
-          <h3>{memoryDry?'Меньше сухости':'Меньше горечи'} · прошлый опыт</h3>
-          <p>План {memoryReady.source.tempC} → {memoryReady.child.tempC} °C. {memoryDry?(memoryReady.record.result==='better'?'Сухость стала меньше':'Сухость стала больше'):(memoryReady.record.result==='better'?'Горечь стала меньше':'Горечь стала больше')} (твоя оценка).</p>
-          <p className="small">{improve===memoryReady.record.pair.goal?'Сопоставимы с прошлой парой: зерно, вода, помол, слив?':memoryDry?'Цель — меньше сухости. Сопоставимы зерно, вода, помол и слив?':'Цель — меньше горечи. Сопоставимы зерно, вода, помол и слив?'}</p>
+          <h3>{memoryStrength?'Меньше крепости':memoryDry?'Меньше сухости':'Меньше горечи'} · прошлый опыт</h3>
+          <p>План {memoryStrength?`${memoryReady.source.doseG} → ${memoryReady.child.doseG} г`:`${memoryReady.source.tempC} → ${memoryReady.child.tempC} °C`}. {memoryStrength?(memoryReady.record.result==='better'?'Крепость стала меньше':'Крепость стала больше'):memoryDry?(memoryReady.record.result==='better'?'Сухость стала меньше':'Сухость стала больше'):(memoryReady.record.result==='better'?'Горечь стала меньше':'Горечь стала больше')} (твоя оценка).</p>
+          <p className="small">{improve===memoryReady.record.pair.goal?'Сопоставимы с прошлой парой: зерно, вода, помол, слив?':memoryStrength?'Цель — меньше крепости. Сопоставимы зерно, вода, помол и слив?':memoryDry?'Цель — меньше сухости. Сопоставимы зерно, вода, помол и слив?':'Цель — меньше горечи. Сопоставимы зерно, вода, помол и слив?'}</p>
           <div className="guided-proposal-actions">
             <button type="button" className="btn" disabled={memoryBusy} onClick={()=>void actOnTemperatureMemory(false)}>Да, сопоставимы</button>
             {declineAction}
           </div>
         </> : <>
-          <h3>{memoryReady.record.result==='better'?`Проверить ${memoryReady.child.tempC} °C`:`Оставить ${log.tempC} °C`}</h3>
-          <p>В прошлой пробе (план {memoryReady.child.tempC} °C) ты отметил {memoryReady.record.result==='better'?'меньше':'больше'} {memoryDry?'сухости':'горечи'}.</p>
+          <h3>{memoryReady.record.result==='better'?`Проверить ${memoryStrength?memoryReady.child.doseG+' г':memoryReady.child.tempC+' °C'}`:`Оставить ${memoryStrength?log.doseG+' г':log.tempC+' °C'}`}</h3>
+          <p>В прошлой пробе (план {memoryStrength?memoryReady.child.doseG+' г':memoryReady.child.tempC+' °C'}) ты отметил {memoryReady.record.result==='better'?'меньше':'больше'} {memoryStrength?'крепости':memoryDry?'сухости':'горечи'}.</p>
           <p className="small">{memoryReady.record.result==='better'?'Гипотеза, не гарантия.':'Контрольная чашка, не гарантия.'}</p>
           <div className="guided-proposal-actions">
-            <button type="button" className="btn" disabled={memoryBusy} onClick={()=>void actOnTemperatureMemory(true)}>{memoryReady.record.result==='better'?`Попробовать ${memoryReady.child.tempC} °C`:`Повторить ${log.tempC} °C`}</button>
+            <button type="button" className="btn" disabled={memoryBusy} onClick={()=>void actOnTemperatureMemory(true)}>{memoryReady.record.result==='better'?`Попробовать ${memoryStrength?memoryReady.child.doseG+' г':memoryReady.child.tempC+' °C'}`:`Повторить ${memoryStrength?log.doseG+' г':log.tempC+' °C'}`}</button>
             {declineAction}
           </div>
         </>}
       </section> : memory.kind==='candidate' ? <p role="status" className="small">{memoryVerified?.candidate===memoryCandidate?'Не могу подтвердить прошлое сравнение. Настрой пробу вручную.':'Проверяю прошлое сравнение…'}</p>
         : memory.kind==='blocked' ? <p className="small">Не могу подтвердить сопоставимость с прошлым результатом. Настрой пробу вручную.</p>
+        : memory.kind==='conflict' ? <p className="small">Неоднозначная история прошлых проб. Настрой пробу вручную.</p>
         : memory.kind==='other-goal' ? <p className="small">Для сухости нет сохранённого результата этой пары. Не переношу оценку другой цели. Настрой пробу вручную.</p>
         : memory.kind==='waiting' ? <p className="small">Уточни фактический слив, прежде чем учесть прошлую пробу.</p> : null}
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'other'  && <p>Для этой цели результат прошлой пробы неизвестен. Выбери изменение вручную.</p>}
-      {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'unavailable' && <p>Не могу подтвердить сопоставимость чашек. Проверь условия перед новой пробой.</p>}
+      {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'unavailable' && !(strengthScope&&hasStrengthHistory) && <p>Не могу подтвердить сопоставимость чашек. Проверь условия перед новой пробой.</p>}
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'confirm' && (storedObservation?.kind === 'unavailable' || staleObservationDraft
         ? <p>Проверь ответы о заваривании перед сравнением.</p>
         : effectiveImprove==='too-strong'&&strengthReview?.kind==='confirm'
-          ? <StrengthReview key={strengthReview.witness} before={strengthReview.source.doseG} after={log.doseG} onValidate={()=>validateStrengthComparison(strengthReview.witness)} />
+          ? <StrengthReview key={strengthReview.witness} before={strengthReview.source.doseG} after={log.doseG} onValidate={()=>validateStrengthComparison(strengthReview.witness)} onRecord={(result,stillSelected)=>recordStrengthReviewedOutcome(result,strengthReview.witness,stillSelected)} />
         : effectiveImprove==='low-sweetness'&&sweetnessReview?.kind==='confirm'
           ? <StrengthReview sweetness key={sweetnessReview.witness} before={sweetnessReview.source.tempC} after={log.tempC} onValidate={()=>validateSweetnessComparison(sweetnessReview.witness)} />
         : effectiveImprove==='astringent'
@@ -1531,16 +1568,32 @@ function BitternessReview({ before, after, onRepeat, onRecord }: {
 }
 
 
-// Strength is perceived intensity. A comparison is temporary and changes no plan.
+// Perceived strength comparison has an explicit local Save. Sweetness stays transient.
 const strengthChoices=['Меньше','Так же','Больше','Не знаю'] as const
-function StrengthReview({before,after,onValidate,sweetness=false}:{before:number;after:number;onValidate:()=>boolean;sweetness?:boolean}){
+function StrengthReview({before,after,onValidate,sweetness=false,onRecord}:{before:number;after:number;onValidate:()=>boolean;sweetness?:boolean;
+  onRecord?:(result:TemperatureOutcome['result'],stillSelected:()=>boolean)=>Promise<DrySaveUIStatus>}){
   const [confirmed,setConfirmed]=useState<boolean>()
   const [result,setResult]=useState<typeof strengthChoices[number]>()
   const [skipped,setSkipped]=useState(false)
+  const [status,setStatus]=useState<DrySaveUIStatus>()
+  const [busy,setBusy]=useState(false)
+  const pending=useRef(false),mounted=useRef(false)
+  const selection=useRef<{confirmed?:boolean;result?:typeof strengthChoices[number]}>({})
   const heading=useRef<HTMLHeadingElement>(null),reopen=useRef<HTMLButtonElement>(null),headingId=useId()
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;selection.current={}}},[])
   useEffect(()=>{if(confirmed)heading.current?.focus();else if(skipped)reopen.current?.focus()},[confirmed,skipped])
-  const reset=()=>{setConfirmed(undefined);setResult(undefined)}
+  const reset=()=>{selection.current={};setConfirmed(undefined);setResult(undefined);setStatus(undefined)}
   const validate=()=>{if(onValidate())return true;reset();return false}
+  async function save(){
+    if(!onRecord||!result||confirmed!==true||status==='saved'||pending.current||selection.current.confirmed!==true||selection.current.result!==result)return
+    const selected=result,verdict=drynessChoices.find(([,label])=>label===selected)?.[0]
+    if(!verdict)return
+    pending.current=true;setBusy(true)
+    try{
+      const answer=await onRecord(verdict,()=>mounted.current&&pending.current&&selection.current.confirmed===true&&selection.current.result===selected)
+      if(mounted.current){if(answer==='stale')reset();else setStatus(answer)}
+    }finally{pending.current=false;if(mounted.current)setBusy(false)}
+  }
   return <div className="taste-trial dryness-review">
     {skipped ? <><p>Сравнение пропущено. Ничего не записано.</p><button ref={reopen} type="button" className="chip" onClick={()=>setSkipped(false)}>Сравнить снова</button></>
       : confirmed!==true ? <>
@@ -1549,19 +1602,20 @@ function StrengthReview({before,after,onValidate,sweetness=false}:{before:number
           ? <p>План {before} → {after} °C. В исходной чашке тоже хотел больше сладости? Подтверди сопоставимое приготовление обеих чашек, равномерный слив и только одно изменение плановой температуры.</p>
           : <p>План {before} → {after} г. В исходной чашке тоже хотел меньше крепости? Подтверди сопоставимое приготовление, равномерный слив и только одно изменение дозы.</p>}
         <div className="lotChips" role="group" aria-labelledby={headingId}>
-          <button type="button" className="chip" onClick={()=>{if(validate())setConfirmed(true)}}>Подтверждаю условия</button>
-          <button type="button" className="chip" aria-pressed={confirmed===false} onClick={()=>{if(validate()){setConfirmed(false);setResult(undefined)}}}>Не могу подтвердить условия</button>
+          <button type="button" className="chip" onClick={()=>{if(!pending.current&&validate()){selection.current={confirmed:true};setConfirmed(true)}}}>Подтверждаю условия</button>
+          <button type="button" className="chip" aria-pressed={confirmed===false} onClick={()=>{if(!pending.current&&validate()){selection.current={confirmed:false};setConfirmed(false);setResult(undefined);setStatus(undefined)}}}>Не могу подтвердить условия</button>
         </div>
         {confirmed===false&&<p>Условия не подтверждены. Сравнение не записано.</p>}
       </> : <>
-        <button type="button" className="chip" onClick={reset}>Условия подтверждены · Изменить</button>
+        <button type="button" className="chip" disabled={busy} onClick={()=>{if(!pending.current)reset()}}>Условия подтверждены · Изменить</button>
         <h3 id={headingId} ref={heading} tabIndex={-1}>{sweetness?'Сладость':'Крепость'} по сравнению с исходной чашкой</h3>
         <div className="lotChips" role="group" aria-labelledby={headingId}>
-          {strengthChoices.map(label=><button type="button" key={label} className={'chip'+(result===label?' on':'')} aria-pressed={result===label} onClick={()=>{if(validate())setResult(label)}}>{label}</button>)}
+          {strengthChoices.map(label=><button type="button" key={label} className={'chip'+(result===label?' on':'')} aria-pressed={result===label} disabled={busy} onClick={()=>{if(!pending.current&&validate()){selection.current={confirmed:true,result:label};setResult(label);setStatus(undefined)}}}>{label}</button>)}
         </div>
-        {result&&<p role="status">{result==='Не знаю'?(sweetness?'Сравнение сладости неясно.':'Сравнение крепости неясно.'):`По твоей оценке ${sweetness?'сладость':'крепость'}: ${result.toLowerCase()}.`} Результат пока не сохранён. {sweetness?'Не предлагаю новую температуру автоматически.':'Не предлагаю новую дозу автоматически.'}</p>}
+        {result&&<><p role="status">{result==='Не знаю'?(sweetness?'Сравнение сладости неясно.':'Сравнение крепости неясно.'):`По твоей оценке ${sweetness?'сладость':'крепость'}: ${result.toLowerCase()}.`} {status==='saved'?'Результат сохранён.':status==='uncertain'?'Сохранение этого ответа не подтверждено.':status==='conflict'?'Новый ответ не записан.':'Результат пока не сохранён.'} {sweetness?'Не предлагаю новую температуру автоматически.':'Не предлагаю новую дозу автоматически.'}</p>
+          {onRecord&&<button type="button" className="btn dry-save" disabled={busy||status==='saved'} onClick={()=>void save()}>Сохранить результат</button>}</>}
       </>}
-    {!skipped&&<button type="button" className="chip" onClick={()=>{reset();setSkipped(true)}}>Не сравнивать сейчас</button>}
+    {!skipped&&status!=='saved'&&<button type="button" className="chip" disabled={busy} onClick={()=>{if(!pending.current){reset();setSkipped(true)}}}>Не сравнивать сейчас</button>}
   </div>
 }
 

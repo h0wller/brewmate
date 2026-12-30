@@ -132,3 +132,46 @@ for(const scenario of ['changed water','unrelated','changed goal'] as const)test
   await expect(button(page,'Не могу подтвердить условия')).toHaveCount(0)
   expect(await snapshot(page)).toEqual(before)
 })
+
+// Unique #538 coverage: a full reload, not just the in-panel reset, must
+// discard both a refusal and a transient answer. Preserve keyboard focus on
+// the existing verdict heading as the confirmation replaces its own button.
+test('sweetness full reload requires fresh attestation and result · 390',async({page},info)=>{
+  const {before}=await pair(page,'matched',390)
+  const reopen=async()=>{
+    await page.reload();await expect(panel(page)).toBeVisible()
+    await chooseGoal(page,'Больше сладости')
+    await expect(button(page,'Подтверждаю условия')).toBeVisible()
+    await expect(button(page,'Не могу подтвердить условия')).toHaveAttribute('aria-pressed','false')
+    await expect(verdict(page)).toHaveCount(0)
+    await noNewPlan(page);expect(await snapshot(page)).toEqual(before)
+  }
+  await button(page,'Не могу подтвердить условия').click()
+  await expect(button(page,'Не могу подтвердить условия')).toHaveAttribute('aria-pressed','true')
+  await reopen()
+  await button(page,'Подтверждаю условия').click()
+  await expect(panel(page).getByRole('heading',{name:'Сладость по сравнению с исходной чашкой'})).toBeFocused()
+  await verdict(page).getByRole('button',{name:'Больше',exact:true}).click()
+  await expect(verdict(page).getByRole('button',{name:'Больше',exact:true})).toHaveAttribute('aria-pressed','true')
+  expect(await snapshot(page)).toEqual(before)
+  await reopen()
+  await button(page,'Подтверждаю условия').click()
+  await expect(verdict(page).getByRole('button',{pressed:true})).toHaveCount(0)
+  await noNewPlan(page);expect(await snapshot(page)).toEqual(before)
+  await page.screenshot({path:info.outputPath('sweetness-reloaded-fresh-verdict.png'),fullPage:true})
+})
+
+// A revised firsthand observation invalidates a previously confirmed review.
+test('sweetness changed flow withdraws comparative verdict · 390',async({page},info)=>{
+  const {before}=await pair(page,'matched',390)
+  await button(page,'Подтверждаю условия').click()
+  await verdict(page).getByRole('button',{name:'Больше',exact:true}).click()
+  await expect(verdict(page).getByRole('button',{pressed:true})).toHaveCount(1)
+  await button(page,flowLabel).click()
+  await button(page,'Быстрее').click()
+  await expect(button(page,'Слив: быстрее · изменить')).toBeVisible()
+  await expect(button(page,'Подтверждаю условия')).toHaveCount(0)
+  await expect(verdict(page)).toHaveCount(0)
+  await noNewPlan(page);expect(await snapshot(page)).toEqual(before)
+  await page.screenshot({path:info.outputPath('sweetness-flow-changed.png'),fullPage:true})
+})

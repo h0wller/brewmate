@@ -4,6 +4,8 @@ import {createBrewLogProvenance} from './provenance'
 import {sourceKey} from './cupDecision'
 import {freshOutcomeComparison,storedOutcomeRaw} from './backupTemperatureOutcomes'
 import {outcomeAnchor} from './temperatureOutcomeStorage'
+import {freshStrengthOutcome,planStrengthOutcomeSave} from './strengthOutcome'
+import {brewObservationKey} from './brewObservation'
 import {planOutcomeSave,type TemperatureOutcome,type OutcomeBasis} from './temperatureOutcome'
 import {prepareTemperatureMemory,temperatureMemoryStillCurrent,verifyTemperatureMemory} from './temperatureOutcomeMemory'
 const LOGS='brewmate.logs.v1',DELETED='brewmate.deleted.v1',GRINDER='brewmate.grinder.v1',BEANS='brewmate.beans.v1',RECIPES='brewmate.recipes.v1'
@@ -154,4 +156,43 @@ it('dry known conflict, inactive, malformed, stale, deleted or future record can
   expect(prepareTemperatureMemory(n,'astringent',{flow:'slow'},map).kind).toBe('blocked')
   const stale=new Map(map);edit(stale,c.id,{notes:'changed dry reference'});const value=prepareTemperatureMemory(n,'astringent',report,stale)
   if(value.kind==='candidate'){expect(await verifyTemperatureMemory(value,crypto.subtle)).toBe(false);expect(temperatureMemoryStillCurrent(value,n,'astringent',report,stale)).toBe(false)}else expect(value.kind).toBe('blocked')
+})
+
+it('strict V3 dose result and mixed active V1 prove only their own verdict; stale and unknown context remain inert',async()=>{
+  const dose={...cup('dose',93,c.createdAt+1000),doseG:14.3};const d={...dose,provenance:createBrewLogProvenance(dose,dose.createdAt)}
+  // Keep the new child prior to N and its normal observations explicitly recorded.
+  const newer=cup('new-repeat',93,d.createdAt+181000)
+  const map=snapshot().set(LOGS,JSON.stringify([newer,d,c,s]))
+  .set(sourceKey(d.recipeId!),JSON.stringify([s.id,s.createdAt]))
+  .set(sourceKey(newer.recipeId!),JSON.stringify([s.id,s.createdAt,'repeat']))
+  const observation=(row:BrewLog)=>JSON.stringify({version:1,source:'user_reported',recordedAtMs:row.createdAt,
+    cup:outcomeAnchor(row),context:{method:'v60',recipeId:row.recipeId,durationS:row.durationS,durationSource:row.provenance?.fields?.durationS??null},answers:report})
+  map.set(brewObservationKey(s)!,observation(s)).set(brewObservationKey(d)!,observation(d))
+  const pair={source:outcomeAnchor(s),child:outcomeAnchor(d),axis:'doseG' as const,goal:'too-strong' as const}
+  const fresh=freshStrengthOutcome(pair,answers,map)
+  if(!fresh)throw Error('valid dose fixture required')
+  const outcome=await planStrengthOutcomeSave({pair,answers,confirmation:fresh.confirmation,confirmed:true,result:'better',recordedAt:d.createdAt+1,expectedRaw:null},map,crypto.subtle)
+  if(outcome.kind!=='write')throw Error('valid strength outcome required')
+  map.set(outcome.key,JSON.stringify({version:1,lifecycle:'active',recordRaw:outcome.raw}))
+  const bitterKey=await record(map,'worse')
+  const strength=prepareTemperatureMemory(newer,'too-strong',report,map)
+  const bitter=prepareTemperatureMemory(newer,'bitter',report,map)
+  if(strength.kind!=='candidate'||bitter.kind!=='candidate')throw Error('expected two independent goals')
+  expect(strength.record).toMatchObject({version:3,result:'better',pair:{goal:'too-strong',axis:'doseG'}})
+  expect(bitter.record).toMatchObject({version:1,result:'worse'})
+  expect(await verifyTemperatureMemory(strength,crypto.subtle)).toBe(true)
+  expect(await verifyTemperatureMemory(bitter,crypto.subtle)).toBe(true)
+  expect(temperatureMemoryStillCurrent(strength,newer,'too-strong',report,map)).toBe(true)
+  expect(temperatureMemoryStillCurrent(strength,newer,'bitter',report,map)).toBe(false)
+  const changed=new Map(map),newContext=edit(changed,newer.id,{waterSnapshot:{...water,gh:80}})
+  expect(prepareTemperatureMemory(newContext,'too-strong',report,changed).kind).toBe('none')
+  expect(temperatureMemoryStillCurrent(strength,newContext,'too-strong',report,changed)).toBe(false)
+  const changedUnknown=new Map(map),unknown=edit(changedUnknown,newer.id,{waterSnapshot:undefined})
+  expect(prepareTemperatureMemory(unknown,'too-strong',report,changedUnknown).kind).toBe('blocked')
+  const outer=JSON.parse(map.get(bitterKey)!),inner=JSON.parse(outer.recordRaw)
+  inner.witness.digest='0'.repeat(64);outer.recordRaw=JSON.stringify(inner)
+  const corrupt=new Map(map).set(bitterKey,JSON.stringify(outer)),invalid=prepareTemperatureMemory(newer,'too-strong',report,corrupt)
+  if(invalid.kind!=='candidate')throw Error('unverified candidate expected')
+  expect(await verifyTemperatureMemory(invalid,crypto.subtle)).toBe(false)
+  expect(temperatureMemoryStillCurrent(invalid,newer,'too-strong',report,corrupt)).toBe(false)
 })

@@ -7,7 +7,7 @@ import { sanitizeBrewLogProvenance } from './provenance'
 import { stableJson } from '../sync/merge'
 
 // A normalized snapshot must not silently drop damaged recorded values or a mix.
-function knownWater(value: unknown) {
+export function knownWater(value: unknown) {
   const snapshot = waterSnapshot(value)
   if (!snapshot) return
   const raw = value as Record<string, unknown>
