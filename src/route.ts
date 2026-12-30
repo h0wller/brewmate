@@ -20,7 +20,7 @@ export type Route =
   | { name: 'journal' }
   | { name: 'entry'; id: string; intent?: 'dose-trial' }
   | { name: 'bench' }
-  | { name: 'lab'; tool?: 'water' | 'glossary' }
+  | { name: 'lab'; tool?: 'water' | 'glossary' | 'espresso' }
 
 export type Tab = 'brew' | 'bean' | 'cup' | 'log' | 'bench'
 
@@ -49,7 +49,7 @@ export function parseRoute(hash: string): Route {
     case 'grind': return b ? { name: 'grind', logId: b } : { name: 'grind' }
     case 'ai': return { name: 'ai' }
     case 'bench': return { name: 'bench' }
-    case 'lab': return b === 'water' || b === 'glossary' ? { name: 'lab', tool: b } : { name: 'lab' }
+    case 'lab': return b === 'water' || b === 'glossary' || b === 'espresso' ? { name: 'lab', tool: b } : { name: 'lab' }
     case 'first-brew': return parts.length === 1 ? { name: 'edit', preset: 'v60-starter' } : { name: 'brew' }
     case 'beans': return b ? { name: 'bean', id: b } : { name: 'beans' }
     case 'cupping-room': return parts.length === 2 && /^[a-f0-9]{32}$/.test(b)

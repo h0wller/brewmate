@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import rawRegistry from '../../experiments/enso-knowledge/registry.json';
 import { fixtures, fixtureReport } from '../../experiments/enso-knowledge/fixtureParity';
-import { evaluateSyntheticKnowledgeFixture, validateKnowledgeRegistry, evidenceForKnowledgeRule } from '../../experiments/enso-knowledge/knowledgeCore';
+import { evaluateSyntheticKnowledgeFixture, validateKnowledgeRegistry, evidenceForKnowledgeRule, evidenceForContextClaim } from '../../experiments/enso-knowledge/knowledgeCore';
 import { evaluateEnsoKnowledge, type KnowledgeRequest } from './ensoKnowledgePure';
 const clone = () => structuredClone(rawRegistry);
 const ready = fixtures.cases.find(c => c.name === 'known-comparable-worse')!;
@@ -91,4 +91,13 @@ describe('versioned evidence catalog',()=>{
   const changes=[(r:any)=>{r.claims[0].refs[0].source='unverified'},(r:any)=>{r.claims[0].recipeAuthority='auto-adjust'},(r:any)=>{r.claims.push(r.claims[0])},(r:any)=>{r.claims[0].ruleIds=['EK-UNKNOWN']},(r:any)=>{r.sources['wcr-varieties'].url='http://example.test/'},(r:any)=>{r.sources['wcr-varieties'].url='https:example.test'},(r:any)=>{r.sources['wcr-varieties'].checkedAt='2026-99-99'},(r:any)=>{r.claims[0].methods=['all','v60']}];
   for(const change of changes){const r=clone();change(r);expect(()=>validateKnowledgeRegistry(r)).toThrow()}
  });
+});
+
+it('projects only an explicitly scoped contextual espresso claim without giving recipe authority',()=>{
+  const item=evidenceForContextClaim('EC-ESPRESSO-01','espresso')!;
+  expect(item.claim.recipeAuthority).toBe('context-only');
+  expect(item.claim.ruleIds).toEqual([]);
+  expect(item.sources['cameron-espresso'].url).toContain('sciencedirect.com');
+  expect(evidenceForContextClaim('EC-ESPRESSO-01','v60')).toBeNull();
+  expect(evidenceForContextClaim('EC-MOCCA-01','moccamaster')).toBeNull();
 });

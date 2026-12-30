@@ -1,0 +1,33 @@
+import {describe,expect,it} from 'vitest'
+import {reviewEspresso} from './review'
+
+const sample={dose:'15,5',beverage:'33,8',seconds:'25',tds:'9,76',goal:'sharp' as const,conditions:true,strength:'allow' as const,now:1700000000000}
+describe('espresso review: actual measurements, not filter plans',()=>{
+  it('calculates ratio and EY from actual masses, offers only a bounded manual output test',()=>{
+    const result=reviewEspresso(sample)
+    expect(result.kind).toBe('trial')
+    expect(result.ratio).toBeCloseTo(33.8/15.5)
+    expect(result.ey).toBeCloseTo(9.76*33.8/15.5)
+    if(result.kind==='trial')expect(result.targetG).toBe(35.5)
+  })
+  it('no inferred EY from TDS alone, no trial without confirmed masses or repeatable conditions',()=>{
+    expect(reviewEspresso({...sample,beverage:''})).toMatchObject({kind:'measure',ey:null,ratio:null})
+    expect(reviewEspresso({...sample,conditions:false})).toMatchObject({kind:'control'})
+    expect(reviewEspresso({...sample,strength:'preserve'})).toMatchObject({kind:'control'})
+    expect(reviewEspresso({...sample,strength:'unknown'})).toMatchObject({kind:'control'})
+  })
+  it('does not equate pleasant acidity or liked taste with failure',()=>{
+    for(const goal of ['pleasant','keep'] as const)expect(reviewEspresso({...sample,goal})).toMatchObject({kind:'keep'})
+    expect(reviewEspresso({...sample,goal:'both',conditions:false,strength:'unknown'})).toMatchObject({kind:'control'})
+  })
+  it('keeps descriptive measurements but withholds an unsupported numeric shot target',()=>{
+    for(const input of [{dose:'500',beverage:'1000'},{dose:'0,001',beverage:'33,8'},{dose:'15',beverage:'91'}])
+      expect(reviewEspresso({...sample,...input,tds:''}).kind).toBe('control')
+  })
+  it('rejects invalid numbers and impossible recovered extraction without a numerical trial',()=>{
+    for(const v of ['0','-1','1e2','NaN','3,4,5','101'])expect(reviewEspresso({...sample,tds:v}).kind).toBe('invalid')
+    expect(reviewEspresso({...sample,tds:'100'}).kind).toBe('invalid')
+    expect(reviewEspresso({...sample,tds:''}).ey).toBeNull()
+    expect(reviewEspresso({...sample,goal:'unknown'}).kind).toBe('goal')
+  })
+})

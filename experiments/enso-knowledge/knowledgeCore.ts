@@ -294,6 +294,14 @@ export function evidenceForKnowledgeRule(ruleId:string|null,method?:KnowledgeMet
     return {ruleId,registryVersion:registry.registryVersion,claims,sources:Object.fromEntries([...relevant].map(id=>[id,registry.sources[id]])),ruleRefs:rule.refs};
 }
 
+
+/** Explicit contextual evidence, never authority or an implied recipe rule. */
+export function evidenceForContextClaim(claimId:string,method:KnowledgeMethod) {
+    const claim=registry.claims.find(c=>c.id===claimId&&c.recipeAuthority==='context-only'&&c.ruleIds.length===0&&(c.methods.includes('all')||c.methods.includes(method)));
+    if(!claim)return null;
+    return {claim, sources:Object.fromEntries(claim.refs.map(r=>[r.source,registry.sources[r.source]]))};
+}
+
 function anchor(v: unknown): KnowledgeAnchor { const a = exact(v, ['logId', 'createdAt', 'startedAt']); check(Object.values(a).every(text), 'malformed exact pair anchor'); return a as unknown as KnowledgeAnchor; }
 function pair(v: unknown): KnowledgePair { const p = exact(v, ['sourceAnchor', 'childAnchor']); return { sourceAnchor: anchor(p.sourceAnchor), childAnchor: anchor(p.childAnchor) }; }
 const sameAnchor = (a: KnowledgeAnchor, b: KnowledgeAnchor) => a.logId === b.logId && a.createdAt === b.createdAt && a.startedAt === b.startedAt;

@@ -120,3 +120,10 @@ it('round-trips the glossary independently of water and Lab home', () => {
   expect(parseRoute('#/lab/water')).toEqual({ name: 'lab', tool: 'water' })
   expect(parseRoute('#/lab/other')).toEqual({ name: 'lab' })
 })
+
+it('round-trips an espresso Lab tool without creating a filter recipe',()=>{
+  const route:Route={name:'lab',tool:'espresso'}
+  expect(formatRoute(route)).toBe('#/lab/espresso')
+  expect(parseRoute(formatRoute(route))).toEqual(route)
+  expect(shellSectionOf(route)).toBe('lab')
+})

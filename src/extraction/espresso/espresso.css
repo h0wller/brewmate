@@ -1,0 +1,12 @@
+.espresso-lab { min-inline-size:0; max-inline-size:680px; margin-inline:auto; }
+.espresso-form,.espresso-result { padding:16px; display:grid; gap:12px; min-inline-size:0; }
+.espresso-form h2,.espresso-result h2,.espresso-form p,.espresso-result p { margin:0; }
+.espresso-field { display:grid; gap:4px; min-inline-size:0; }
+.espresso-field :is(input,select) { font:inherit; font-size:max(1rem,1em); min-block-size:48px; inline-size:100%; min-inline-size:0; box-sizing:border-box; }
+.espresso-check { display:flex; gap:8px; align-items:center; min-block-size:48px; }
+.espresso-check input { flex-shrink:0; }
+.espresso-form .btn { min-block-size:48px; }
+.espresso-facts { margin:0; display:grid; grid-template-columns:1fr auto; gap:6px 12px; }
+.espresso-facts dd { margin:0; font-weight:700; }
+.espresso-result { margin-block-start:12px; overflow-wrap:anywhere; }
+.espresso-result summary { cursor:pointer; padding-block:8px; }
