@@ -108,6 +108,27 @@
       "edition": "Official CVA descriptive and affective assessment resources; checked 2026-12-30",
       "url": "https://sca.coffee/value-assessment",
       "checkedAt": "2026-12-30"
+    },
+    "wcr-bourbon": {
+      "title": "Bourbon | Coffee Varieties Catalog",
+      "authors": "World Coffee Research",
+      "edition": "living catalog; checked 2026-12-30",
+      "url": "https://varieties.worldcoffeeresearch.org/varieties/bourbon",
+      "checkedAt": "2026-12-30"
+    },
+    "wcr-typica": {
+      "title": "Typica | Coffee Varieties Catalog",
+      "authors": "World Coffee Research",
+      "edition": "living catalog; checked 2026-12-30",
+      "url": "https://varieties.worldcoffeeresearch.org/varieties/typica",
+      "checkedAt": "2026-12-30"
+    },
+    "wcr-sl28": {
+      "title": "SL28 | Coffee Varieties Catalog",
+      "authors": "World Coffee Research",
+      "edition": "living catalog; checked 2026-12-30",
+      "url": "https://varieties.worldcoffeeresearch.org/varieties/sl28",
+      "checkedAt": "2026-12-30"
     }
   },
   "methods": [
@@ -1321,6 +1342,63 @@
       "finding": "Дегазация зависит от обжарки и состояния зерна, поэтому одна дата не задаёт универсальную корректировку рецепта.",
       "scope": "Исследование дегазации, не универсальная сенсорная рекомендация.",
       "limits": "Не придумывать влажность, дегазацию, Agtron или обязательное направление помола из возраста зерна.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-02",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "wcr-bourbon",
+          "locator": "Summary traits; Genetic Description; History"
+        }
+      ],
+      "finding": "WCR относит Bourbon к группе Bourbon-Typica (линия Bourbon). Для растения указаны средний потенциал урожайности, потенциал качества на большой высоте Very Good и восприимчивость к ржавчине листьев, нематодам и болезни кофейных ягод.",
+      "scope": "Можно: при явно названной на лоте разновидности Bourbon объяснить её происхождение и агрономический профиль по каталогу. История WCR отмечает, что восточноафриканские Bourbon-подобные разновидности не совпадают в точности с латиноамериканским Bourbon.",
+      "limits": "Нельзя: выводить вкус, оценку чашки, помол, температуру, дозу или время; определять Bourbon по стране, региону или высоте; считать любое «Bourbon-подобное» растение этой разновидностью.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-03",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "wcr-typica",
+          "locator": "Summary traits; Genetic Description; Lineage"
+        }
+      ],
+      "finding": "WCR относит Typica к группе Bourbon-Typica (линия Typica). Для растения указаны низкий потенциал урожайности, потенциал качества на большой высоте Very Good и восприимчивость к ржавчине листьев, нематодам и болезни кофейных ягод.",
+      "scope": "Можно: при явно названной на лоте разновидности Typica объяснить происхождение и агрономический профиль. WCR приводит другие названия, среди них Criollo, Blue Mountain и Sumatra.",
+      "limits": "Нельзя: выводить вкус, оценку чашки, помол, температуру, дозу или время; определять Typica по стране или по торговым словам Blue Mountain либо Sumatra на упаковке.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-04",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "wcr-sl28",
+          "locator": "Summary traits; Genetic Description; History"
+        }
+      ],
+      "finding": "WCR: SL28 отобрана в 1935 году в Scott Agricultural Laboratories (Кения) из популяции Tanganyika Drought Resistant, относится к группе Bourbon, засухоустойчива, малоурожайна, восприимчива к основным болезням; потенциал качества на большой высоте Exceptional.",
+      "scope": "Можно: при явно названной на лоте разновидности SL28 объяснить селекционную историю и агрономические свойства. Exceptional означает потенциал разновидности в каталоге, а не оценку конкретного лота.",
+      "limits": "Нельзя: обещать смородиновый или иной вкус и высокую оценку; выводить помол, температуру, дозу или время; определять SL28 по Кении, другой стране или высоте.",
       "recipeAuthority": "context-only",
       "ruleIds": [],
       "methods": [
