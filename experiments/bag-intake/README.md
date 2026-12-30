@@ -8,7 +8,7 @@ Retries with the original revision are inert. Reusing a journal ID with a
 different anchor requires resolution. A later weighing supersedes the balance
 without erasing consumed identities. No deletion or refund command exists.
 
-## Stop before UI
+## Historical IDB pilot at 55c78c2
 
 The existing V1 measurement reader silently discards a sibling bagLedgers
 section. See compatibility.test.ts. A missing ledger must preserve local
@@ -45,7 +45,7 @@ It does not simulate a product button, actual backup restore or journal deletion
 The IDB pilot above remains isolated. No production records are migrated.
 A future local command must use the journal mutation lock and a single
 brewmate.bag-ledger.v1 localStorage value containing a nonempty JSON event array.
-There is no consumption UI, cloud writer or automatic debit.
+At ae8d944 there was no consumption UI, cloud writer or automatic debit.
 
 Settings wraps a normal export only when that key exists. Outer measurement
 backup version 4 carries the original wire and ledger as strings. Earlier
@@ -69,3 +69,27 @@ Run with Vite as above, using synthetic data in isolated browser contexts.
 The browser check uses the real Settings download and file input. The mixed
 check creates a temporary copy of the existing Enso fixture, wraps the input
 of its restore helper and runs only the mixed V1–V4 case.
+
+## Local saved-cup UI after 971553a
+
+Import compares the effective history against both current and merged cups,
+including legacy files without inventory. A shorter matching history stops
+as stale. If the final inventory write fails after the core succeeds, the
+confirmed core is visible and Settings reports a partial restore.
+
+A saved journal entry with a known bean exposes Пачка кофе. Register a
+unique physical label and pre-use mass or select a matching bag. Confirm a
+separate actual amount or enter a weighed balance. No planned dose is
+copied. Physical use survives deletion. A confirmed cup cannot switch beans.
+The ledger is local, uses the journal lock and travels in the V4 file only.
+Cross-device cloud reconciliation is outside this checkpoint.
+
+With the same Vite server as above, run from the repository root.
+
+    BM_CHROMIUM_PATH=/usr/bin/chromium sh experiments/bag-intake/legacy.sh
+    BM_CHROMIUM_PATH=/usr/bin/chromium node experiments/bag-intake/entry.mjs
+
+The first command derives V2 and V3 input files from a temporary copy of
+the existing synthetic comparison fixture. The second opens seeded saved
+cups, drives actual controls in two tabs and verifies raw storage and export.
+It does not exercise the timer or a physical device.

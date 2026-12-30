@@ -10,7 +10,7 @@ function checked(text:string){
   if(typeof text!=='string'||inspectRawJsonFidelity(text)!=='ok')throw invalid()
   return JSON.parse(text)
 }
-function history(raw:string):History{
+export function history(raw:string):History{
   const rows=checked(raw)
   if(!Array.isArray(rows)||!rows.length)throw invalid()
   try{replay(rows)}catch{throw invalid()}
@@ -103,4 +103,11 @@ export function planBagRestore(before:string|null,incoming:string|null){
       return false
     }
   }
+}
+
+export function hasBagUse(id:string){
+  try{
+    const raw=localStorage.getItem(BAG_KEY)
+    return raw!==null&&history(raw).some(a=>a.kind==='confirm'&&a.cup.id===id)
+  }catch{return true}
 }

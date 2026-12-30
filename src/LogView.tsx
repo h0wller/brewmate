@@ -1,9 +1,11 @@
+import { BagEntry } from './BagEntry'
+import { hasBagUse } from './bagBackup'
 import { MixInstruction } from './water/MixInstruction'
 import { actualCupWater } from './brewlog/actualWater'
 import { describeWater, supportsCupWater, supportsWaterPlan, waterSnapshot } from './water/profiles'
 import './logView.css'
 import { METHODS, type MethodKey } from './beans/engine'
-import { canUseJournalMutation } from './journalMutation'
+import { canUseJournalMutation, withJournalMutation } from './journalMutation'
 import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
 import { navigate, registerDraftExitGuard } from './useRoute'
 import { setJournalCupActivity } from './pwa/journalCupActivity'
@@ -220,9 +222,18 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
 
   const pickBean = (id: string) => {
     if (id === (log.beanId ?? '')) return // keep the existing historical snapshot
-    const b = beans.find(x => x.id === id)
-    set({ beanId: b?.id, beanName: b ? (b.name || 'Без названия') : undefined,
-      beanRoastDate: typeof b?.roastDate === 'string' ? b.roastDate || undefined : undefined })
+    const apply = () => {
+      if (hasBagUse(log.id)) {
+        setProvenanceWarning('Смена зерна недоступна. Проверь историю пачек. После учёта расхода зерно чашки изменить нельзя.')
+        return
+      }
+      const b = beans.find(x => x.id === id)
+      set({ beanId: b?.id, beanName: b ? (b.name || 'Без названия') : undefined,
+        beanRoastDate: typeof b?.roastDate === 'string' ? b.roastDate || undefined : undefined })
+    }
+    // Browsers without Web Locks cannot write inventory. Keep legacy editing available there.
+    if (!canUseJournalMutation()) return apply()
+    void withJournalMutation(apply).catch(() => setProvenanceWarning('Журнал занят. Повтори выбор зерна.'))
   }
 
   /* если зерно удалили, запись всё равно показывает сохранённое имя */
@@ -540,6 +551,8 @@ export function LogView({ log, preflightRef, sourceLog, history, beans, check, p
         </details>
       )}
 
+      {!pendingDeletion && log.beanId && beanKnown &&
+        <BagEntry key={log.beanId} log={log} beanName={beans.find(b=>b.id===log.beanId)?.name || 'Зерно чашки'} />}
       <details className="log-view-disclosure">
         <summary>Детали заваривания</summary>
         <div className="log-view-disclosure-body">
