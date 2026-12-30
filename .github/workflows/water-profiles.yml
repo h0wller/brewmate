@@ -42,6 +42,11 @@ permissions:
 jobs:
   water-profiles:
     runs-on: ubuntu-latest
+    # Official Playwright image matching package-lock; no slow apt/browser download
+    # on every job. Pin the immutable multi-arch manifest, not a floating tag.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+      options: --ipc=host
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -53,7 +58,19 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit
+      - name: Verify the pinned browser bundle
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs')
+          const version = require('@playwright/test/package.json').version
+          if (version !== '1.65.2') throw new Error('Update the pinned Playwright image to match the package lock')
+          const { chromium, webkit } = require('playwright')
+          for (const browser of [chromium, webkit]) {
+            const path = browser.executablePath()
+            fs.accessSync(path, fs.constants.X_OK)
+            console.log(browser.name(), path)
+          }
+          NODE
       - name: Test water profiles, offline restart and backup recovery
         run: npx playwright test --config playwright.water.config.ts
       - name: Upload the concentrate walkthrough
