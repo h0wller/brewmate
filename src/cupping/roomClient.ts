@@ -27,6 +27,7 @@ export class HostSessionExpired extends RoomCreationError {
 async function request(path: string, method: 'GET'|'POST', key?: string, data?: unknown, signal?: AbortSignal, organizerCode?:string) {
   const headers: Record<string,string> = {}
   if (organizerCode) headers['x-cupping-organizer'] = organizerCode
+  if (method === 'POST') headers['x-bm-stage-navigation'] = '1'
   if (method === 'POST' && path.endsWith('/join')) {
     headers['x-bm-room-client'] = 'cva-103-v1'
     headers['x-bm-stage-ready'] = '1'
@@ -55,7 +56,7 @@ async function request(path: string, method: 'GET'|'POST', key?: string, data?: 
       const problem = await response.json().catch(() => null)
       if (problem?.code === 'name-already-set') throw new Error('Имя уже сохранено в этой комнате. Обновите экран.')
       if (problem?.code === 'descriptive-client-required') throw new Error('Для этой комнаты нужна новая версия BrewMate. Обновите приложение и попробуйте ещё раз.')
-      if (problem?.code === 'stage-readiness-client-required') throw new Error('В этой комнате нужна новая версия BrewMate. Обновите приложение и попробуйте ещё раз.')
+      if (problem?.code === 'stage-readiness-client-required' || problem?.code === 'stage-navigation-client-required') throw new Error('В этой комнате нужна новая версия BrewMate. Обновите приложение и попробуйте ещё раз.')
       if (problem?.code === 'stage-not-ready') throw new Error('Не все готовы или готовность изменилась. Проверьте участников.')
       if (problem?.code === 'stale-stage') throw new Error('Этап уже изменился. Дождитесь обновления комнаты.')
       if (problem?.code === 'submission-not-open') throw new Error('Оценки можно отправить на последнем проходе.')
@@ -118,7 +119,9 @@ async function digest(parts:string[]) {
 }
 
 // Equality checks only. The existing host slot is the sole source of the credential.
-async function reserveCreation(setup:string) {
+async function reserveCreation(legacySetup:string) {
+  const navigationSetup='stage-navigation-v1:'+legacySetup
+  let setup=navigationSetup
   const previous = localStorage.getItem(pendingSlot)
   const pending = readRetryValue(previous)
   if (previous !== null && !Number.isFinite(pending?.until)) throw retryError()
@@ -134,11 +137,12 @@ async function reserveCreation(setup:string) {
     if ('setup' in pending) {
       // Migrate an interrupted legacy retry only when both records agree.
       if (typeof pending.setup !== 'string' || pending.key !== key) throw retryError()
-      if (pending.setup === setup) creation = {id,key}
+      if (pending.setup === legacySetup) { creation = {id,key}; setup=legacySetup }
     } else {
       if (typeof pending.setupHash !== 'string' ||
           pending.binding !== await digest([id,key,pending.setupHash])) throw retryError()
-      if (pending.setupHash === await digest([id,setup])) creation = {id,key}
+      if (pending.setupHash === await digest([id,navigationSetup])) creation = {id,key}
+      else if (pending.setupHash === await digest([id,legacySetup])) { creation={id,key}; setup=legacySetup }
     }
   }
   const fresh = !creation
@@ -159,14 +163,14 @@ async function reserveCreation(setup:string) {
     if (fresh && localStorage.getItem(slot(id)) === newSession) localStorage.removeItem(slot(id))
     throw error
   }
-  return {creation,reservation}
+  return {creation,reservation,navigation:setup===navigationSetup}
 }
 
 export async function createRoom(roster: RoomRoster & {hostTastes?:boolean;participantName?:string}, organizerCode?:string, accessToken?:string) {
   const name = normalizeParticipantName(roster.participantName)
   if (roster.hostTastes && !name) throw new RoomCreationError('Введите имя или псевдоним дегустатора.')
-  const {creation,reservation} = await reserveCreation(JSON.stringify(roster))
-  const {id,hostKey} = await request(base,'POST',accessToken,{...roster,creation,stageReadiness:true,namesRequired:true},undefined,organizerCode)
+  const {creation,reservation,navigation} = await reserveCreation(JSON.stringify(roster))
+  const {id,hostKey} = await request(base,'POST',accessToken,{...roster,creation,stageReadiness:true,namesRequired:true,...(navigation?{stageNavigation:true}:{})},undefined,organizerCode)
   if (id !== creation.id || hostKey !== creation.key) throw new Error('Сервер не подтвердил создание комнаты.')
   const hosted = {id,until:Date.now()+4*60*60_000,lots:roster.lots}
   localStorage.setItem(hostedPrefix+id,JSON.stringify(hosted))
@@ -239,10 +243,18 @@ export function fetchRoom(id: string, key: string, signal?: AbortSignal): Promis
   return request(base + '/' + id, 'GET', key, undefined, signal)
 }
 
-export function roomCommand(id: string, key: string, action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal'|'ready'|'cancel', cards?: RoomCvaDraft[], stageIndex?:number, partialConfirmed?:boolean, method?:LobbyView['method'], expectedParticipants?:number, expectedReady?:number, participantName?:string): Promise<LobbyView> {
-  return request(base + '/' + id + '/' + action, 'POST', key, (action === 'join' || action === 'join-host') && participantName !== undefined ? {participantName} : action === 'ready' ? {stageIndex,ready:partialConfirmed} : action === 'advance' ? {stageIndex,partialConfirmed,expectedReady} : action === 'reveal' ? {partialConfirmed} : action === 'start' && expectedParticipants !== undefined ? {expectedParticipants} : cards?.map(card => method === 'sca-103-2024' ? {
+export function roomCommand(id: string, key: string, action: 'join'|'join-host'|'start'|'advance'|'previous'|'pause'|'resume'|'submit'|'reveal'|'ready'|'cancel', cards?: RoomCvaDraft[], stageIndex?:number, partialConfirmed?:boolean, method?:LobbyView['method'], expectedParticipants?:number, expectedReady?:number, participantName?:string, stageVisit?:number): Promise<LobbyView> {
+  const ballot = cards?.map(card => method === 'sca-103-2024' ? {
     intensity:card.intensity,tags:card.tags,tagGroupsReviewed:card.tagGroupsReviewed ?? [false,false,false,false],
-  } : ({
-    quality:card.quality, uneven:card.uneven, defective:card.defective, defect:card.defect, reviewed:card.reviewed,
-  })))
+  } : ({quality:card.quality, uneven:card.uneven, defective:card.defective, defect:card.defect, reviewed:card.reviewed}))
+  const visit = stageVisit !== undefined ? {stageIndex,stageVisit} : {}
+  const data = (action === 'join' || action === 'join-host') && participantName !== undefined ? {participantName}
+    : action === 'ready' ? {stageIndex,ready:partialConfirmed,...visit}
+    : action === 'advance' ? {stageIndex,partialConfirmed,expectedReady,...visit}
+    : action === 'previous' ? {stageIndex,...visit}
+    : action === 'reveal' ? {partialConfirmed,...visit}
+    : action === 'start' && expectedParticipants !== undefined ? {expectedParticipants}
+    : action === 'submit' && stageVisit !== undefined ? {cards:ballot,...visit}
+    : (action === 'pause' || action === 'resume') && stageVisit !== undefined ? visit : ballot
+  return request(base + '/' + id + '/' + action, 'POST', key, data)
 }

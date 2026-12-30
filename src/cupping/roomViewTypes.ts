@@ -7,10 +7,12 @@ export type LobbyView = {
   lots:string[]
   target:number
   joined:number
-  clock:null | { elapsedSeconds:number; current:RoomStep & {hint?:string}; next:RoomStep|null; stageIndex?:number; stageSeconds?:number; nextInSeconds?:number; paused?:boolean; elapsedMs?:number; stageElapsedMs?:number }
+  clock:null | { elapsedSeconds:number; current:RoomStep & {hint?:string}; next:RoomStep|null; stageIndex?:number; stageVisit?:number; stageSeconds?:number; nextInSeconds?:number; paused?:boolean; elapsedMs?:number; stageElapsedMs?:number }
   joinedAsParticipant?:boolean
   submitted?:boolean
   canSubmit?:boolean
+  stageNavigation?:true
+  canPrevious?:boolean
   stageReadiness?:{stageIndex:number;ownReady:boolean;ownNumber?:number;ready?:number;people?:{number:number;ready:boolean}[]}
   ownNameMissing?:boolean
   /** Confirmed name of the caller’s scoring seat only, never another member. */

@@ -271,7 +271,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   const acceptSnapshot = useCallback((value: LobbyView) => {
     setSnapshot({ view:value, receivedAt:performance.now() })
     // A command error stays until the room or this taster's state moves on; draft errors are not touched.
-    const state = [value.clock?.stageIndex,value.stageReadiness?.ownReady,value.submitted,value.phase].join()
+    const state = [value.clock?.stageIndex,value.clock?.stageVisit,value.stageReadiness?.ownReady,value.submitted,value.phase].join()
     if (state !== commandState.current) {
       const stale = commandError.current
       setNotice(current => current === stale ? '' : current)
@@ -400,7 +400,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     try { sessionStorage.setItem(selectedLotKey,lotId) } catch { /* The lot still opens if storage is unavailable. */ }
   }
 
-  async function act(action: 'join'|'join-host'|'start'|'advance'|'pause'|'resume'|'submit'|'reveal'|'ready'|'cancel', partialConfirmed = false, expectedParticipants?:number, expectedReady?:number, participantName?:string) {
+  async function act(action: 'join'|'join-host'|'start'|'advance'|'previous'|'pause'|'resume'|'submit'|'reveal'|'ready'|'cancel', partialConfirmed = false, expectedParticipants?:number, expectedReady?:number, participantName?:string) {
     const needsCurrentDraft = action === 'submit' || (action === 'ready' && partialConfirmed)
     if (working.current || (needsCurrentDraft && (pendingWrite.current || blockedWrite.current))) return
     working.current = true
@@ -408,7 +408,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
     setBusy(true)
     setNotice('')
     try {
-      const command = (cards?:RoomCvaDraft[]) => roomCommand(id,roomCredential(id).key,action,cards,view?.clock?.stageIndex,partialConfirmed,view?.method,expectedParticipants,expectedReady,participantName)
+      const command = (cards?:RoomCvaDraft[]) => roomCommand(id,roomCredential(id).key,action,cards,view?.clock?.stageIndex,partialConfirmed,view?.method,expectedParticipants,expectedReady,participantName,view?.clock?.stageVisit)
       const next = needsCurrentDraft ? await withRoomDraftLock(id,async () => {
         let cards:RoomCvaDraft[]|undefined
         try {
@@ -612,7 +612,10 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
         </div>
         <RoomStageTimer clock={view.clock} receivedAt={snapshot!.receivedAt} stopped={closed}
           canControl={Boolean(view.progress)} busy={busy} nextBlocked={waitingForParticipants} onAdvance={() => void act('advance')}
-          onPause={() => void act(view.clock?.paused ? 'resume' : 'pause')} />
+          onPause={() => void act(view.clock?.paused ? 'resume' : 'pause')}
+          canPrevious={view.canPrevious === true} onPrevious={() => {
+            if (window.confirm('Вернуться на предыдущий этап? Таймер этапа начнётся заново; фактическое время заваривания не возвращается. Готовность сбросится, оценки сохранятся.')) void act('previous')
+          }} />
         {stageHint && <p>{stageHint}</p>}
         {view.clock.next && !closed && <p className="small room-next-hint">Далее: {view.clock.next.label}</p>}
         {closed && stage !== undefined && <details>

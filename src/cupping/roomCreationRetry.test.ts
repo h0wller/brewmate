@@ -12,18 +12,19 @@ function fixture() {
     removeItem:(key:string)=>store.delete(key),
   })
   const requests:{id:string;key:string}[]=[]
+  const navigations:boolean[]=[]
   vi.stubGlobal('fetch', async (_url:string,init:RequestInit)=>{
-    const {creation}=JSON.parse(String(init.body))
-    requests.push(creation)
+    const {creation,stageNavigation}=JSON.parse(String(init.body))
+    requests.push(creation);navigations.push(stageNavigation===true)
     if(requests.length===1) throw new Error('interrupted')
     return Response.json({id:creation.id,hostKey:creation.key})
   })
-  return {store,requests}
+  return {store,requests,navigations}
 }
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks()})
 
 it('resumes a lost response using the same host slot and no raw pending setup or key',async()=>{
-  const {store,requests}=fixture()
+  const {store,requests,navigations}=fixture()
   await expect(createRoom(setup)).rejects.toThrow('interrupted')
   const raw=store.get(pending)!
   expect(Object.keys(JSON.parse(raw)).sort()).toEqual(['binding','id','setupHash','until'])
@@ -31,6 +32,7 @@ it('resumes a lost response using the same host slot and no raw pending setup or
   await createRoom(setup)
   expect(requests[0].id===requests[1].id && requests[0].key===requests[1].key).toBe(true)
   expect(store.has(pending)).toBe(false)
+  expect(navigations).toEqual([true,true])
 })
 
 it.each(['missing','guest','changed','legacy missing','legacy changed'])('fails closed on a %s host slot',async mode=>{
@@ -47,12 +49,13 @@ it.each(['missing','guest','changed','legacy missing','legacy changed'])('fails 
 })
 
 it('migrates matching legacy state before attempting a retry',async()=>{
-  const {store,requests}=fixture()
+  const {store,requests,navigations}=fixture()
   await expect(createRoom(setup)).rejects.toThrow('interrupted')
   const first=requests.pop()!
   store.set(pending,JSON.stringify({...first,setup:JSON.stringify(setup),until:Date.now()+60000}))
   await expect(createRoom(setup)).rejects.toThrow('interrupted')
   expect(requests[0].id===first.id && requests[0].key===first.key).toBe(true)
+  expect(navigations).toEqual([true,false])
   expect(Object.keys(JSON.parse(store.get(pending)!)).sort()).toEqual(['binding','id','setupHash','until'])
 })
 

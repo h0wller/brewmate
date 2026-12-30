@@ -6,9 +6,9 @@ type Clock = NonNullable<LobbyView['clock']>
 
 const format = (seconds:number) => [Math.floor(seconds / 60),seconds % 60].map(n => String(n).padStart(2,'0')).join(':')
 
-export function RoomStageTimer({clock,receivedAt,stopped,canControl,busy,nextBlocked = false,onAdvance,onPause}: {
+export function RoomStageTimer({clock,receivedAt,stopped,canControl,busy,nextBlocked = false,onAdvance,onPause,canPrevious=false,onPrevious}: {
   clock: Clock; receivedAt: number; stopped: boolean; canControl: boolean; busy: boolean; nextBlocked?:boolean
-  onAdvance: () => void; onPause: () => void
+  onAdvance: () => void; onPause: () => void; canPrevious?:boolean; onPrevious?:()=>void
 }) {
   const [now,setNow] = useState(receivedAt)
   const frozen = stopped || clock.paused
@@ -36,10 +36,12 @@ export function RoomStageTimer({clock,receivedAt,stopped,canControl,busy,nextBlo
   const dialog = useRef<HTMLDialogElement>(null)
   const promptId = useId()
   const prompted = useRef(false)
+  const lastVisit=useRef(clock.stageVisit)
   const isInfusion = clock.stageIndex === 1
   const canPrompt = isInfusion && canControl && !frozen && !busy && Boolean(clock.next) && wait === 0
   useEffect(() => {
-    if (!isInfusion) prompted.current = false
+    if (!isInfusion || lastVisit.current!==clock.stageVisit) prompted.current = false
+    lastVisit.current=clock.stageVisit
     const node = dialog.current
     if (!node) return
     if (!canPrompt) {
@@ -55,7 +57,7 @@ export function RoomStageTimer({clock,receivedAt,stopped,canControl,busy,nextBlo
     show()
     document.addEventListener('visibilitychange',show)
     return () => document.removeEventListener('visibilitychange',show)
-  },[isInfusion,canPrompt])
+  },[isInfusion,canPrompt,clock.stageVisit])
   const requestAdvance = () => {
     if (isInfusion) {
       if (canPrompt && dialog.current && !dialog.current.open) {
@@ -76,6 +78,7 @@ export function RoomStageTimer({clock,receivedAt,stopped,canControl,busy,nextBlo
     {canControl && !stopped && clock.stageIndex !== undefined && <>
       {clock.next && <button type="button" className="btn" disabled={busy || nextBlocked || Boolean(clock.paused) || wait > 0}
         onClick={requestAdvance}>Подтвердить следующий этап</button>}
+      {canPrevious && <button type="button" className="btn secondary room-previous" disabled={busy || Boolean(clock.paused)} onClick={onPrevious}>← Предыдущий этап</button>}
     </>}
     {canControl && <dialog ref={dialog} className="room-stage-confirm" aria-labelledby={promptId}>
       <h2 id={promptId}>Разрушить корку?</h2>

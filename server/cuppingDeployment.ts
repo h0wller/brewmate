@@ -122,7 +122,7 @@ export function cuppingDeployment(env:NodeJS.ProcessEnv, fetcher:typeof fetch = 
     if (url.origin !== origin) return OFF()
     if (url.searchParams.size === 1 && url.searchParams.has('path')) {
       const path = url.searchParams.get('path')
-      if (!path || !/^\/(?:status|rooms(?:\/[a-f0-9]{32}(?:\/(?:join|join-host|start|advance|pause|resume|submit|reveal|ready|cancel))?)?)$/.test(path)) return OFF()
+      if (!path || !/^\/(?:status|rooms(?:\/[a-f0-9]{32}(?:\/(?:join|join-host|start|advance|previous|pause|resume|submit|reveal|ready|cancel))?)?)$/.test(path)) return OFF()
       const canonical = '/api/cupping' + path
       // Vercel can pass the public path together with the rewrite destination query.
       if (url.pathname !== '/api/cupping-room' && url.pathname !== canonical) return OFF()
