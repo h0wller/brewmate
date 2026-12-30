@@ -9,6 +9,8 @@
     "lint": "oxlint",
     "check:glossary": "node --experimental-strip-types scripts/check-bean-glossary.mjs",
     "test": "vitest run",
+    "verify:evidence": "node experiments/verify-v0/verify.mjs",
+    "test:verify-evidence": "node --test --test-reporter=tap experiments/verify-v0/verify.test-node.mjs",
     "preview": "vite preview",
     "test:e2e": "playwright test",
     "test:e2e:vision-bench": "playwright test --config playwright.vision-bench.config.ts",
