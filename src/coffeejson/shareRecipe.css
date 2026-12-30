@@ -39,6 +39,7 @@
 .recipe-sheet .recipe-sheet-close {
   display: grid;
   place-items: center;
+  justify-content: center;
   box-sizing: border-box;
   flex: 0 0 44px;
   inline-size: 44px;
