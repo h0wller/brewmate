@@ -216,6 +216,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
   const [earlier,setEarlier] = useState<0|2>()
   const submitHintId = useId()
   const ballotBox = useRef<HTMLDivElement>(null)
+  const finalReviewHeading = useRef<HTMLHeadingElement>(null)
   const stage = view?.clock?.stageIndex
   const hint = view?.clock?.current.hint
   const stageHint = stage === 0 && !view?.progress && hint === 'Оцените сухой аромат. Подтвердите заливку.'
@@ -631,6 +632,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
       </section>}
       {view.progress && view.phase === 'running' && !closed && !readiness && (stage === undefined || stage === 6) && <section className="room-progress" aria-label="Финальные карточки">
         <p>Финальные карточки: {view.progress.submitted} из {view.target}</p>
+        {view.progress.submitted !== view.target && <p className="small">Каждый дегустатор должен отправить свою итоговую карточку. Заполненный раздел ещё не отправка.</p>}
         <ul>{view.progress.people.map(person => <li key={person.number}>Участник {person.number}: {person.submitted ? 'отправил' : 'ещё не отправил'}</li>)}</ul>
         <button type="button" className="btn" disabled={busy || view.progress.submitted !== view.target} onClick={() => void act('reveal')}>Открыть результаты</button>
         {view.progress.submitted >= (view.method === 'sca-104-2024' ? 1 : 2) && view.progress.submitted < view.target &&
@@ -658,6 +660,13 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
             Аромат напитка
           </button>
         </div>}
+        {!view.submitted && !closed && canSubmit && correction !== undefined && <div className="room-next-hint">
+          <p className="small" role="status">Итоговая карточка: заполнено {draft.length - submitGaps.length} из {draft.length} лотов. Сейчас вы уточняете ранний раздел.</p>
+          <button type="button" className="btn secondary" onClick={() => {
+            setEarlier(undefined)
+            requestAnimationFrame(() => finalReviewHeading.current?.focus())
+          }}>Вернуться к итоговым оценкам</button>
+        </div>}
         <div ref={ballotBox} style={{display:'contents'}}>
         <RoomCvaBallot method={view.method} lots={draft} selectedId={selectedLot} onSelect={selectLot} affectiveFields={view.method === 'sca-104-2024' && !view.submitted && !closed ? affectiveFields : undefined}
           descriptiveIndices={view.method === 'sca-103-2024' && !view.submitted && !closed ? fields?.indices.filter(i => i < 7) : undefined}
@@ -672,6 +681,7 @@ export function RoomLobbyView({id,onBack,canJoin}:{id:string;onBack:()=>void;can
           </button>
         </>}
         {!view.submitted && !closed && canSubmit && correction === undefined && <>
+          <h3 ref={finalReviewHeading} tabIndex={-1}>Отправка итоговой карточки</h3>
           {submitGaps.length > 0 && <div className="room-next-hint" id={submitHintId}>
             <p className="small">Заполните пропущенные поля перед отправкой:</p>
             {submitGaps.map(card => <button key={card.id} type="button" className="chip"
