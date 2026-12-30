@@ -129,6 +129,41 @@
       "edition": "living catalog; checked 2026-12-30",
       "url": "https://varieties.worldcoffeeresearch.org/varieties/sl28",
       "checkedAt": "2026-12-30"
+    },
+    "rw-minagri-2022-23": {
+      "title": "Annual Report 2022–2023",
+      "authors": "Rwanda Ministry of Agriculture and Animal Resources",
+      "edition": "2022/23, pp. 26–27",
+      "url": "https://www.minagri.gov.rw/fileadmin/user_upload/Minagri/Publications/Annual_Reports/MINAGRI_Annual_Report_2022-23FY_Final.pdf",
+      "checkedAt": "2026-12-30"
+    },
+    "rw-jica-2014": {
+      "title": "Data collection Survey on Coffee Growing and Marketing in the Republic of Rwanda",
+      "authors": "Japan International Cooperation Agency",
+      "edition": "July 2014, section 4-1(1), printed p. 32",
+      "url": "https://openjicareport.jica.go.jp/pdf/1000016725.pdf",
+      "checkedAt": "2026-12-30"
+    },
+    "ecuador-variety-identity-2026": {
+      "title": "What you plant may not be what you bought: morphological and genetic discordance in specialty Coffea arabica L. cultivars from Ecuador",
+      "authors": "Tapia-Armijos et al.",
+      "edition": "Frontiers in Plant Science 2026; DOI 10.3389/fpls.2026.1868034",
+      "url": "https://www.frontiersin.org/journals/plant-science/articles/10.3389/fpls.2026.1868034/full",
+      "checkedAt": "2026-12-30"
+    },
+    "cenicafe-caturra": {
+      "title": "Avances Técnicos: progenitores de las variedades desarrolladas por la FNC",
+      "authors": "Cenicafé",
+      "edition": "p. 4, Variedad Caturra",
+      "url": "https://publicaciones.cenicafe.org/index.php/avances_tecnicos/article/download/304/371",
+      "checkedAt": "2026-12-30"
+    },
+    "rw-terroir-mukashema": {
+      "title": "Smallholder coffee terroirs of Rwanda: linking local to global trade through geographical characterization",
+      "authors": "A. Mukashema",
+      "edition": "2017, doctoral thesis, chapter 5; DOI 10.3990/1.9789036544092",
+      "url": "https://research.utwente.nl/files/312887967/mukashema.pdf",
+      "checkedAt": "2026-12-30"
     }
   },
   "methods": [
@@ -1399,6 +1434,246 @@
       "finding": "WCR: SL28 отобрана в 1935 году в Scott Agricultural Laboratories (Кения) из популяции Tanganyika Drought Resistant, относится к группе Bourbon, засухоустойчива, малоурожайна, восприимчива к основным болезням; потенциал качества на большой высоте Exceptional.",
       "scope": "Можно: при явно названной на лоте разновидности SL28 объяснить селекционную историю и агрономические свойства. Exceptional означает потенциал разновидности в каталоге, а не оценку конкретного лота.",
       "limits": "Нельзя: обещать смородиновый или иной вкус и высокую оценку; выводить помол, температуру, дозу или время; определять SL28 по Кении, другой стране или высоте.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-05",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-jica-2014",
+          "locator": "Section 4-1(1), printed p. 32 (PDF p. 39)"
+        },
+        {
+          "source": "rw-minagri-2022-23",
+          "locator": "Supporting the coffee seed sector, p. 27"
+        }
+      ],
+      "finding": "BM 139 (Bourbon Mayaguez 139) фигурирует среди распространённых в Руанде разновидностей в отчёте 2014 года и среди коммерческих разновидностей в программе семеноводства 2022/23.",
+      "scope": "История выращивания и семеноводства; только явно указанная разновидность BM 139.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-06",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-jica-2014",
+          "locator": "Section 4-1(1), printed p. 32 (PDF p. 39)"
+        }
+      ],
+      "finding": "BM 71 (Bourbon Mayaguez 71) была названа RAB среди распространённых разновидностей в отчёте 2014 года; NAEB распределяла её саженцы в зависимости от региона.",
+      "scope": "Историческое состояние сектора в Руанде; только явно указанная BM 71.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-07",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-jica-2014",
+          "locator": "Section 4-1(1), printed p. 32 (PDF p. 39)"
+        },
+        {
+          "source": "rw-minagri-2022-23",
+          "locator": "Supporting the coffee seed sector, p. 27"
+        }
+      ],
+      "finding": "Jackson 2 / 1257 упоминается в отчёте 2014 года; Jackson 1257 была включена в коммерческое семеноводство в 2022/23.",
+      "scope": "Исторические названия из отчётов Руанды; не отождествлять любые разновидности с названием Jackson.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-08",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-jica-2014",
+          "locator": "Section 4-1(1), printed p. 32 (PDF p. 39)"
+        }
+      ],
+      "finding": "Mibirizi указана в перечне выращиваемых разновидностей, приведённом в отчёте JICA по Руанде 2014 года.",
+      "scope": "Документированное присутствие в историческом перечне; происхождение и генетическая группа здесь не устанавливаются.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-09",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-jica-2014",
+          "locator": "Section 4-1(1), printed p. 32 (PDF p. 39)"
+        }
+      ],
+      "finding": "Harrar упоминается среди разновидностей, выращиваемых в Руанде по данным RAB в отчёте 2014 года.",
+      "scope": "История выращивания в Руанде, когда разновидность явно указана; Harrar нельзя автоматически трактовать как географическое происхождение или генетический паспорт.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-10",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-jica-2014",
+          "locator": "Section 4-1(1), printed p. 32 (PDF p. 39)"
+        }
+      ],
+      "finding": "Population 3303 упоминается в историческом перечне разновидностей Руанды в отчёте JICA 2014 года.",
+      "scope": "Источник использует Pop 3303 без уточнения /21; идентичность конкретной селекционной линии требует отдельного подтверждения.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-11",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-minagri-2022-23",
+          "locator": "Supporting the coffee seed sector, p. 27"
+        },
+        {
+          "source": "rw-minagri-2022-23",
+          "locator": "Coffee varieties developed for future release, p. 26"
+        }
+      ],
+      "finding": "RABC 15 включена в программу коммерческого семеноводства Руанды в отчётном 2022/23 году; в том же отчёте она отмечена в числе перспективных в полевых испытаниях.",
+      "scope": "Только испытания и программа семеноводства Руанды 2022/23; не результат дегустации конкретного лота.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-12",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-minagri-2022-23",
+          "locator": "Coffee varieties developed for future release, p. 26"
+        }
+      ],
+      "finding": "Pacamara участвовала в испытаниях разновидностей на трёх площадках Руанды; в отчёте 2022/23 её относят к группе с более слабой урожайностью и высокими показателями качества в рамках этих испытаний.",
+      "scope": "Относительный результат местного исследования, не глобальная характеристика Pacamara.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-13",
+      "topic": "variety",
+      "evidence": "controlled-lab",
+      "refs": [
+        {
+          "source": "ecuador-variety-identity-2026",
+          "locator": "Abstract; sections 3–4, Vinka-04"
+        }
+      ],
+      "finding": "При анализе посадочного материала одной фермы Эквадора, проданного как Gesha, исследователи обнаружили родственный эфиопский генотип, отличный от панамского эталонного образца T.02722.",
+      "scope": "Исследование на одной ферме Эквадора: для SSR-анализа выбран один представитель каждого морфотипа. Название Gesha/Geisha не является генетической верификацией всех растений или лота.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-14",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "cenicafe-caturra",
+          "locator": "p. 4, Variedad Caturra"
+        }
+      ],
+      "finding": "Cenicafé описывает Caturra как возникшую в результате мутации в популяции Bourbon в бразильском Минас-Жерайс; короткие междоузлия дают растению компактную форму.",
+      "scope": "Селекционная история и строение растения, не физические свойства обжаренного кофе.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-15",
+      "topic": "variety",
+      "evidence": "controlled-lab",
+      "refs": [
+        {
+          "source": "ecuador-variety-identity-2026",
+          "locator": "Abstract; sections 3–4, DNA fingerprinting"
+        }
+      ],
+      "finding": "На одной ферме Эквадора один морфотип, приобретённый как Sidra, оказался генетически совместим с Batian; два других морфотипа из материала под названием Sidra лаборатория сочла совместимыми с Sidra.",
+      "scope": "SSR-анализ одного представителя каждого морфотипа в конкретном исследовании; у Sidra нет установленного единственного эталонного генотипа. Это не идентификация всех растений партии.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-TERROIR-02",
+      "topic": "terroir",
+      "evidence": "observational-field",
+      "refs": [
+        {
+          "source": "rw-terroir-mukashema",
+          "locator": "Chapter 5, sections 5.2.3 and 5.3, table 5-4; printed pp. 90, 95–96"
+        }
+      ],
+      "finding": "В анализе 503 конкурсных образцов Руанды 2008–2015 годов модель по всей стране объясняла около 21% разброса сенсорных оценок. Связи с климатом, рельефом и почвой различались между агроэкологическими зонами.",
+      "scope": "Наблюдательный анализ Mukashema 2017, глава 5. В том числе зона берега озера Киву: характеристики места связаны с оценками выборки, но не определяют вкус отдельной пачки.",
+      "limits": "Корреляции не доказывают причинность; конкурсные образцы не представляют все лоты. Не угадывать состав почвы, генотип, вкус или параметры заваривания по региону, высоте или названию Rwanda Kivu.",
       "recipeAuthority": "context-only",
       "ruleIds": [],
       "methods": [
