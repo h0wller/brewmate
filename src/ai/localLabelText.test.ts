@@ -398,3 +398,21 @@ it('keeps reversed recognised additive but not an unrecognised base qualifier', 
   expect(localLabelFields('Обработка: анаэробная+натуральная').process).toBe('natural-anaerobic')
   expect(localLabelFields('Обработка: натуральная лактик+анаэробная').process).toBeUndefined()
 })
+
+describe('mixed separators on OCR rows', () => {
+  it('keeps literal evidence for labelled fields without joining lines', () => {
+    const {label,sources}=localLabelFieldsWithSources('Название：Солнечный\r\n  Сорт: Бурбон\r\n\tОбработка：мытая\r\nСтрана：\r\nЭфиопия')
+    expect(label).toMatchObject({name:'Солнечный',variety:'Бурбон',process:'washed',origin:''})
+    expect(sources).toEqual({variety:'Сорт: Бурбон',process:'Обработка：мытая'})
+  })
+  it('does not silently choose one of two claims', () => {
+    const {label,sources}=localLabelFieldsWithSources('Process: washed\n  Обработка：натуральная\nСорт: Гейша\n  Variety：Bourbon')
+    expect(label.process).toBeUndefined()
+    expect(label.variety).toBeUndefined()
+    expect(sources).toEqual({})
+  })
+  it('does not mistake placeholders or mechanical processing for facts', () => {
+    expect(localLabelFields('Название：нет данных\n  Сорт: не указан\nCountry：unknown\nОбработка：механическая'))
+      .toEqual({name:'',origin:'',notes:''})
+  })
+})

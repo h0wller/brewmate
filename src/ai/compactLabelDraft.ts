@@ -18,7 +18,7 @@ export function compactLabelDraft(text: string, purpose: 'facts' | 'title' = 'fa
   const parsed = localLabelFields(text)
   const draft = { ...parsed }
   const distinct = (keys: string) => [...new Set([...text.matchAll(new RegExp(
-    `^(?:${keys})[^\\S\\r\\n]*[:：][^\\S\\r\\n]*([^\\r\\n]+)$`, 'gimu'
+    `^[^\\S\\r\\n]*(?:${keys})[^\\S\\r\\n]*[:：][^\\S\\r\\n]*([^\\r\\n]+)$`, 'gimu'
   ))].map(row => row[1].trim()).filter(Boolean))]
   const roast = distinct('roast level|roast|степень обжарки|обжарка')
   if (roast.length === 1) {

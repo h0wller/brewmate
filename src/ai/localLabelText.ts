@@ -136,7 +136,7 @@ const processOf = (value: string): BeanProcess | undefined => {
   const claims = words.filter((_, i) => !isFlavorModifier(words, i))
   const anaerobic = claims.some(word => word.includes('анаэроб') || word === 'anaerobic')
   const natural = claims.some(word => word.includes('натураль') || word === 'natural')
-  const honey = claims.some(word => word.includes('хани') || word === 'honey')
+  const honey = claims.some(word => word === 'хани' || word === 'honey')
   const washed = claims.some(word => word.includes('мыт') || word === 'washed')
   if (Number(natural) + Number(honey) + Number(washed) > 1) return
   if (natural) return anaerobic ? 'natural-anaerobic' : 'natural'
@@ -166,10 +166,10 @@ export function localLabelFieldsWithSources(text: string): {
   sources: LabelFieldSources
 } {
   const space = '[^\\S\\r\\n]'
-  const separator = `${space}*(?::|[–—]|-(?=${space}))${space}*`
+  const separator = `${space}*(?:[:：]|[–—]|-(?=${space}))${space}*`
   const matchesWithLine = (keys: string, allowSpaceOnly = false): MatchWithLine[] => {
     const gap = allowSpaceOnly ? `(?:${separator}|${space}+)` : separator
-    const pattern = new RegExp(`^(?:${keys})${gap}([^\\r\\n]+)$`, 'gimu')
+    const pattern = new RegExp(`^${space}*(?:${keys})${gap}([^\\r\\n]+)$`, 'gimu')
     return [...text.matchAll(pattern)]
       .map(row => ({ value: row[1].trim(), line: row[0].trim() }))
       .filter(m => m.value)
@@ -185,9 +185,11 @@ export function localLabelFieldsWithSources(text: string): {
     }
     return result
   }
+  // Keep unknown values in the conflict check, but never offer them as facts.
+  const unknown = /^(?:unknown|not (?:known|specified|listed|available)|n\/?a|неизвестн(?:о|а|ый|ая)?|не указан[аоы]?|нет(?: данных| информации)?)\.?$/iu
   const fieldWithLine = (keys: string, allowSpaceOnly = false): MatchWithLine | undefined => {
     const values = uniqueWithLine(keys, allowSpaceOnly)
-    return values.length === 1 ? values[0] : undefined
+    return values.length === 1 && !unknown.test(values[0].value) ? values[0] : undefined
   }
 
   const processes = new Set<BeanProcess>()
@@ -228,7 +230,7 @@ export function localLabelFieldsWithSources(text: string): {
   const height = heightMatch?.value
   const metres = height?.match(/^([\d–—\-\s]+)\s*(?:m|м|masl)$/iu)?.[1]?.trim()
   const names = uniqueWithLine('name|coffee name|название')
-  const name = names.length === 1 ? names[0].value : names.length ? undefined : headingName(text)
+  const name = names.length === 1 && !unknown.test(names[0].value) ? names[0].value : names.length ? undefined : headingName(text)
 
   const originMatch = fieldWithLine('country|origin|region|страна|происхождение|регион')
   const varietyLine = fieldWithLine('variety|разновидность|сорт')
