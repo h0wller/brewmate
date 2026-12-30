@@ -13,9 +13,18 @@ import { sameWaterRecord } from './waterTrial'
 // brewer can confirm the previous goal, execution and comparative result.
 // A confirmation belongs to this exact witness, not merely the route id.
 type ReviewIO = {read:(key:string)=>string|null;grinder:()=>Grind['grinder'];observation:(log:BrewLog)=>BrewObservationRead}
+const defaultIO: ReviewIO = {read:key=>localStorage.getItem(key),grinder:()=>loadProfile().grinder,observation:readBrewObservation}
 export function temperatureReview(log: BrewLog, history: BrewLog[], goal: TasteImprove,
-  observation: BrewOperatorObservation, confirmedWitness?: string,
-  io: ReviewIO = {read:key=>localStorage.getItem(key),grinder:()=>loadProfile().grinder,observation:readBrewObservation}) {
+  observation: BrewOperatorObservation, confirmedWitness?: string, io: ReviewIO = defaultIO) {
+  return reviewTemperature(log,history,goal,observation,confirmedWitness,io,'bitter')
+}
+/** Explicit protected dry validation only; the public guidance review remains bitter-only. */
+export function dryTemperatureReview(log: BrewLog, history: BrewLog[], observation: BrewOperatorObservation, io: ReviewIO) {
+  return reviewTemperature(log,history,'astringent',observation,undefined,io,'astringent')
+}
+function reviewTemperature(log: BrewLog, history: BrewLog[], goal: TasteImprove,
+  observation: BrewOperatorObservation, confirmedWitness: string|undefined, io: ReviewIO,
+  expectedGoal: 'bitter'|'astringent') {
   if (log.method !== 'v60' || !log.recipeId) return
   const unavailable = { kind: 'unavailable' } as const
   try {
@@ -24,7 +33,7 @@ export function temperatureReview(log: BrewLog, history: BrewLog[], goal: TasteI
     const source = trialSource(log, history, io.read)
     if (!source) return unavailable
     if (io.read(sourceKey(log.recipeId)) === JSON.stringify([source.id, source.createdAt, 'repeat']) || source.tempC === log.tempC) return
-    if (goal !== 'bitter') return { kind: 'other' } as const
+    if (goal !== expectedGoal) return { kind: 'other' } as const
     const children = history.filter(cup => cup.id === log.id)
     const sources = history.filter(cup => cup.id === source.id)
     const child = children[0]

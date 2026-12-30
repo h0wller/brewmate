@@ -31,6 +31,9 @@
 .taste-evidence, .taste-question { border: 0; padding: 0; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .taste-question legend { padding: 0 0 6px; font-weight: 600; }
 .body-strength-choice > .chip, .body-strength-skip { min-height: 44px; }
+.dryness-review .chip { min-block-size: 48px; min-inline-size: 44px; max-inline-size: 100%; white-space: normal; }
+.dryness-review .dry-save { min-block-size: 48px; min-height: 48px; padding: 8px 12px; font-size: 14px; }
+.dryness-review .dry-save + .chip { margin-block-start: 6px; }
 .taste-trial { margin-top: 12px; padding: 10px; border: 1px solid var(--bmux-border); border-radius: 12px; background: var(--bmux-panel); }
 .taste-trial h3 { margin-top: 0; }
 .taste-trial dl { display: grid; gap: 4px; margin: 0 0 8px; }

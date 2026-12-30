@@ -3,7 +3,7 @@ import { migrateGrind } from '../grinders/grind'
 import { stableJson } from '../sync/merge'
 import { inspectRawJsonFidelity } from '../rawJsonInspection'
 import { captureOutcomeSnapshot, freshOutcomeComparison, outcomeSnapshotsMatch, recordFor, type Snapshot } from './backupTemperatureOutcomes'
-import { canonicalOutcomeWitness, outcomeDigest, type TemperatureOutcome } from './temperatureOutcome'
+import { canonicalOutcomeWitness, outcomeDigest, type AnyTemperatureOutcome } from './temperatureOutcome'
 import { outcomeAnchor } from './temperatureOutcomeStorage'
 import { readBrewObservation } from './brewObservation'
 import { analyzeBrewEvidence, type BrewOperatorObservation } from './brewEvidence'
@@ -14,12 +14,13 @@ import { sameWaterRecord } from './waterTrial'
 
 const PREFIX='brewmate.temperature-outcome.'
 const EXTRA=['brewmate.recipes.v1','brewmate.beans.v1','brewmate.water-profiles.v1']
-const sameAnchor=(row:BrewLog,a:TemperatureOutcome['pair']['source'])=>row.id===a.logId&&row.createdAt===a.createdAt&&row.startedAt===a.startedAt
+const sameAnchor=(row:BrewLog,a:AnyTemperatureOutcome['pair']['source'])=>row.id===a.logId&&row.createdAt===a.createdAt&&row.startedAt===a.startedAt
 const samePlan=(a:RepeatPlan,b:RepeatPlan)=>stableJson({...a,title:b.title})===stableJson(b)
-const none={kind:'none'} as const, blocked={kind:'blocked'} as const, waiting={kind:'waiting'} as const
+const none={kind:'none'} as const, blocked={kind:'blocked'} as const, waiting={kind:'waiting'} as const, otherGoal={kind:'other-goal'} as const
 const parse=(raw:string)=>{if(inspectRawJsonFidelity(raw)!=='ok')throw Error('Unconfirmed raw data');return JSON.parse(raw)}
-type MemoryCandidate={kind:'candidate';snapshot:Snapshot;key:string;record:TemperatureOutcome;source:BrewLog;child:BrewLog;current:BrewLog;canonical:string;seen:string;operatorWitness:string}
-export type TemperatureMemory=typeof none|typeof blocked|typeof waiting|MemoryCandidate
+type OtherGoalProof={key:string;canonical:string;digest:string}
+type MemoryCandidate={kind:'candidate';otherGoalProofs:readonly OtherGoalProof[];snapshot:Snapshot;key:string;record:AnyTemperatureOutcome;source:BrewLog;child:BrewLog;current:BrewLog;canonical:string;seen:string;operatorWitness:string}
+export type TemperatureMemory=typeof none|typeof blocked|typeof waiting|typeof otherGoal|MemoryCandidate
 
 /** Transient exact capture. Additional recipe/lot/profile bytes are used only
  * for this live reaffirmation; no copies are persisted. */
@@ -33,7 +34,8 @@ export function captureTemperatureMemory(store:Pick<Storage,'length'|'key'|'getI
 /** A single genuine repeat lineage; never search for an unrelated winner or
  * count old outcomes as current sensory/physical evidence. */
 export function prepareTemperatureMemory(log:BrewLog,goal:TasteImprove|undefined,observation:BrewOperatorObservation,snapshot:Snapshot):TemperatureMemory{
-  if(log.method!=='v60'||goal!=='bitter'||!log.recipeId)return none
+  if(log.method!=='v60'||(goal!=='bitter'&&goal!=='astringent')||!log.recipeId)return none
+  const version=goal==='bitter'?1:2
   const get=(key:string)=>snapshot.get(key)??null
   try{
     const linkRaw=get(sourceKey(log.recipeId))
@@ -44,12 +46,28 @@ export function prepareTemperatureMemory(log:BrewLog,goal:TasteImprove|undefined
     if(!linkedOutcomes.length)return none
     const parsed=linkedOutcomes.map(([key,raw])=>({key,stored:recordFor({key,raw})}))
     if(parsed.some(item=>!item.stored))return blocked
-    const matched=parsed.filter(item=>item.stored!.record.pair.source.logId===link[0]&&item.stored!.record.pair.source.createdAt===link[1])
-    if(!matched.length)return none
+    // All opaque records still block. Another goal is never a candidate;
+    // preserve its separate canonical/digest proof when using requested history.
+    const otherGoalProofs:OtherGoalProof[]=[]
+    for(const {key,stored} of parsed){
+      if(stored!.record.version===version)continue
+      const record=stored!.record
+      const comparison=stored!.lifecycle==='active'&&freshOutcomeComparison(record.pair,record.answers,snapshot)
+      const canonical=comparison&&canonicalOutcomeWitness(comparison.basis)
+      if(!canonical)return blocked
+      otherGoalProofs.push({key,canonical,digest:record.witness.digest})
+    }
+    const linked=parsed.filter(item=>item.stored!.record.pair.source.logId===link[0]&&item.stored!.record.pair.source.createdAt===link[1])
+    const matched=linked.filter(item=>item.stored!.record.version===version)
+    // A known other-goal-only lineage cannot silently turn into a dry numeric
+    // trial. This is abstention, not a claim that the other taste is dryness.
+    // Preserve the established bitter absence path exactly.
+    if(!matched.length)return goal==='astringent'&&linked.length?otherGoal:none
     if(matched.length!==1)return blocked
     const {key,stored}=matched[0]
     const record=stored!.record
-    if(stored!.lifecycle!=='active'||(record.result!=='better'&&record.result!=='worse'))return blocked
+    if(record.version!==version||record.pair.goal!==goal||stored!.lifecycle!=='active'||
+       (goal==='bitter'&&record.result!=='better'&&record.result!=='worse'))return blocked
     const comparison=freshOutcomeComparison(record.pair,record.answers,snapshot)
     const canonical=comparison&&canonicalOutcomeWitness(comparison.basis)
     if(!canonical)return blocked
@@ -59,9 +77,9 @@ export function prepareTemperatureMemory(log:BrewLog,goal:TasteImprove|undefined
     const deleted=parse(get('brewmate.deleted.v1')??'{}') as Record<string,number>
     const covered=(row:BrewLog)=>Object.hasOwn(deleted,row.id)&&deleted[row.id]>=row.createdAt
     const live=rows.filter(row=>!covered(row))
-    const find=(anchor:TemperatureOutcome['pair']['source'])=>live.find(row=>sameAnchor(row,anchor))
+    const find=(anchor:AnyTemperatureOutcome['pair']['source'])=>live.find(row=>sameAnchor(row,anchor))
     const source=find(record.pair.source),child=find(record.pair.child),current=find(outcomeAnchor(log))
-    if(!source||!child||!current||source.id===current.id||child.id===current.id||child.createdAt>current.startedAt||record.recordedAt>current.startedAt||
+    if(!source||!child||!current||source.id===current.id||child.id===current.id||child.createdAt>current.startedAt||record.recordedAt>current.startedAt||(goal==='astringent'&&record.recordedAt===current.startedAt)||
        stableJson(migrateGrind(current))!==stableJson(log)||trialSource(current,live,get)?.id!==source.id||
        linkRaw!==JSON.stringify([source.id,source.createdAt,'repeat'])||!canOpenGuidedTrial(readDecision(current,get)))return blocked
     const n=repeatPlanFromLog(current),s=repeatPlanFromLog(source),c=repeatPlanFromLog(child)
@@ -92,12 +110,12 @@ export function prepareTemperatureMemory(log:BrewLog,goal:TasteImprove|undefined
        (record.answers.pouringDurationS!==null&&[observation.pouringDurationS,actual?.pouringDurationS].some(value=>value!==undefined&&value!==record.answers.pouringDurationS)))return blocked
     if(observation.flow===undefined)return waiting
     if(observation.flow!=='normal')return blocked
-    return {kind:'candidate',snapshot,key,record,source,child,current,canonical,operatorWitness:stableJson(observation),seen:triedWitness(triedCups(proposedPlan,current,live,get))}
+    return {kind:'candidate',otherGoalProofs,snapshot,key,record,source,child,current,canonical,operatorWitness:stableJson(observation),seen:triedWitness(triedCups(proposedPlan,current,live,get))}
   }catch{return blocked}
 }
 
 export function readTemperatureMemory(log:BrewLog,goal:TasteImprove|undefined,observation:BrewOperatorObservation):TemperatureMemory{
-  if(log.method!=='v60'||goal!=='bitter'||!log.recipeId)return none
+  if(log.method!=='v60'||(goal!=='bitter'&&goal!=='astringent')||!log.recipeId)return none
   try{const raw=localStorage.getItem(sourceKey(log.recipeId));if(raw===null)return none
     const link=parse(raw);if(!Array.isArray(link)||link.length!==3||link[2]!=='repeat')return none
     return prepareTemperatureMemory(log,goal,observation,captureTemperatureMemory(localStorage))
@@ -106,21 +124,23 @@ export function readTemperatureMemory(log:BrewLog,goal:TasteImprove|undefined,ob
 
 /** A digest is checked outside the mutation gate. Recheck all raw bytes and
  * actual comparator under the gate again before confirmation or action. */
-const verifiedCandidates=new WeakMap<MemoryCandidate,{canonical:string;digest:string}>()
+const verifiedCandidates=new WeakMap<MemoryCandidate,{canonical:string;digest:string;otherGoalProofs:string}>()
 export async function verifyTemperatureMemory(candidate:MemoryCandidate,subtle:SubtleCrypto):Promise<boolean>{
   const canonical=candidate.canonical,digest=candidate.record.witness.digest
+  const others=candidate.otherGoalProofs.map(proof=>({...proof})),otherGoalProofs=stableJson(others)
   verifiedCandidates.delete(candidate)
   try{
-    const valid=await outcomeDigest(canonical,subtle)===digest&&candidate.canonical===canonical&&candidate.record.witness.digest===digest
-    if(valid)verifiedCandidates.set(candidate,{canonical,digest})
+    const verifiedOthers=await Promise.all(others.map(async proof=>await outcomeDigest(proof.canonical,subtle)===proof.digest))
+    const valid=verifiedOthers.every(Boolean)&&await outcomeDigest(canonical,subtle)===digest&&candidate.canonical===canonical&&candidate.record.witness.digest===digest&&stableJson(candidate.otherGoalProofs)===otherGoalProofs
+    if(valid)verifiedCandidates.set(candidate,{canonical,digest,otherGoalProofs})
     return valid
   }catch{return false}
 }
 export function temperatureMemoryStillCurrent(candidate:MemoryCandidate,log:BrewLog,goal:TasteImprove|undefined,
   observation:BrewOperatorObservation,snapshot:Snapshot):boolean{
   const proof=verifiedCandidates.get(candidate)
-  if(!proof||proof.canonical!==candidate.canonical||proof.digest!==candidate.record.witness.digest||!outcomeSnapshotsMatch(candidate.snapshot,snapshot))return false
+  if(!proof||proof.canonical!==candidate.canonical||proof.digest!==candidate.record.witness.digest||proof.otherGoalProofs!==stableJson(candidate.otherGoalProofs)||!outcomeSnapshotsMatch(candidate.snapshot,snapshot))return false
   const current=prepareTemperatureMemory(log,goal,observation,snapshot)
-  return current.kind==='candidate'&&current.key===candidate.key&&current.canonical===candidate.canonical&&current.seen===candidate.seen&&current.operatorWitness===candidate.operatorWitness&&
+  return current.kind==='candidate'&&current.key===candidate.key&&current.canonical===candidate.canonical&&stableJson(current.otherGoalProofs)===proof.otherGoalProofs&&current.seen===candidate.seen&&current.operatorWitness===candidate.operatorWitness&&
     stableJson(current.current)===stableJson(candidate.current)&&stableJson(current.record)===stableJson(candidate.record)
 }

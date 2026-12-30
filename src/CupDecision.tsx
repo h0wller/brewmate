@@ -10,9 +10,10 @@ import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profile
 import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
 import { canRepeatStoredPlan, loadRecipeListSnapshot, readJournalForBackup, readStoredDeleted, uid } from './storage'
-import { temperatureReview } from './brewlog/temperatureReview'
-import { historicalTemperatureOutcome, outcomeAnchor, saveTemperatureOutcome } from './brewlog/temperatureOutcomeStorage'
-import type { TemperatureOutcome } from './brewlog/temperatureOutcome'
+import { dryTemperatureReview, temperatureReview } from './brewlog/temperatureReview'
+import { captureOutcomeSnapshot, freshOutcomeComparison } from './brewlog/backupTemperatureOutcomes'
+import { historicalDryTemperatureOutcome, historicalTemperatureOutcome, outcomeAnchor, saveDryTemperatureOutcome, saveTemperatureOutcome } from './brewlog/temperatureOutcomeStorage'
+import type { DryTemperatureOutcome, TemperatureOutcome } from './brewlog/temperatureOutcome'
 import { triedCups, triedWitness } from './brewlog/triedTrials'
 import { fmtDate } from './brewlog/format'
 import { fmt } from './useBrewTimer'
@@ -40,6 +41,19 @@ export type ResumeTrial = { recipes: Recipe[]; open: (id: string) => boolean }
 
 const staleTrialError = 'Исходная чашка изменилась или удалена. Обновите журнал перед новой пробой.'
 const observationFields = ['finish','flow','pourCount','pouringDurationS'] as const
+const unavailableDryReview={kind:'unavailable'} as const
+
+// Read-only comparison: the same protected exact-pair witness as the writer.
+// Confirming or choosing does not record any result or observation.
+function dryComparisonMatches(source:BrewLog,child:BrewLog,observation:BrewOperatorObservation,witness:string):boolean {
+  if(observation.flow!=='normal'||(observation.finish&&observation.finish!=='with-timer'))return false
+  try {
+    return freshOutcomeComparison({source:outcomeAnchor(source),child:outcomeAnchor(child),goal:'astringent'},
+      {flow:'normal',finish:observation.finish??null,pourCount:observation.pourCount??null,pouringDurationS:observation.pouringDurationS??null},
+      captureOutcomeSnapshot(localStorage))?.confirmation===witness
+  }catch{return false}
+}
+
 const emptyObservation: BrewOperatorObservation = {}
 const sameObservation = (a: BrewOperatorObservation, b: BrewOperatorObservation) =>
   observationFields.every(field => a[field] === b[field])
@@ -174,6 +188,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const [measurementRevision,setMeasurementRevision] = useState(0)
   const [outcomeRevision,setOutcomeRevision] = useState(0)
   const historicalOutcome = useMemo(()=>({revision:[measurementRevision,outcomeRevision],value:log.method==='v60'?historicalTemperatureOutcome(outcomeAnchor(log)):undefined}),[log,measurementRevision,outcomeRevision]).value
+  const historicalDryOutcome=useMemo(()=>({revision:[measurementRevision,outcomeRevision],value:log.method==='v60'?historicalDryTemperatureOutcome(outcomeAnchor(log)):undefined}),[log,measurementRevision,outcomeRevision]).value
   useEffect(() => {
     const refresh = () => setMeasurementRevision(previous => previous + 1)
     const storageChanged = (event:StorageEvent) => {
@@ -295,7 +310,6 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const moccaPhase = moccaSlow&&moccaDelayPick?.witness===observationWitness&&moccaDelayPick?.goal===effectiveImprove?moccaDelayPick?.phase:undefined
   const tasteAnswers: TasteAnswers = { liked, improve: effectiveImprove, clarify, flow }
   const slowSharpAcid=hasSlowSharpAcidity(plan,tasteAnswers)
-  const experiment = !slowSharpAcid && !pourCountMismatch && experimentPick?.witness === observationWitness ? experimentPick : undefined
   const bodyConflict=hasBodyStrengthConflict(plan,tasteAnswers)
   const bodyChoice=bodyConflict&&bodyStrengthPick?.witness===observationWitness&&bodyStrengthPick.goal===effectiveImprove&&bodyStrengthPick.raw===savedRaw&&sameObservation(bodyStrengthPick.answers,observation)?bodyStrengthPick.choice:undefined
   const bodySavedDisagreement=bodyConflict&&(analyzeBrewEvidence(log,{observation:savedAnswers}).pourCountMismatch||
@@ -340,33 +354,57 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const guidedOpen = guidedFirst
     ? showTrial && wantsChange !== false && (wantsChange === true || doseTrialIntent || decision === 'Доработать')
     : decision === 'Доработать' && !doseTrialIntent
-  const review = useMemo(() => guidedOpen && !sourceChanged && effectiveImprove
-    ? temperatureReview(log, evidenceInputs.history, effectiveImprove, observation) : undefined,
-  [guidedOpen, sourceChanged, effectiveImprove, log, evidenceInputs.history, observation])
+  // A known stored report cannot be silently replaced or erased by a draft
+  // during the dry comparison. Explicitly correct/clear the saved report first.
+  const drySavedConflict=observationFields.some(field=>savedAnswers[field]!==undefined&&savedAnswers[field]!==observation[field])
+  const rawReview = useMemo(() => {
+    if(!guidedOpen||sourceChanged||!effectiveImprove)return undefined
+    if(effectiveImprove!=='astringent')return temperatureReview(log,evidenceInputs.history,effectiveImprove,observation)
+    const dry=dryTemperatureReview(log,evidenceInputs.history,observation,{read:key=>localStorage.getItem(key),grinder:()=>loadProfile().grinder,observation:readBrewObservation})
+    if(dry?.kind==='confirm'&&(storedObservation?.kind==='unavailable'||staleObservationDraft||drySavedConflict||!dryComparisonMatches(dry.source,log,observation,dry.witness)))
+      return unavailableDryReview
+    return dry
+  },[guidedOpen,sourceChanged,effectiveImprove,log,evidenceInputs.history,observation,storedObservation?.kind,staleObservationDraft,drySavedConflict])
+  // A dry comparison already recognized for this exact cup and goal cannot
+  // silently become a generic experiment when its link disappears. A new
+  // current guided intent is neutral; an observed loss remains manual-only.
+  const dryScope=guidedOpen&&effectiveImprove==='astringent'&&log.method==='v60'?JSON.stringify([log.id,log.createdAt,log.startedAt,effectiveImprove]):undefined
+  const [recognizedDry,setRecognizedDry]=useState<string>()
+  if(recognizedDry!==dryScope){
+    if(dryScope&&rawReview)setRecognizedDry(dryScope)
+    else if(recognizedDry!==undefined)setRecognizedDry(undefined)
+  }
+  // A known historical dry result also prevents a lost link on a fresh
+  // reopen from turning back into generic advice. It is not current evidence.
+  const review=rawReview??(dryScope&&(recognizedDry===dryScope||historicalDryOutcome)?unavailableDryReview:undefined)
+  const dryReviewActive=effectiveImprove==='astringent'&&!!review
+  const experiment = !dryReviewActive && !slowSharpAcid && !pourCountMismatch && experimentPick?.witness === observationWitness ? experimentPick : undefined
   // A linked result cannot supersede the current cup's unresolved timing.
   // In this narrow outcome path repeat the child plan, not the older plan.
   const reviewTimingPriority = !!review && (timing.kind !== 'ordinary' || flow === 'timer-left-running')
   const currentOutcomeWitness=useRef<string|undefined>(undefined)
-  currentOutcomeWitness.current=!pourCountMismatch&&!reviewTimingPriority&&review?.kind==='confirm'&&storedObservation?.kind!=='unavailable'&&!staleObservationDraft?review.witness:undefined
+  currentOutcomeWitness.current=effectiveImprove==='bitter'&&!pourCountMismatch&&!reviewTimingPriority&&review?.kind==='confirm'&&storedObservation?.kind!=='unavailable'&&!staleObservationDraft?review.witness:undefined
+  const currentDryWitness=useRef<string|undefined>(undefined)
+  currentDryWitness.current=effectiveImprove==='astringent'&&!pourCountMismatch&&!reviewTimingPriority&&review?.kind==='confirm'&&storedObservation?.kind!=='unavailable'&&!staleObservationDraft&&!drySavedConflict?review.witness:undefined
   // New independently logged repeat only. A remembered result never restores
   // the old confirmation or automatically chooses a temperature.
   const memoryRead = useMemo<{revision:number;goalIntent:typeof improve;value:TemperatureMemory}>(()=>{
-    const value=(!guidedOpen||sourceChanged||review||pourCountMismatch||timing.kind!=='ordinary')?{kind:'none'} as const:readTemperatureMemory(log,effectiveImprove,observation)
+    const value=(!guidedOpen||sourceChanged||review||pourCountMismatch||(timing.kind!=='ordinary'&&effectiveImprove!=='astringent'))?{kind:'none'} as const:readTemperatureMemory(log,effectiveImprove,observation)
     return {revision:measurementRevision,goalIntent:improve,value:value.kind!=='none'&&(storedObservation?.kind==='unavailable'||staleObservationDraft)?{kind:'blocked'}:value}
   },
     [guidedOpen,sourceChanged,review,pourCountMismatch,timing.kind,storedObservation,staleObservationDraft,log,effectiveImprove,improve,observation,measurementRevision]).value
   // A memory we already surfaced for this exact cup and goal cannot silently
   // turn back into a generic numerical suggestion when its link/record is
   // lost. A fresh route or explicitly changed goal starts a neutral read.
-  const memoryScope=guidedOpen&&effectiveImprove==='bitter'&&log.method==='v60'?JSON.stringify([log.id,log.createdAt,log.startedAt,effectiveImprove]):undefined
+  const memoryScope=guidedOpen&&(effectiveImprove==='bitter'||effectiveImprove==='astringent')&&log.method==='v60'?JSON.stringify([log.id,log.createdAt,log.startedAt,effectiveImprove]):undefined
   const [recognizedMemory,setRecognizedMemory]=useState<string>()
   if(recognizedMemory!==memoryScope){
     if(memoryRead.kind!=='none'&&memoryScope)setRecognizedMemory(memoryScope)
     else if(recognizedMemory!==undefined)setRecognizedMemory(undefined)
   }
-  const memory:TemperatureMemory=memoryRead.kind==='none'&&memoryScope&&recognizedMemory===memoryScope&&!sourceChanged&&!review&&!pourCountMismatch&&timing.kind==='ordinary'
+  const memory:TemperatureMemory=memoryRead.kind==='none'&&memoryScope&&recognizedMemory===memoryScope&&!sourceChanged&&!review&&!pourCountMismatch&&(timing.kind==='ordinary'||effectiveImprove==='astringent')
     ? {kind:'blocked'} : memoryRead
-  const manualPendingOnly=pourCountMismatch||memory.kind!=='none'||!!moccaUnconfirmed||moccaDelayed||bodyConflict||slowSharpAcid
+  const manualPendingOnly=pourCountMismatch||memory.kind!=='none'||!!moccaUnconfirmed||moccaDelayed||bodyConflict||slowSharpAcid||dryReviewActive
   type Candidate=Extract<TemperatureMemory,{kind:'candidate'}>
   const memoryCandidate = memory.kind==='candidate'?memory:undefined
   const [memoryVerified,setMemoryVerified] = useState<{candidate:Candidate;eligible:boolean}>()
@@ -375,6 +413,8 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const memoryPending=useRef(false)
   const memoryCurrent=useRef<Candidate|undefined>(undefined)
   const memoryReady=memoryCandidate&&memoryVerified?.candidate===memoryCandidate&&memoryVerified.eligible?memoryCandidate:undefined
+  const memoryDry=memoryReady?.record.version===2
+  const memoryDryNeutral=memoryDry&&(memoryReady.record.result==='same'||memoryReady.record.result==='unknown')
   memoryCurrent.current=memoryReady
   useEffect(()=>()=>{memoryCurrent.current=undefined},[])
   useEffect(()=>{
@@ -753,6 +793,31 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     }
   }
 
+  function validateDryComparison(confirmation:string):boolean {
+    if(effectiveImprove==='astringent'&&review?.kind==='confirm'&&review.witness===confirmation&&!pourCountMismatch&&!reviewTimingPriority&&
+       storedObservation?.kind!=='unavailable'&&!staleObservationDraft&&!drySavedConflict&&!preflight()&&observationStillCurrent()&&
+       dryComparisonMatches(review.source,log,observation,confirmation)){
+      setError('');return true
+    }
+    setMeasurementRevision(previous=>previous+1)
+    setError('Сравнение изменилось. Проверь условия заново. Результат не записан.')
+    return false
+  }
+
+  async function recordDryReviewedOutcome(result:DryTemperatureOutcome['result'],confirmation:string,stillSelected:()=>boolean):Promise<DrySaveUIStatus>{
+    if(review?.kind!=='confirm'||currentDryWitness.current!==confirmation||!stillSelected()||observation.flow!=='normal'||(observation.finish!==undefined&&observation.finish!=='with-timer')){setError('Сравнение изменилось. Результат не записан.');return 'stale'}
+    if(!validateDryComparison(confirmation))return 'stale'
+    const status=await saveDryTemperatureOutcome({pair:{source:outcomeAnchor(review.source),child:outcomeAnchor(log),goal:'astringent'},
+      answers:{flow:'normal',finish:observation.finish??null,pourCount:observation.pourCount??null,pouringDurationS:observation.pouringDurationS??null},result,confirmation,
+      stillCurrent:()=>stillSelected()&&currentDryWitness.current===confirmation})
+    if(status==='saved'){setError('');setOutcomeRevision(old=>old+1);return 'saved'}
+    if(status==='conflict'){setError('Для этой пары уже сохранён другой результат. Не меняю его.');return 'conflict'}
+    if(status==='uncertain'){setError('Не удалось подтвердить запись результата. Проверь сохранённую историю.');return 'uncertain'}
+    setMeasurementRevision(old=>old+1)
+    setError('Сравнение изменилось или результат не сохранён. Проверь условия заново.')
+    return 'stale'
+  }
+
   async function recordReviewedOutcome(result:TemperatureOutcome['result'], confirmation:string, stillSelected:()=>boolean){
     if(review?.kind!=='confirm'||effectiveImprove!=='bitter'||observation.flow!=='normal'||(observation.finish&&observation.finish!=='with-timer')||
        preflight()||!observationStillCurrent()||currentOutcomeWitness.current!==confirmation){
@@ -791,7 +856,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
 
   async function actOnTemperatureMemory(apply:boolean){
     const candidate=memoryReady
-    if(!candidate||memoryPending.current||(apply&&memoryConfirmed!==candidate))return
+    if(!candidate||(candidate.record.result!=='better'&&candidate.record.result!=='worse')||memoryPending.current||(apply&&memoryConfirmed!==candidate))return
     if(preflight()||!observationStillCurrent())return
     memoryPending.current=true;setMemoryBusy(true)
     let attempted=false
@@ -1037,6 +1102,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     {decision === undefined &&
       <p className="small" role="status">Не удалось загрузить отметку. Рецепт всё ещё можно сохранить.</p>}
     {historicalOutcome && <section aria-label="Сохранённый результат сравнения"><p><b>Меньше горечи · {bitternessChoices.find(([value])=>value===historicalOutcome.result)?.[1]}</b><br/>Сохранённый исторический результат. Не используется автоматически.</p></section>}
+    {historicalDryOutcome && <section aria-label="Сохранённый результат сравнения сухости"><p><b>Меньше сухости · {drynessChoices.find(([value])=>value===historicalDryOutcome.result)?.[1]}</b><br/>Сохранённый исторический результат. Не используется автоматически.</p></section>}
     {error && <p role="alert">{error}</p>}
     {sourceChanged && error !== staleTrialError && <p role="status">Исходная чашка изменилась. Обнови журнал перед пробой.</p>}
     {!manualPendingOnly && pendingPicker}
@@ -1133,17 +1199,21 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
           </>}
         </div>}
       {memoryReady ? <section className="taste-trial temperature-memory-card" aria-label="Предыдущая сопоставимая проба">
-        {memoryConfirmed!==memoryReady ? <>
-          <h3>Меньше горечи · прошлый опыт</h3>
-          <p>План {memoryReady.source.tempC} → {memoryReady.child.tempC} °C. {memoryReady.record.result==='better'?'Горечь стала меньше':'Горечь стала больше'} (твоя оценка).</p>
-          <p className="small">{improve==='bitter'?'Сопоставимы с прошлой парой: зерно, вода, помол, слив?':'Цель — меньше горечи. Сопоставимы зерно, вода, помол и слив?'}</p>
+        {memoryDryNeutral ? <>
+          <h3>Меньше сухости · прошлый опыт</h3>
+          <p>{memoryReady.record.result==='same'?'В прошлой пробе сухость не изменилась (твоя оценка).':'В прошлой пробе сухость не удалось сравнить.'}</p>
+          <p className="small">Не предлагаю изменение по этому результату. Настрой пробу вручную.</p>
+        </> : memoryConfirmed!==memoryReady ? <>
+          <h3>{memoryDry?'Меньше сухости':'Меньше горечи'} · прошлый опыт</h3>
+          <p>План {memoryReady.source.tempC} → {memoryReady.child.tempC} °C. {memoryDry?(memoryReady.record.result==='better'?'Сухость стала меньше':'Сухость стала больше'):(memoryReady.record.result==='better'?'Горечь стала меньше':'Горечь стала больше')} (твоя оценка).</p>
+          <p className="small">{improve===memoryReady.record.pair.goal?'Сопоставимы с прошлой парой: зерно, вода, помол, слив?':memoryDry?'Цель — меньше сухости. Сопоставимы зерно, вода, помол и слив?':'Цель — меньше горечи. Сопоставимы зерно, вода, помол и слив?'}</p>
           <div className="guided-proposal-actions">
             <button type="button" className="btn" disabled={memoryBusy} onClick={()=>void actOnTemperatureMemory(false)}>Да, сопоставимы</button>
             {declineAction}
           </div>
         </> : <>
           <h3>{memoryReady.record.result==='better'?`Проверить ${memoryReady.child.tempC} °C`:`Оставить ${log.tempC} °C`}</h3>
-          <p>В прошлой пробе (план {memoryReady.child.tempC} °C) ты отметил {memoryReady.record.result==='better'?'меньше':'больше'} горечи.</p>
+          <p>В прошлой пробе (план {memoryReady.child.tempC} °C) ты отметил {memoryReady.record.result==='better'?'меньше':'больше'} {memoryDry?'сухости':'горечи'}.</p>
           <p className="small">{memoryReady.record.result==='better'?'Гипотеза, не гарантия.':'Контрольная чашка, не гарантия.'}</p>
           <div className="guided-proposal-actions">
             <button type="button" className="btn" disabled={memoryBusy} onClick={()=>void actOnTemperatureMemory(true)}>{memoryReady.record.result==='better'?`Попробовать ${memoryReady.child.tempC} °C`:`Повторить ${log.tempC} °C`}</button>
@@ -1152,13 +1222,17 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         </>}
       </section> : memory.kind==='candidate' ? <p role="status" className="small">{memoryVerified?.candidate===memoryCandidate?'Не могу подтвердить прошлое сравнение. Настрой пробу вручную.':'Проверяю прошлое сравнение…'}</p>
         : memory.kind==='blocked' ? <p className="small">Не могу подтвердить сопоставимость с прошлым результатом. Настрой пробу вручную.</p>
+        : memory.kind==='other-goal' ? <p className="small">Для сухости нет сохранённого результата этой пары. Не переношу оценку другой цели. Настрой пробу вручную.</p>
         : memory.kind==='waiting' ? <p className="small">Уточни фактический слив, прежде чем учесть прошлую пробу.</p> : null}
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'other'  && <p>Для этой цели результат прошлой пробы неизвестен. Выбери изменение вручную.</p>}
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'unavailable' && <p>Не могу подтвердить сопоставимость чашек. Проверь условия перед новой пробой.</p>}
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'confirm' && (storedObservation?.kind === 'unavailable' || staleObservationDraft
         ? <p>Проверь ответы о заваривании перед сравнением.</p>
-        : <BitternessReview key={review.witness} before={review.source.tempC}
-          after={log.tempC} onRepeat={result=>repeatReviewedPlan(result, review.witness)} onRecord={(result,stillSelected)=>recordReviewedOutcome(result,review.witness,stillSelected)} />)}
+        : effectiveImprove==='astringent'
+          ? <DrynessReview key={review.witness} before={review.source.tempC} after={log.tempC} onValidate={()=>validateDryComparison(review.witness)}
+              onRecord={(result,stillSelected)=>recordDryReviewedOutcome(result,review.witness,stillSelected)} />
+          : <BitternessReview key={review.witness} before={review.source.tempC}
+            after={log.tempC} onRepeat={result=>repeatReviewedPlan(result, review.witness)} onRecord={(result,stillSelected)=>recordReviewedOutcome(result,review.witness,stillSelected)} />)}
       {!sourceChanged && memory.kind==='none' && !review && !pourCountMismatch && bodyGate?.kind==='wait' && <button type="button" className="chip body-strength-skip" onClick={()=>answerChange(false)}>Не сейчас</button>}
       {!sourceChanged && memory.kind==='none' && !review && !pourCountMismatch && bodyGate?.kind==='ask' && <fieldset className="taste-question body-strength-choice">
         <legend>{bodyStrengthQuestion}</legend>
@@ -1389,5 +1463,63 @@ function BitternessReview({ before, after, onRepeat, onRecord }: {
       </button>
     </> : result && <p>Нет ясного улучшения. Пока не меняй температуру дальше.</p>}
     </>}
+  </div>
+}
+
+
+// Dryness is a tactile goal, not a relabelled bitter verdict. Selection remains
+// transient. Only the explicit Save delegates to the protected shared writer.
+const drynessChoices=[['better','Меньше'],['same','Так же'],['worse','Больше'],['unknown','Не знаю']] as const
+type DrySaveUIStatus='saved'|'conflict'|'uncertain'|'stale'
+function DrynessReview({before,after,onValidate,onRecord}:{before:number;after:number;onValidate:()=>boolean;
+  onRecord:(result:DryTemperatureOutcome['result'],stillSelected:()=>boolean)=>Promise<DrySaveUIStatus>}){
+  const [confirmed,setConfirmed]=useState<boolean>()
+  const [result,setResult]=useState<typeof drynessChoices[number][0]>()
+  const [skipped,setSkipped]=useState(false)
+  const [status,setStatus]=useState<DrySaveUIStatus>()
+  const [busy,setBusy]=useState(false)
+  const pending=useRef(false),mounted=useRef(false)
+  const selection=useRef<{result?:DryTemperatureOutcome['result'];confirmed?:boolean}>({})
+  const heading=useRef<HTMLHeadingElement>(null),reopen=useRef<HTMLButtonElement>(null),headingId=useId()
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;selection.current={}}},[])
+  useEffect(()=>{if(confirmed===true)heading.current?.focus();else if(skipped)reopen.current?.focus()},[confirmed,skipped])
+  const reset=()=>{selection.current={};setConfirmed(undefined);setResult(undefined);setStatus(undefined)}
+  const validate=()=>{if(onValidate())return true;reset();return false}
+  const confirm=()=>{if(!pending.current&&validate()){selection.current={confirmed:true};setConfirmed(true)}}
+  const decline=()=>{if(!pending.current){selection.current={confirmed:false};setConfirmed(false);setResult(undefined);setStatus(undefined)}}
+  const choose=(value:DryTemperatureOutcome['result'])=>{
+    if(!pending.current&&validate()){selection.current={confirmed:true,result:value};setResult(value);setStatus(undefined)}
+  }
+  async function save(){
+    if(!result||confirmed!==true||status==='saved'||pending.current||selection.current.confirmed!==true||selection.current.result!==result)return
+    const selected=result
+    pending.current=true;setBusy(true)
+    try{
+      const answer=await onRecord(selected,()=>mounted.current&&pending.current&&selection.current.confirmed===true&&selection.current.result===selected)
+      if(mounted.current){if(answer==='stale')reset();else setStatus(answer)}
+    }finally{pending.current=false;if(mounted.current)setBusy(false)}
+  }
+  return <div className="taste-trial dryness-review">
+    {skipped ? <><p>Сравнение пропущено.</p><button ref={reopen} type="button" className="chip" onClick={()=>setSkipped(false)}>Сравнить снова</button></>
+      : confirmed!==true ? <>
+        <h3 id={headingId}>Сопоставимы ли чашки по сухости?</h3>
+        <p>План {before} → {after} °C. В исходной чашке тоже хотел меньше сухости? Подтверди сопоставимое приготовление, равномерный слив и только одно изменение температуры.</p>
+        <div className="lotChips" role="group" aria-labelledby={headingId}>
+          <button type="button" className="chip" onClick={confirm}>Подтверждаю условия</button>
+          <button type="button" className="chip" aria-pressed={confirmed===false} onClick={decline}>Не могу подтвердить условия</button>
+        </div>
+        {confirmed===false&&<p>Условия не подтверждены. Не считаю сравнение результатом.</p>}
+      </> : <>
+        <button type="button" className="chip" disabled={busy} onClick={()=>{if(!pending.current)reset()}}>Условия подтверждены · Изменить</button>
+        <h3 id={headingId} ref={heading} tabIndex={-1}>Сухость по сравнению с исходной чашкой</h3>
+        <div className="lotChips" role="group" aria-labelledby={headingId}>
+          {drynessChoices.map(([value,label])=><button type="button" key={value} className={'chip'+(result===value?' on':'')} disabled={busy} aria-pressed={result===value} onClick={()=>choose(value)}>{label}</button>)}
+        </div>
+        {result&&<>
+          <p role="status">{status==='saved'?'Результат сохранён.':status==='uncertain'?'Сохранение этого ответа не подтверждено.':status==='conflict'?'Новый ответ не записан.':'Этот ответ ещё не сохранён.'}</p>
+          <button type="button" className="btn dry-save" disabled={busy||status==='saved'} onClick={()=>void save()}>Сохранить результат</button>
+        </>}
+      </>}
+    {!skipped&&status!=='saved'&&<button type="button" className="chip" disabled={busy} onClick={()=>{if(!pending.current){reset();setSkipped(true)}}}>Не сравнивать сейчас</button>}
   </div>
 }

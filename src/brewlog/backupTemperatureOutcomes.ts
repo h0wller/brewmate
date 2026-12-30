@@ -11,8 +11,8 @@ import { retainsOpaqueCupFields } from './opaqueFields'
 import { brewObservationKey, readBrewObservation } from './brewObservation'
 import { decisionKey, decisions, sourceKey } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
-import { temperatureReview } from './temperatureReview'
-import { canonicalOutcomeWitness, outcomeDigest, outcomeKey, parseTemperatureOutcome, type TemperatureOutcome,
+import { dryTemperatureReview, temperatureReview } from './temperatureReview'
+import { canonicalOutcomeWitness, outcomeDigest, outcomeKey, parseGoalTemperatureOutcome, type AnyTemperatureOutcome, type TemperatureOutcome,
   type OutcomeBasis } from './temperatureOutcome'
 
 /** Inert Stage 2 adapter. The ordinary backup UI is NOT wired to this. */
@@ -46,13 +46,13 @@ export function storedOutcomeRaw(recordRaw:string,lifecycle:Lifecycle):string {
   if(!parseStoredOutcome(raw))throw fail()
   return raw
 }
-function parseStoredOutcome(raw:string):{lifecycle:Lifecycle;record:TemperatureOutcome;recordRaw:string}|undefined {
+function parseStoredOutcome(raw:string):{lifecycle:Lifecycle;record:AnyTemperatureOutcome;recordRaw:string}|undefined {
   try {
     if(size(raw)>ENTRY_LIMIT)return
     const v=json(raw)
     if(!object(v)||!exact(v,['version','lifecycle','recordRaw'])||v.version!==1||
       (v.lifecycle!=='active'&&v.lifecycle!=='dormant'&&v.lifecycle!=='archived')||typeof v.recordRaw!=='string')return
-    const record=parseTemperatureOutcome(v.recordRaw)
+    const record=parseGoalTemperatureOutcome(v.recordRaw)
     if(record)return {lifecycle:v.lifecycle,record,recordRaw:v.recordRaw}
   } catch {return undefined}
 }
@@ -86,7 +86,7 @@ function archiveTombstoneProof(entry:RawEntry,snapshot:Snapshot):boolean{
     return covered(p,record.pair.source)||covered(p,record.pair.child)
   }catch{return false}
 }
-function comparisonFor(pair:TemperatureOutcome['pair'],answers:OutcomeBasis['answers'],snapshot:Snapshot,p:Parents){
+function comparisonFor(pair:AnyTemperatureOutcome['pair'],answers:OutcomeBasis['answers'],snapshot:Snapshot,p:Parents){
   const byAnchor=(a:TemperatureOutcome['pair']['source'])=>p.logs.find(row=>row.id===a.logId&&row.createdAt===a.createdAt&&row.startedAt===a.startedAt)
   const source=byAnchor(pair.source),child=byAnchor(pair.child)
   if(!source||!child||!child.recipeId||covered(p,pair.source)||covered(p,pair.child))return
@@ -95,7 +95,10 @@ function comparisonFor(pair:TemperatureOutcome['pair'],answers:OutcomeBasis['ans
   const observation=(row:BrewLog)=>readBrewObservation(row,{store:{getItem:get},readLogs:()=>p.logs,readDeleted:()=>p.deleted})
   const report={flow:answers.flow,...(answers.finish===null?{}:{finish:answers.finish}),
     ...(answers.pourCount===null?{}:{pourCount:answers.pourCount}),...(answers.pouringDurationS===null?{}:{pouringDurationS:answers.pouringDurationS})}
-  const review=temperatureReview(migrateGrind(child),live,pair.goal,report,undefined,{read:get,observation,grinder:()=>p.grinder})
+  const io={read:get,observation,grinder:()=>p.grinder}
+  const review=pair.goal==='astringent'
+    ?dryTemperatureReview(migrateGrind(child),live,report,io)
+    :temperatureReview(migrateGrind(child),live,pair.goal,report,undefined,io)
   if(review?.kind!=='confirm'||review.source.id!==source.id||review.source.createdAt!==source.createdAt||review.source.startedAt!==source.startedAt)return
   const before=repeatPlanFromLog(source),after=repeatPlanFromLog(child)
   const a=brewObservationKey(source),b=brewObservationKey(child),link=get(sourceKey(child.recipeId))
@@ -104,16 +107,16 @@ function comparisonFor(pair:TemperatureOutcome['pair'],answers:OutcomeBasis['ans
     link,sourceDecision:get(decisionKey(source)),childDecision:get(decisionKey(child)),sourceObservation:get(a),childObservation:get(b)}
   return {basis,confirmation:review.witness}
 }
-function basisFor(record:TemperatureOutcome,snapshot:Snapshot,p:Parents){
+function basisFor(record:AnyTemperatureOutcome,snapshot:Snapshot,p:Parents){
   return comparisonFor(record.pair,record.answers,snapshot,p)?.basis
 }
-export function freshOutcomeComparison(pair:TemperatureOutcome['pair'],answers:OutcomeBasis['answers'],snapshot:Snapshot){
+export function freshOutcomeComparison(pair:AnyTemperatureOutcome['pair'],answers:OutcomeBasis['answers'],snapshot:Snapshot){
   try{return comparisonFor(pair,answers,snapshot,parents(snapshot))}catch{return undefined}
 }
 export function findTemperatureOutcomeForChild(snapshot:Snapshot,child:TemperatureOutcome['pair']['child']){
   const found=rawEntries(snapshot).flatMap(entry=>{
     const stored=recordFor(entry), a=stored?.record.pair.child
-    return stored&&a?.logId===child.logId&&a.createdAt===child.createdAt&&a.startedAt===child.startedAt?[stored.record]:[]
+    return stored?.record.version===1&&a?.logId===child.logId&&a.createdAt===child.createdAt&&a.startedAt===child.startedAt?[stored.record]:[]
   })
   return found.length===1?found[0]:undefined
 }

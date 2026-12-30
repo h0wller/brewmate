@@ -20,8 +20,8 @@ const report={flow:'normal' as const},answers={...report,finish:null,pourCount:n
 const snapshot=()=>new Map([[LOGS,JSON.stringify([n,c,s])],[DELETED,'{}'],[GRINDER,JSON.stringify({grinder,calibration:{}})],
   [BEANS,JSON.stringify([{id:'bean',roastDate:'2026-10-10'}])],[RECIPES,'[]'],[sourceKey(c.recipeId!),JSON.stringify([s.id,s.createdAt])],
   [sourceKey(n.recipeId!),JSON.stringify([s.id,s.createdAt,'repeat'])]])
-async function record(map:Map<string,string>,result:TemperatureOutcome['result']='better',child=c,lifecycle:'active'|'dormant'|'archived'='active',reported:OutcomeBasis['answers']=answers){
-  const pair={source:outcomeAnchor(s),child:outcomeAnchor(child),goal:'bitter' as const}
+async function record(map:Map<string,string>,result:TemperatureOutcome['result']='better',child=c,lifecycle:'active'|'dormant'|'archived'='active',reported:OutcomeBasis['answers']=answers,goal:'bitter'|'astringent'='bitter'){
+  const pair={source:outcomeAnchor(s),child:outcomeAnchor(child),goal}
   const fresh=freshOutcomeComparison(pair,reported,map)
   if(!fresh)throw Error('fixture old comparator failed')
   const plan=await planOutcomeSave({basis:fresh.basis,result,confirmed:true,recordedAt:child.createdAt+1,expectedRaw:null},crypto.subtle)
@@ -108,4 +108,50 @@ it('a blank current draft cannot conceal a known saved N report or old-context d
   const known=snapshot();await record(known,'better',c,'active',{...answers,pourCount:3,pouringDurationS:30})
   expect(prepareTemperatureMemory(n,'bitter',report,new Map(known).set(observationKey,stored(3,30))).kind).toBe('candidate')
   expect(prepareTemperatureMemory(n,'bitter',report,new Map(known).set(observationKey,stored(3,40))).kind).toBe('blocked')
+})
+
+
+it.each(['better','worse','same','unknown'] as const)('goal-specific dry V2 %s only after the actual S/C/N snapshot and its own digest',async result=>{
+  const map=snapshot();await record(map,result,c,'active',answers,'astringent')
+  const value=prepareTemperatureMemory(n,'astringent',report,map)
+  if(value.kind!=='candidate')throw Error('Expected dry candidate: '+value.kind)
+  expect(value.record).toMatchObject({version:2,pair:{goal:'astringent'},result})
+  expect(value.source.id).toBe(s.id);expect(value.child.id).toBe(c.id);expect(value.current.id).toBe(n.id)
+  const before=JSON.stringify([...map]);expect(temperatureMemoryStillCurrent(value,n,'astringent',report,map)).toBe(false)
+  expect(await verifyTemperatureMemory(value,crypto.subtle)).toBe(true)
+  expect(temperatureMemoryStillCurrent(value,n,'astringent',report,map)).toBe(true)
+  expect(temperatureMemoryStillCurrent(value,n,'bitter',report,map)).toBe(false)
+  expect(temperatureMemoryStillCurrent(value,n,'astringent',{flow:'slow'},map)).toBe(false)
+  expect(prepareTemperatureMemory(n,'bitter',report,map).kind).toBe('none')
+  expect(JSON.stringify([...map])).toBe(before)
+})
+it('dry only-other-goal is neutral/manual, exact opposite goal proofs never select or relabel each other',async()=>{
+  const map=snapshot(),bitterKey=await record(map,'worse')
+  expect(prepareTemperatureMemory(n,'astringent',report,map).kind).toBe('other-goal')
+  const dryKey=await record(map,'better',c,'active',answers,'astringent')
+  const dry=prepareTemperatureMemory(n,'astringent',report,map),bitter=prepareTemperatureMemory(n,'bitter',report,map)
+  if(dry.kind!=='candidate'||bitter.kind!=='candidate')throw Error('Expected independent goal candidates')
+  expect([dry.key,dry.record.result,bitter.key,bitter.record.result]).toEqual([dryKey,'better',bitterKey,'worse'])
+  expect(await verifyTemperatureMemory(dry,crypto.subtle)).toBe(true);expect(await verifyTemperatureMemory(bitter,crypto.subtle)).toBe(true)
+  expect(temperatureMemoryStillCurrent(dry,n,'astringent',report,map)).toBe(true);expect(temperatureMemoryStillCurrent(dry,n,'bitter',report,map)).toBe(false)
+  const outer=JSON.parse(map.get(bitterKey)!),inner=JSON.parse(outer.recordRaw);inner.witness.digest='0'.repeat(64);outer.recordRaw=JSON.stringify(inner)
+  const bad=new Map(map).set(bitterKey,JSON.stringify(outer)),invalid=prepareTemperatureMemory(n,'astringent',report,bad)
+  if(invalid.kind!=='candidate')throw Error('Expected unverified candidate')
+  expect(await verifyTemperatureMemory(invalid,crypto.subtle)).toBe(false);expect(temperatureMemoryStillCurrent(invalid,n,'astringent',report,bad)).toBe(false)
+})
+it('dry known conflict, inactive, malformed, stale, deleted or future record cannot fall through as absent',async()=>{
+  for(const lifecycle of ['dormant','archived'] as const){const map=snapshot();await record(map,'better',c,lifecycle,answers,'astringent');expect(prepareTemperatureMemory(n,'astringent',report,map).kind).toBe('blocked')}
+  const map=snapshot(),key=await record(map,'better',c,'active',answers,'astringent')
+  const conflict=new Map(map),other=cup('other-dry',92,c.createdAt+1000)
+  conflict.set(LOGS,JSON.stringify([n,other,c,s]));conflict.set(sourceKey(other.recipeId!),JSON.stringify([s.id,s.createdAt]));await record(conflict,'worse',other,'active',answers,'astringent')
+  expect(prepareTemperatureMemory(n,'astringent',report,conflict).kind).toBe('blocked')
+  expect(prepareTemperatureMemory(n,'astringent',report,new Map(map).set(key,'{}')).kind).toBe('blocked')
+  const outer=JSON.parse(map.get(key)!),inner=JSON.parse(outer.recordRaw);inner.recordedAt=n.startedAt;outer.recordRaw=JSON.stringify(inner)
+  expect(prepareTemperatureMemory(n,'astringent',report,new Map(map).set(key,JSON.stringify(outer))).kind).toBe('blocked')
+  const changed=new Map(map);edit(changed,n.id,{waterSnapshot:{...water,gh:80}});const changedN=JSON.parse(changed.get(LOGS)!)[0] as BrewLog
+  expect(prepareTemperatureMemory(changedN,'astringent',report,changed).kind).toBe('blocked')
+  expect(prepareTemperatureMemory(n,'astringent',report,new Map(map).set(DELETED,JSON.stringify({[c.id]:c.createdAt}))).kind).toBe('blocked')
+  expect(prepareTemperatureMemory(n,'astringent',{flow:'slow'},map).kind).toBe('blocked')
+  const stale=new Map(map);edit(stale,c.id,{notes:'changed dry reference'});const value=prepareTemperatureMemory(n,'astringent',report,stale)
+  if(value.kind==='candidate'){expect(await verifyTemperatureMemory(value,crypto.subtle)).toBe(false);expect(temperatureMemoryStillCurrent(value,n,'astringent',report,stale)).toBe(false)}else expect(value.kind).toBe('blocked')
 })
