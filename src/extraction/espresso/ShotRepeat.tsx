@@ -3,7 +3,11 @@ import {GRINDER_KEY} from '../../grinders/profile'
 import {WATER_KEY} from '../../water/profiles'
 import {ESPRESSO_SHOTS_KEY} from './shotJournalStorage'
 import type {EspressoShotV1} from './shotJournal'
-import {repeatStart} from './shotReuse'
+import {formatReported} from './format'
+import {grinderLabel,sameGrinderProfile} from '../../grinders/grind'
+import {stableJson} from '../../sync/merge'
+import {repeatPrefill,repeatStart} from './shotReuse'
+import type {ShotContext} from './shotContext'
 import {useShotFields,verifySelection} from './useShotFields'
 
 type Props={shot:EspressoShotV1;pair:string}
@@ -15,15 +19,18 @@ export function ShotRepeat(props:Props){
 
 function Setup({shot,pair,cancel}:Props&{cancel:()=>void}){
   const {profiles}=useShotFields()
-  const [lot,setLot]=useState('')
-  const [water,setWater]=useState('')
-  const [setting,setSetting]=useState('')
+  const [prefill]=useState(()=>repeatPrefill(shot,profiles))
+  const [lot,setLot]=useState(prefill.lot)
+  const [water,setWater]=useState(prefill.water)
+  const [setting,setSetting]=useState(prefill.setting)
   const [goal,setGoal]=useState(false)
   const [same,setSame]=useState(false)
   const [stale,setStale]=useState(false)
   const [plan,setPlan]=useState<{dose:string;output:string}|null>(null)
-  const c=shot.context!
-  const current={...c,lot:profiles?.lots.find(l=>l.id===lot),water:profiles?.waters.find(w=>w.id===water),
+  const c=shot.context
+  const selectedLot=profiles?.lots.find(l=>l.id===lot)
+  const selectedWater=profiles?.waters.find(w=>w.id===water)
+  const current:ShotContext={version:1,...c,lot:selectedLot,water:selectedWater,
     grind:profiles?.grind?{...profiles.grind,setting:setting.trim()}:undefined}
   useEffect(()=>{
     function changed(e:StorageEvent){
@@ -35,7 +42,12 @@ function Setup({shot,pair,cancel}:Props&{cancel:()=>void}){
     window.addEventListener('storage',changed)
     return ()=>window.removeEventListener('storage',changed)
   },[])
-  const matches=lot===c.lot?.id&&water===c.water?.id&&setting.trim()===c.grind?.setting
+  const matches=!!c&&stableJson(selectedLot)===stableJson(c.lot)&&stableJson(selectedWater)===stableJson(c.water)&&
+    sameGrinderProfile(profiles?.grind?.grinder,c.grind?.grinder)&&stableJson(current.grind)===stableJson(c.grind)
+  const model=grinderLabel(c?.grind)
+  const personal=c?.grind?.grinder.label
+  const savedGrinder=model?(personal&&personal!==model?`${model} · профиль «${personal}»`:model):personal??'неизвестно'
+  const savedWater=c?.water?`${c.water.name}${c.water.gh!==undefined?`, GH ${c.water.gh}`:''}${c.water.alkalinity!==undefined?`, KH ${c.water.alkalinity}`:''}`:'неизвестна'
   function apply(){
     if(!matches||!goal||!same||stale)return
     try{
@@ -50,6 +62,17 @@ function Setup({shot,pair,cancel}:Props&{cancel:()=>void}){
   }
   return <fieldset className="espresso-choices">
     <legend>Следующий эспрессо</legend>
+    <div className="small" role="group" aria-label="Сохранённые условия пробы">
+      <p>Сохранённая проба: {formatReported(shot.doseG)} г → {formatReported(shot.beverageG)} г, {shot.seconds!==null?`${formatReported(shot.seconds)} с`:'время неизвестно'}, {shot.tdsPercent!==null?`TDS ${formatReported(shot.tdsPercent,2)} %`:'TDS неизвестно'}.</p>
+      <div>Лот · {c?.lot?`${c.lot.name}${c.lot.roastDate?' '+c.lot.roastDate:''}`:'неизвестно'}</div>
+      <div>Кофемолка · {savedGrinder}</div>
+      <div>Настройка помола · {c?.grind?.setting??'неизвестно'}</div>
+      <div>Вода · {savedWater}</div>
+      <div>Машина · {c?.machine??'неизвестно'} · Корзина · {c?.basket??'неизвестно'}</div>
+      <div>Температура · {c?.temperatureC!==undefined?`${c.temperatureC} °C`:'неизвестно'} · Давление · {c?.pressureBar!==undefined?`${c.pressureBar} бар`:'неизвестно'}</div>
+    </div>
+    {(prefill.lotMismatch||prefill.waterMismatch||prefill.grinderMismatch||prefill.settingMismatch)&&
+      <p role="status">Часть сохранённых условий изменилась или недоступна. Проверь и выбери подтверждённые значения заново.</p>}
     {stale?<p role="alert">Не удалось подтвердить эту пробу и текущие профили. Проверь журнал и условия заново.</p>:plan?
       <div className="espresso-save">
         <p>Черновик по фактической пробе. Изменения не сохраняются. После пролива внеси реальные замеры отдельно.</p>

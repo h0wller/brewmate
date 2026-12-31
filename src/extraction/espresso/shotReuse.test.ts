@@ -6,7 +6,7 @@ import {readJournal,appendOutcome,appendShot,type EspressoShotV1} from './shotJo
 import {pairWitness,type ShotOutcome} from './shotOutcome'
 import {type ShotContext} from './shotContext'
 import {reviewEspresso} from './review'
-import {repeatStart,selectShotReuse} from './shotReuse'
+import {repeatPrefill,repeatStart,selectShotReuse} from './shotReuse'
 const context:ShotContext={version:1,lot:{id:'lot',name:'Кения',createdAt:1,roastDate:'2026-10-10'},
   water:{id:'w',name:'Своя вода',gh:60,alkalinity:30},
   grind:{grinder:{id:'eureka-drogheria',label:'Моя Drogheria',profileId:'01234567-1234-4321-8123-456789abcdef'},setting:'6.1'},
@@ -103,4 +103,32 @@ it('starts only from the selected unambiguous positive pair with the same person
   for(const wire of ['broken',withPair(null,source,child,'same'),withPair(null,source,child,'less','lost'),
     withPair(raw,source,{...child,id:'other'}),withPair(null,source,{...child,seconds:30})])
     expect(start(context,wire)).toBeNull()
+})
+
+describe('repeat prefill restores only exact saved profiles',()=>{
+  const profiles={lots:[context.lot!],waters:[context.water!],grind:{grinder:context.grind!.grinder}}
+  it('restores lot, water, physical grinder and exact setting',()=>{
+    expect(repeatPrefill({context},profiles)).toEqual({lot:'lot',water:'w',setting:'6.1',
+      lotMismatch:false,waterMismatch:false,grinderMismatch:false,settingMismatch:false})
+  })
+  it('never substitutes changed or removed profiles',()=>{
+    expect(repeatPrefill({context},{...profiles,lots:[{...context.lot!,name:'Другой'}]}))
+      .toMatchObject({lot:'',lotMismatch:true})
+    expect(repeatPrefill({context},{...profiles,lots:[]})).toMatchObject({lot:'',lotMismatch:true})
+    expect(repeatPrefill({context},{...profiles,waters:[{...context.water!,gh:80}]}))
+      .toMatchObject({water:'',waterMismatch:true})
+    expect(repeatPrefill({context},{...profiles,waters:[]})).toMatchObject({water:'',waterMismatch:true})
+    expect(repeatPrefill({context},{...profiles,grind:{grinder:{...context.grind!.grinder,profileId:'01234567-1234-4321-8123-456789abcdee'}}}))
+      .toMatchObject({setting:'',grinderMismatch:true,settingMismatch:true})
+    expect(repeatPrefill({context},undefined)).toEqual({lot:'',water:'',setting:'',
+      lotMismatch:true,waterMismatch:true,grinderMismatch:true,settingMismatch:true})
+  })
+  it('leaves incomplete or approximate settings and missing fields unknown',()=>{
+    for(const setting of ['примерно 6.1','≈6.1','6.1?']){
+      const c={...context,grind:{...context.grind!,setting}}
+      expect(repeatPrefill({context:c},profiles)).toMatchObject({setting:'',settingMismatch:true})
+    }
+    expect(repeatPrefill({context:{version:1,lot:context.lot}},{lots:[context.lot!]}))
+      .toEqual({lot:'lot',water:'',setting:'',lotMismatch:false,waterMismatch:false,grinderMismatch:false,settingMismatch:false})
+  })
 })

@@ -1,6 +1,11 @@
 import {calculateCupExtraction} from '../measurement'
 
 export type EspressoGoal = 'unknown'|'sharp'|'bitter'|'both'|'sweetness'|'pleasant'|'keep'
+export const espressoGoalLabels:Record<EspressoGoal,string> = {
+  unknown:'Выбрать цель',sharp:'Меньше неприятной резкости',bitter:'Меньше горечи',
+  both:'Меньше горько-кислой резкости',sweetness:'Больше сладости',
+  pleasant:'Сохранить приятную кислотность',keep:'Вкус устраивает',
+}
 export type StrengthChoice = 'unknown'|'preserve'|'allow'
 export interface EspressoInput {
   dose:string; beverage:string; seconds:string; tds:string; goal:EspressoGoal;

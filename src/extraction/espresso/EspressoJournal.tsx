@@ -7,6 +7,8 @@ import {downloadText} from '../../download'
 import {ESPRESSO_SHOTS_KEY} from './shotJournalStorage'
 import {pairWitness,trialCheck,type ShotOutcome} from './shotOutcome'
 import {SweetnessComparison} from './SweetnessComparison'
+import {CoolingComparison} from './CoolingComparison'
+import {GoalComparison} from './GoalComparison'
 import {JournalTrial} from './JournalTrial'
 import {shotStats,type EspressoShotV1} from './shotJournal'
 import type {EspressoJournalState} from './useEspressoJournal'
@@ -55,6 +57,8 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
         </div>}
         {c?.lot&&<ShotBag key={JSON.stringify(shot)} shot={shot} beanName={c.lot.name}/>}
         {!shot.trialOf&&<SweetnessComparison current={shot} shots={ordered} label={shotLabel}/>}
+        <GoalComparison current={shot} shots={ordered} label={shotLabel}/>
+        <CoolingComparison/>
         {verdict&&<p>Цель — меньше резкости. Резкость {{less:'уменьшилась',same:'не изменилась',more:'усилилась'}[verdict.sharpness]}, приятные свойства {verdict.pleasant==='preserved'?'сохранились':'стали хуже'}.</p>}
         {source&&<p className="small">Проба исходной чашки {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Предложенный выход {formatTrialTarget(shot.trialOf!.expectedOutputG)} г. Связь не подтверждает одинаковые условия.</p>}
         {verdict&&source&&pair&&<TrialCheck key={JSON.stringify(verdict)} verdict={verdict} from={source.beverageG} to={shot.beverageG}/>}
