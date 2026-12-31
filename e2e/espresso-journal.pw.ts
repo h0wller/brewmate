@@ -806,3 +806,53 @@ for(const width of [320,390])test('espresso V4 explicit save · reload and prote
     expect(await dest.evaluate(key=>localStorage.getItem(key),key)).toBe(raw)
   }finally{await ctx.close();await target.close()}
 })
+
+for(const width of [320,390])test('espresso R6 · explicit repeat of positive comparable saved goal '+width,async({page},info)=>{
+  await page.setViewportSize({width,height:740})
+  await page.goto('/#/journal');const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+  const base={...source,id:'r6-source',recordedAt:100,beverageG:36.2,tdsPercent:8.97},later={...source,id:'r6-child',recordedAt:200,beverageG:33.8,tdsPercent:9.76}
+  const observation={version:1,sourceId:base.id,childId:later.id,pair:stableJson([base,later]),goal:'sweetness',preserve:'strength',verdict:'better',preserved:'preserved',preparationAndTastingConfirmed:true,onlyOutputChanged:true}
+  const wire=(observations:unknown[]=[observation],shots=[base,later])=>JSON.stringify({version:4,shots,outcomes:[],goalObservations:observations})
+  const raw=wire()
+  await page.evaluate(({key,raw,context})=>{
+    localStorage.setItem(key,raw)
+    localStorage.setItem('brewmate.beans.v1',JSON.stringify([context.lot,{...context.lot,id:'other',name:'Другой'}]))
+    localStorage.setItem('brewmate.water-profiles.v1',JSON.stringify([context.water,{...context.water,id:'second',name:'Другая'}]))
+    localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:context.grind.grinder,calibration:{}}))
+  },{key,raw,context})
+  await page.reload();const row=page.locator('.espresso-journal details').filter({hasText:'18,0 → 33,8 г'});await row.locator('summary').click()
+  const memory=row.getByRole('region',{name:'Сохранённые оценки пары'}),start=memory.getByRole('button',{name:/Повторить по оценке/})
+  const apply=memory.getByRole('button',{name:'Взять за основу'}),plan=memory.getByLabel('Плановый выход, г')
+  const bytes=()=>page.evaluate(()=>Object.fromEntries(Object.entries(localStorage))),before=await bytes()
+  await expect(start).toBeVisible();await start.click()
+  await expect(plan).toHaveCount(0);await expect(apply).toBeDisabled()
+  await expect(memory.getByRole('combobox',{name:'Лот для повтора'})).toHaveValue('lot')
+  await expect(memory.getByRole('combobox',{name:'Вода для повтора'})).toHaveValue('water')
+  await expect(memory.getByLabel('Точная настройка помола')).toHaveValue('5.1')
+  await expect(memory.locator('label').filter({hasText:'Та же цель'})).toContainText('Больше сладости')
+  await expect(memory.locator('label').filter({hasText:'Та же цель'})).toContainText('крепость на вкус')
+  await memory.getByLabel(/Та же цель/).check();await expect(apply).toBeDisabled()
+  await memory.getByLabel(/Те же машина/).check()
+  await memory.getByRole('combobox',{name:'Вода для повтора'}).selectOption('second');await expect(apply).toBeDisabled()
+  await memory.getByRole('combobox',{name:'Вода для повтора'}).selectOption('water');await apply.click()
+  await expect(plan).toHaveValue('33,8');await expect(memory.getByLabel('Плановая доза, г')).toHaveValue('18')
+  await expect(memory).toContainText('Больше сладости');await expect(memory).toContainText('крепость на вкус')
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  expect(await bytes()).toEqual(before)
+  await plan.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('r6-repeat-draft.png')})
+  await plan.fill('33,5');expect(await bytes()).toEqual(before)
+  await memory.getByRole('button',{name:'Отменить повтор'}).click();await expect(plan).toHaveCount(0)
+  await start.click();await memory.getByLabel(/Та же цель/).check();await memory.getByLabel(/Те же машина/).check()
+  // Replace the result without a storage event. A fresh read at explicit CTA must veto it.
+  const stale=wire([{...observation,preserved:'unknown'}]);await page.evaluate(({key,raw})=>localStorage.setItem(key,raw),{key,raw:stale})
+  await apply.click();await expect(memory.getByRole('alert')).toContainText('Не удалось подтвердить');await expect(plan).toHaveCount(0)
+  expect(await bytes()).toEqual({...before,[key]:stale})
+  await page.reload();await row.locator('summary').click();await expect(start).toHaveCount(0)
+  await expect(memory).toContainText('Не знаю')
+  // A contradictory result for the same goal and comparable conditions is a veto, not a second plan.
+  const competing={...later,id:'r6-competing',recordedAt:300,beverageG:35}
+  const conflict=wire([observation,{...observation,childId:competing.id,pair:stableJson([base,competing]),verdict:'worse'}],[base,later,competing])
+  await page.evaluate(({key,raw})=>localStorage.setItem(key,raw),{key,raw:conflict});await page.reload();await row.locator('summary').click()
+  await expect(start).toHaveCount(0);await expect(memory).toContainText('Начни с контрольной чашки без переноса параметров')
+  expect(await bytes()).toEqual({...before,[key]:conflict})
+})

@@ -7,17 +7,20 @@ import {formatReported} from './format'
 import {grinderLabel,sameGrinderProfile} from '../../grinders/grind'
 import {stableJson} from '../../sync/merge'
 import {repeatPrefill,repeatStart} from './shotReuse'
+import {goalRepeatStart} from './goalRepeat'
+import type {GoalObservation} from './goalObservation'
+import {pairGoals,preserveLabels} from './goalPair'
 import type {ShotContext} from './shotContext'
 import {useShotFields,verifySelection} from './useShotFields'
 
-type Props={shot:EspressoShotV1;pair:string}
+type Props={shot:EspressoShotV1;pair:string;observation?:GoalObservation}
 export function ShotRepeat(props:Props){
   const [open,setOpen]=useState(false)
   return open?<Setup {...props} cancel={()=>setOpen(false)}/>:
-    <button type="button" className="btn secondary" onClick={()=>setOpen(true)}>Начать с этого шота</button>
+    <button type="button" className="btn secondary" onClick={()=>setOpen(true)}>{props.observation?`Повторить по оценке: ${pairGoals.find(([goal])=>goal===props.observation?.goal)?.[1]}`:'Начать с этого шота'}</button>
 }
 
-function Setup({shot,pair,cancel}:Props&{cancel:()=>void}){
+function Setup({shot,pair,observation,cancel}:Props&{cancel:()=>void}){
   const {profiles}=useShotFields()
   const [prefill]=useState(()=>repeatPrefill(shot,profiles))
   const [lot,setLot]=useState(prefill.lot)
@@ -28,6 +31,8 @@ function Setup({shot,pair,cancel}:Props&{cancel:()=>void}){
   const [stale,setStale]=useState(false)
   const [plan,setPlan]=useState<{dose:string;output:string}|null>(null)
   const c=shot.context
+  const goalLabel=observation?pairGoals.find(([value])=>value===observation.goal)?.[1]:undefined
+  const preserveLabel=observation?preserveLabels[observation.preserve].toLowerCase():undefined
   const selectedLot=profiles?.lots.find(l=>l.id===lot)
   const selectedWater=profiles?.waters.find(w=>w.id===water)
   const current:ShotContext={version:1,...c,lot:selectedLot,water:selectedWater,
@@ -52,7 +57,8 @@ function Setup({shot,pair,cancel}:Props&{cancel:()=>void}){
     if(!matches||!goal||!same||stale)return
     try{
       verifySelection(current)
-      const start=repeatStart(localStorage.getItem(ESPRESSO_SHOTS_KEY),shot,pair,current,Date.now())
+      const raw=localStorage.getItem(ESPRESSO_SHOTS_KEY)
+      const start=observation?goalRepeatStart(raw,shot,observation,current,Date.now()):repeatStart(raw,shot,pair,current,Date.now())
       if(start){
         setPlan({dose:String(start.doseG).replace('.',','),output:String(start.outputG).replace('.',',')})
         return
@@ -78,7 +84,7 @@ function Setup({shot,pair,cancel}:Props&{cancel:()=>void}){
         <p>Черновик по фактической пробе. Изменения не сохраняются. После пролива внеси реальные замеры отдельно.</p>
         <label className="espresso-field">Плановая доза, г<input className="input" inputMode="decimal" value={plan.dose} onChange={e=>setPlan({...plan,dose:e.target.value})}/></label>
         <label className="espresso-field">Плановый выход, г<input className="input" inputMode="decimal" value={plan.output} onChange={e=>setPlan({...plan,output:e.target.value})}/></label>
-        <p>При похожей температуре сравни: меньше ли резкости? Сохранился ли приятный вкус?</p>
+        <p>{observation?`При похожей температуре снова сравни: ${goalLabel?.toLowerCase()}? Удалось ли ${preserveLabel}? Одна оценка не доказывает причину.`:'При похожей температуре сравни: меньше ли резкости? Сохранился ли приятный вкус?'}</p>
       </div>:
       <div className="espresso-save">
         <label className="espresso-field">Лот для повтора<select className="select" value={lot} onChange={e=>setLot(e.target.value)}>
@@ -90,7 +96,7 @@ function Setup({shot,pair,cancel}:Props&{cancel:()=>void}){
           {profiles?.waters.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}
         </select></label>
         <label className="espresso-field">Точная настройка помола<input className="input" maxLength={200} value={setting} onChange={e=>setSetting(e.target.value)}/></label>
-        <label className="espresso-check"><input type="checkbox" checked={goal} onChange={e=>setGoal(e.target.checked)}/>Та же цель: меньше резкости, сохранить приятный вкус</label>
+        <label className="espresso-check"><input type="checkbox" checked={goal} onChange={e=>setGoal(e.target.checked)}/>{observation?`Та же цель: ${goalLabel}, ${preserveLabel}`:'Та же цель: меньше резкости, сохранить приятный вкус'}</label>
         <label className="espresso-check"><input type="checkbox" checked={same} onChange={e=>setSame(e.target.checked)}/>Те же машина, корзина, кофемолка, температура, давление и подготовка</label>
         {!matches&&<p>Проверь лот, воду и настройку. Если условия другие или неизвестны, начни с контрольной чашки без переноса параметров.</p>}
         <button type="button" className="btn" disabled={!matches||!goal||!same} onClick={apply}>Взять за основу</button>

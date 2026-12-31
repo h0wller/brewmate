@@ -10,6 +10,7 @@ import {SweetnessComparison} from './SweetnessComparison'
 import {CoolingComparison} from './CoolingComparison'
 import {GoalComparison} from './GoalComparison'
 import {goalObservationKey,type GoalObservation} from './goalObservation'
+import {goalRepeatIndex} from './goalRepeat'
 import {pairGoals,preserveLabels} from './goalPair'
 import {JournalTrial} from './JournalTrial'
 import {shotStats,type EspressoShotV1} from './shotJournal'
@@ -24,6 +25,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
   const id=useId(),[error,setError]=useState<string|null>(null)
   if(!state.unreadable&&!state.shots.length)return null
   const ordered=state.shots.slice().sort((a,b)=>b.recordedAt-a.recordedAt)
+  const goalRepeats=goalRepeatIndex(state,state.checkedAt)
   return <section className="espresso-journal" aria-labelledby={id+'-heading'}>
     <h2 id={id+'-heading'}>Эспрессо</h2>
     <p className="small">Ручные измерения. Локальные записи включаются в полную резервную копию. Результат сравнения сохраняется отдельно по подтверждению.</p>
@@ -59,7 +61,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
         </div>}
         {c?.lot&&<ShotBag key={JSON.stringify(shot)} shot={shot} beanName={c.lot.name}/>}
         {!shot.trialOf&&<SweetnessComparison current={shot} shots={ordered} label={shotLabel}/>}
-        <SavedGoalObservations entries={state.goalObservations.filter(o=>o.childId===shot.id)} shots={ordered}/>
+        <SavedGoalObservations entries={state.goalObservations.filter(o=>o.childId===shot.id)} shots={ordered} repeats={goalRepeats}/>
         <GoalComparison current={shot} shots={ordered} label={shotLabel} refresh={state.refresh}/>
         <CoolingComparison/>
         {verdict&&<p>Цель — меньше резкости. Резкость {{less:'уменьшилась',same:'не изменилась',more:'усилилась'}[verdict.sharpness]}, приятные свойства {verdict.pleasant==='preserved'?'сохранились':'стали хуже'}.</p>}
@@ -92,7 +94,7 @@ function ShotBag({shot,beanName}:{shot:EspressoShotV1;beanName:string}){
   </>
 }
 
-function SavedGoalObservations({entries,shots}:{entries:GoalObservation[];shots:EspressoShotV1[]}){
+function SavedGoalObservations({entries,shots,repeats}:{entries:GoalObservation[];shots:EspressoShotV1[];repeats:ReturnType<typeof goalRepeatIndex>}){
   if(!entries.length)return null
   return <section aria-label="Сохранённые оценки пары" className="small">
     <h3>Сохранённые оценки пары</h3>
@@ -103,8 +105,18 @@ function SavedGoalObservations({entries,shots}:{entries:GoalObservation[];shots:
       const preserved=entry.preserved===null?null:entry.preserved==='unknown'?'Не знаю':entry.preserve==='strength'
         ?entry.preserved==='preserved'?'Сохранилась':'Изменилась'
         :entry.preserved==='preserved'?'Сохранилось':'Ухудшилось'
-      return <li key={goalObservationKey(entry)}>Исходная: {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. {goal}: {verdict}.{preserved&&<> {preserveLabels[entry.preserve]}: {preserved}.</>}</li>
+      const repeat=repeats.get(goalObservationKey(entry))
+      return <li key={goalObservationKey(entry)}>Исходная: {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. {goal}: {verdict}.{preserved&&<> {preserveLabels[entry.preserve]}: {preserved}.</>}
+        {repeat?.kind==='blocked'&&<p>Enso · {repeat.message}</p>}
+      </li>
     })}</ul>
+    {entries.map(entry=>{
+      const repeat=repeats.get(goalObservationKey(entry))
+      return repeat?.kind==='ready'?<div key={goalObservationKey(entry)}>
+        <p>Enso · Можно проверить эту удачную чашку повтором в тех же условиях.</p>
+        <ShotRepeat shot={repeat.shot} pair={entry.pair} observation={entry}/>
+      </div>:null
+    })}
     <p>Это оценка пользователя, не доказательство причины и не новый рецепт.</p>
   </section>
 }
