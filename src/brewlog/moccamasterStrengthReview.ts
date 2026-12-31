@@ -6,6 +6,9 @@ import { assessTasteTiming, canOpenGuidedTrial, decisionKey, readDecision, sourc
 import { repeatPlanFromLog } from './repeatPlan'
 import { actualCupWater } from './actualWater'
 import { knownWater, knownProvenance, validRoastDate } from './triedTrials'
+import { hasSwitchWaterSelection } from './provenance'
+import { parseActualSetting } from '../grind/setting'
+import { getGrinderScale } from '../grinders/presets'
 
 type IO = {read:(key:string)=>string|null;grinder:()=>Grind['grinder']}
 const defaultIO: IO = {read:key=>localStorage.getItem(key),grinder:()=>loadProfile().grinder}
@@ -31,6 +34,19 @@ function exactDoseOnlyStrengthPlan(cup:BrewLog,method:DoseOnlyMethod) {
 }
 
 export function exactMoccamasterStrengthPlan(cup:BrewLog){return exactDoseOnlyStrengthPlan(cup,'moccamaster')}
+export function exactSwitchStrengthPlan(cup:BrewLog){return exactDoseOnlyStrengthPlan(cup,'hario-switch')}
+
+/** A durable Switch record needs a literal setting in the model's own unit.
+ * Preset points are not measurements; use only the declared unit/notation. */
+export function exactSwitchStrengthSetting(cup:BrewLog):boolean{
+  const grind=cup.grind,grinder=grind?.grinder,setting=grind?.setting
+  if(!grinder?.profileId||!setting||grinder.id==='custom')return false
+  const scale=getGrinderScale(grinder.id)
+  if(!scale&&(grinder.id!=='eureka-drogheria'||! /^(?:\d+(?:[.,]\d+)?|[.,]\d+)\s*(?:дел\.?|делени(?:е|я|й))?$/iu.test(setting.trim())))return false
+  const value=parseActualSetting(setting,scale)
+  return value!==null&&value>=0&&(scale?.unit!=='кл.'||Number.isSafeInteger(value))
+}
+
 
 // This narrow transient comparison concerns a planned dose-only pair. The
 // A matching plan is not a measured condition, and the previous goal is
@@ -72,7 +88,8 @@ export function moccamasterStrengthReview(log:BrewLog,history:BrewLog[],io:IO=de
   return doseOnlyStrengthReview(log,history,'moccamaster',io)
 }
 
-// The Switch pair never records a durable outcome, even with selected water.
+// Legacy complete snapshots permit a transient comparison, not durable V5.
 export function switchStrengthReview(log:BrewLog,history:BrewLog[],io:IO=defaultIO){
-  return doseOnlyStrengthReview(log,history,'hario-switch',io)
+  const review=doseOnlyStrengthReview(log,history,'hario-switch',io)
+  return review?.kind==='confirm'?{...review,durableWaterRecorded:review.actualWaterRecorded&&hasSwitchWaterSelection(review.source)&&hasSwitchWaterSelection(log),exactSettingRecorded:exactSwitchStrengthSetting(review.source)&&exactSwitchStrengthSetting(log)}:review
 }

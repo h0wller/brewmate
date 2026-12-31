@@ -25,5 +25,11 @@ export function savedDraftMatches(existing: BrewLog, draft: LogDraft): boolean {
   // Sensory feedback and updatedAt may legitimately change after saving. All
   // other sources must be exactly the initial record's sources.
   const { rating: _rating, taste: _taste, notes: _notes, ...sources } = actual.fields
-  return stableJson({ ...actual, fields: sources }) === stableJson(expected)
+  const comparable = { ...actual, fields: sources }
+  if (stableJson(comparable) === stableJson(expected)) return true
+  // Pre-V5 Switch timer rows can match an already-committed draft without
+  // the new marker. No backfill; present but invalid markers still fail.
+  if (draft.method !== 'hario-switch' || !expected.fields?.waterSnapshot || Object.hasOwn(sources,'waterSnapshot')) return false
+  const { waterSnapshot: _legacy, ...legacyFields } = expected.fields
+  return stableJson(comparable) === stableJson({ ...expected, fields: legacyFields })
 }

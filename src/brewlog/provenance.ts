@@ -68,9 +68,9 @@ export function createBrewLogProvenance(log: BrewLog, capturedAtMs: number): Bre
     })
   }
 
-  // Only new machine timer logs carry this marker. Older imported machine
-  // snapshots without explicit selection provenance remain opaque evidence.
-  if (log.method === 'moccamaster' && log.waterSnapshot !== undefined) {
+  // New Moccamaster and Switch timer logs record the explicit start selection.
+  // Never backfill older imported snapshots.
+  if ((log.method === 'moccamaster' || log.method === 'hario-switch') && log.waterSnapshot !== undefined) {
     put(fields, 'waterSnapshot', { kind: 'user_selected', capturedAtMs, context: 'brew_context' })
   }
 
@@ -337,6 +337,16 @@ function isValidProvenanceV1(value: UnknownRecord, log: BrewLog): boolean {
 export function hasMoccamasterWaterSelection(log: BrewLog): boolean {
   const provenance = log.provenance
   if (log.method !== 'moccamaster' || log.waterSnapshot === undefined || !isRecord(provenance) || !isValidProvenanceV1(provenance, log)) return false
+  const source = provenance.fields?.waterSnapshot
+  return source?.kind === 'user_selected' && source.context === 'brew_context' &&
+    Number.isSafeInteger(log.createdAt) && log.createdAt > 0 && source.capturedAtMs === log.createdAt &&
+    Object.keys(source).length === 3 && ['kind','capturedAtMs','context'].every(key => Object.hasOwn(source,key))
+}
+
+/** Switch V5 selection proof; legacy rows stay transient. */
+export function hasSwitchWaterSelection(log: BrewLog): boolean {
+  const provenance = log.provenance
+  if (log.method !== 'hario-switch' || log.waterSnapshot === undefined || !isRecord(provenance) || !isValidProvenanceV1(provenance, log)) return false
   const source = provenance.fields?.waterSnapshot
   return source?.kind === 'user_selected' && source.context === 'brew_context' &&
     Number.isSafeInteger(log.createdAt) && log.createdAt > 0 && source.capturedAtMs === log.createdAt &&
