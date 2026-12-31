@@ -227,6 +227,34 @@
       "edition": "2025, Disciplinas de investigación, printed pp. 84–85 (PDF pp. 17–18), Tabla 32",
       "url": "https://publicaciones.cenicafe.org/index.php/infanual/article/download/4891/5083/3822",
       "checkedAt": "2026-12-30"
+    },
+    "frost-sca-chart": {
+      "title": "Towards a New Brewing Chart (авторское изложение Frost et al. 2020, J Food Sci 85(8):2530–2543, doi:10.1111/1750-3841.15326)",
+      "authors": "Frost S., Batali M., Guinard J.-X., Ristenpart W.",
+      "edition": "SCA 25 Magazine, issue 13; checked 2026-12-31",
+      "url": "https://www.sca.coffee/sca-news/25/issue-13/towards-a-new-brewing-chart",
+      "checkedAt": "2026-12-31"
+    },
+    "cotter-consumer-2021": {
+      "title": "Consumer preferences for black coffee are spread over a wide range of brew strengths and extraction yields (doi:10.1111/1750-3841.15561)",
+      "authors": "Cotter A.R., Batali M.E., Ristenpart W.D., Guinard J.-X.",
+      "edition": "J Food Sci 86(1):194–205, 2021; checked 2026-12-31",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/33340109/",
+      "checkedAt": "2026-12-31"
+    },
+    "mocca-dose-support": {
+      "title": "Официальная поддержка Moccamaster: дозировка кофе",
+      "authors": "Technivorm Moccamaster",
+      "edition": "support article 1500009389881; checked 2026-12-31",
+      "url": "https://support.moccamaster.com/hc/en-us/articles/1500009389881",
+      "checkedAt": "2026-12-31"
+    },
+    "mocca-howto-us": {
+      "title": "How to make a perfect cup of coffee with a Moccamaster",
+      "authors": "Moccamaster USA",
+      "edition": "официальный блог; checked 2026-12-31",
+      "url": "https://us.moccamaster.com/blogs/blog/how-to-make-a-perfect-cup-of-coffee-with-a-moccamaster",
+      "checkedAt": "2026-12-31"
     }
   },
   "methods": [
@@ -1871,6 +1899,104 @@
       "ruleIds": [],
       "methods": [
         "all"
+      ]
+    },
+    {
+      "id": "EC-TDS-01",
+      "topic": "extraction",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "batali-temperature",
+          "locator": "Results: TDS и PE; univariate ANOVA; Methods"
+        }
+      ],
+      "finding": "Вяжущее ощущение и горечь росли линейно с TDS и не показали значимой корреляции с выходом экстракции (PE).",
+      "scope": "Можно: при сухом/вяжущем послевкусии и высоком измеренном TDS предложить слепую пробу разбавления той же порции. Дизайн: TDS 1/1,25/1,5 %, PE около 16/20/24 %, 87–93 °C.",
+      "limits": "Нельзя: переносить на TDS выше 1,5 % как доказанное; считать разбавление равным новой заварке. Один гондурасский кофе, заварник Curtis G4 с плоской корзиной, 12 обученных дегустаторов; не Moccamaster.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "v60",
+        "moccamaster"
+      ]
+    },
+    {
+      "id": "EC-TDS-02",
+      "topic": "sensory",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "frost-sca-chart",
+          "locator": "разделы о bitterness и sweetness"
+        }
+      ],
+      "finding": "В капельном кофе горечь росла с TDS и PE, а ощущаемая естественная сладость снижалась при росте обоих; свежая обжарка трёх уровней.",
+      "scope": "Можно: считать крепкость и экстракцию разными осями и менять их проверку по отдельности.",
+      "limits": "Нельзя: обещать сладость конкретной чашке или считать высокий PE дефектом. Изложение авторов, не полный текст; TDS 1–1,5 %, PE 16–24 %, один кофе, Curtis G4. По горечи и PE расходится с EC-TDS-01.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "v60",
+        "moccamaster"
+      ]
+    },
+    {
+      "id": "EC-TDS-03",
+      "topic": "sensory",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "cotter-consumer-2021",
+          "locator": "abstract: два кластера предпочтений"
+        }
+      ],
+      "finding": "У 118 потребителей чёрного кофе выделились две группы предпочтений, различавшиеся главным образом по реакции на TDS: единой идеальной чашки не найдено.",
+      "scope": "Можно: спрашивать, что человек хочет изменить, вместо вывода о качестве по TDS или EY.",
+      "limits": "Нельзя: выводить личное предпочтение из TDS/EY. В основном студенческая выборка из Калифорнии, один капельный эксперимент; не Moccamaster.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "v60",
+        "moccamaster"
+      ]
+    },
+    {
+      "id": "EC-MOCCA-02",
+      "topic": "equipment",
+      "evidence": "manufacturer",
+      "refs": [
+        {
+          "source": "mocca-dose-support",
+          "locator": "Coffee dosing: 55 g per litre, таблица по объёмам"
+        }
+      ],
+      "finding": "Производитель указывает ориентир 55 г кофе на литр воды (таблица: 1 л — 55 г, 0,5 л — 28 г, допуск ±5 г).",
+      "scope": "Можно: стартовое соотношение для Moccamaster.",
+      "limits": "Нельзя: считать это результатом сенсорного исследования или задавать по нему номер помола и время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "moccamaster"
+      ]
+    },
+    {
+      "id": "EC-MOCCA-03",
+      "topic": "equipment",
+      "evidence": "manufacturer",
+      "refs": [
+        {
+          "source": "mocca-howto-us",
+          "locator": "Grind; ratio"
+        }
+      ],
+      "finding": "Производитель советует средне-крупный помол (500–800 мкм) и 55–60 г кофе на литр.",
+      "scope": "Можно: описательный стартовый помол и диапазон дозы.",
+      "limits": "Нельзя: переводить микроны в клики конкретной кофемолки или выводить помол из сорта и страны. Сенсорной проверки диапазона в источнике нет.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "moccamaster"
       ]
     }
   ]
