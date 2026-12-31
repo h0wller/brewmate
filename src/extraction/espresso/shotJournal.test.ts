@@ -1,3 +1,4 @@
+import {contextConflict} from './shotContext'
 import {describe,expect,it} from 'vitest'
 import {appendShot,mergeShotJournals,parseShotJournal,prepareShot,shotStats,type EspressoShotV1} from './shotJournal'
 
@@ -36,4 +37,31 @@ describe('immutable espresso shot journal v1',()=>{
     expect(()=>mergeShotJournals(local,wire({...A,beverageG:32}))).toThrow()
     expect(()=>mergeShotJournals('broken',wire(A))).toThrow()
   })
+})
+
+it('keeps old shots intact and protects versioned context on retry and restore',()=>{
+  const legacy=wire(A)
+  const context={version:1 as const,lot:{id:'a',name:'А',createdAt:1},water:{id:'b',name:'Б',unit:'mass' as const,ghMgKg:90},
+    grind:{grinder:{id:'custom',label:'Ручная'},setting:'6.1'},machine:'M',basket:'B',temperatureC:93,pressureBar:8}
+  const child={...B,context}
+  const next=appendShot(legacy,child)
+  expect(JSON.parse(next)).toEqual({version:2,shots:[A,child]})
+  expect(appendShot(next,child)).toBe(next)
+  expect(mergeShotJournals(next,legacy)).toBe(next)
+  expect(mergeShotJournals(legacy,next)).toBe(next)
+  expect(mergeShotJournals(next,next)).toBe(next)
+  expect(()=>mergeShotJournals(next,wire(A,B))).toThrow()
+  expect(()=>appendShot(next,{...child,context:{...context,pressureBar:9}})).toThrow()
+  expect(()=>parseShotJournal(wire(A,child))).toThrow()
+  for(const bad of [{version:2},{source:'plan'},{pressureBar:-1},{lot:null},{water:{...context.water,gh:1}},
+    {grind:{setting:'6.1'}},{machine:''},{basket:123},{temperatureC:'93'}]){
+    expect(()=>parseShotJournal(JSON.stringify({version:2,shots:[A,{...child,context:{...context,...bad}}]}))).toThrow()
+  }
+})
+
+it('known conflicting settings or water veto comparison',()=>{
+  const a={version:1 as const,water:{id:'w',name:'W',gh:60},grind:{grinder:{id:'custom'},setting:'6.1'}}
+  expect(contextConflict(a,{...a,water:{...a.water,gh:65}})).toBe(true)
+  expect(contextConflict(a,{...a,grind:{...a.grind,setting:'6.2'}})).toBe(true)
+  expect(contextConflict(a,a)).toBe(false)
 })

@@ -1,3 +1,4 @@
+import {grinderLabel} from '../../grinders/grind'
 import {useId,useState} from 'react'
 import {downloadText} from '../../download'
 import {ESPRESSO_SHOTS_KEY} from './shotJournalStorage'
@@ -23,6 +24,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
       }catch{setError('Не удалось скачать исходные данные.')}}}>Скачать исходные данные</button>
       {error&&<p role="status">{error}</p>}
     </div>:state.shots.slice().sort((a,b)=>b.recordedAt-a.recordedAt).map(shot=>{
+      const c=shot.context
       const stats=shotStats(shot),source=shot.trialOf&&state.shots.find(s=>s.id===shot.trialOf?.shotId)
       return <details key={shot.id} className="card espresso-result">
         <summary>{format(shot.doseG)} → {format(shot.beverageG)} г · {timestamp(shot.recordedAt)}</summary>
@@ -34,6 +36,13 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
           <dt>TDS</dt><dd>{shot.tdsPercent===null?'Не указано':format(shot.tdsPercent,2)+' %'}</dd>
           <dt>Расчётный EY</dt><dd>{stats.ey===null?'Нет данных':derived(stats.ey)+' %'}</dd>
         </dl>
+        {c&&<div className="small">
+          <div>Лот · {c.lot?.name??'не указан'} {c.lot?.roastDate}</div>
+          <div>Вода · {c.water?.name??'не указана'}</div>
+          <div>Помол · {grinderLabel(c.grind)??'не указан'} {c.grind?.setting}</div>
+          <div>Машина · {c.machine??'—'} · Корзина · {c.basket??'—'}</div>
+          <div>Температура · {c.temperatureC?c.temperatureC+' °C':'—'} · Давление · {c.pressureBar?c.pressureBar+' бар':'—'}</div>
+        </div>}
         {source&&<p className="small">Проба исходной чашки {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Предложенный выход {format(shot.trialOf!.expectedOutputG)} г. Связь не подтверждает одинаковые условия.</p>}
         <p className="small">Введено пользователем · время записи, не время заваривания.</p>
       </details>

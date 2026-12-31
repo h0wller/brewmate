@@ -1,3 +1,4 @@
+import {ShotFields} from './ShotFields'
 import {useId,useState} from 'react'
 import {reviewEspresso,type EspressoInput,type EspressoReview,type EspressoGoal,type StrengthChoice} from './review'
 import {evidenceForContextClaim} from '../../../experiments/enso-knowledge/knowledgeCore'
@@ -36,6 +37,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
     <form className="card espresso-form" aria-labelledby={id+'-input'} onSubmit={event=>{event.preventDefault();setResult(reviewEspresso({...values,now:Date.now()}))}}>
       <h2 id={id+'-input'}>Что получилось</h2>
       <p className="small">Введи реальные массы, не плановую воду. Время и TDS можно оставить пустыми.</p>
+      <ShotFields onEdit={()=>change('conditions',false)} fields={shot.fields} disabled={shot.busy||!!shot.saved}/>
       {fields.map(([key,label])=><div key={key} className="espresso-field">
         <label htmlFor={id+key}>{label}</label>
         <input id={id+key} className="input" type="text" inputMode="decimal" name={key} autoComplete="off" value={values[key]} onChange={event=>change(key,event.target.value)}/>
@@ -87,6 +89,6 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
         <><p role="status">Исходная чашка сохранена.</p><button type="button" className="btn secondary" onClick={onOpenJournal}>Открыть журнал</button></>}
       {shot.error&&<p role="status">{shot.error}</p>}
     </section>}
-    {result?.kind==='trial'&&<EspressoTrialComparisonForm baseline={result} sourceShot={shot.saved} onOpenJournal={onOpenJournal}/>}
+    {result?.kind==='trial'&&<EspressoTrialComparisonForm baseline={result} sourceContext={shot.fields.context} sourceShot={shot.saved} onOpenJournal={onOpenJournal}/>}
   </div>
 }

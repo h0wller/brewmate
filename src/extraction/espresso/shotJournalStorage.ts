@@ -37,12 +37,13 @@ function commit(before:string|null,next:string,storage:Pick<Storage,'getItem'|'s
     return false
   }
 }
-export async function saveEspressoShot(shot:EspressoShotV1,expectedRaw:string|null){
+export async function saveEspressoShot(shot:EspressoShotV1,expectedRaw:string|null,verify?:()=>void){
   return withEspressoShotGate(()=>withJournalMutation(()=>{
     const before=localStorage.getItem(ESPRESSO_SHOTS_KEY)
     const next=appendShot(before,shot)
     if(next===before)return true // exact retry, no write, before freshness
     if(before!==expectedRaw)throw changed()
+    verify?.()
     if(!commit(before,next,localStorage))throw Error('Сохранение эспрессо не подтверждено. Повторите действие.')
     return true
   }))

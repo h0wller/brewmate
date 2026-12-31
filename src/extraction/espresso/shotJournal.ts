@@ -1,3 +1,4 @@
+import {checkedContext,type ShotContext} from './shotContext'
 import {inspectRawJsonFidelity} from '../../rawJsonInspection'
 import {calculateCupExtraction} from '../measurement'
 import {espressoOutputTrialV1,reviewEspresso} from './review'
@@ -11,6 +12,7 @@ export interface EspressoShotV1 {
   beverageG:number
   seconds:number|null
   tdsPercent:number|null
+  context?:ShotContext
   trialOf?:{contract:'espresso-output-v1';shotId:string;recordedAt:number;expectedOutputG:number}
 }
 const MAX_SHOTS=10000
@@ -34,7 +36,7 @@ export function shotStats(shot:EspressoShotV1){
 }
 
 function canonicalShot(value:unknown):EspressoShotV1{
-  if(!record(value)||!exact(value,['id','recordedAt','source','doseG','beverageG','seconds','tdsPercent'],['trialOf'])||
+  if(!record(value)||!exact(value,['id','recordedAt','source','doseG','beverageG','seconds','tdsPercent'],['trialOf','context'])||
     !validId(value.id)||!timestamp(value.recordedAt)||value.source!=='user_reported'||
     !reported(value.doseG,500)||!reported(value.beverageG,1000)||!nullable(value.seconds,3600)||!nullable(value.tdsPercent,100))throw invalid()
   const shot:EspressoShotV1={id:value.id,recordedAt:value.recordedAt,source:value.source,doseG:value.doseG,beverageG:value.beverageG,seconds:value.seconds,tdsPercent:value.tdsPercent}
@@ -44,6 +46,7 @@ function canonicalShot(value:unknown):EspressoShotV1{
     if(!record(link)||!exact(link,['contract','shotId','recordedAt','expectedOutputG'])||link.contract!=='espresso-output-v1'||!validId(link.shotId)||!timestamp(link.recordedAt)||!positive(link.expectedOutputG,1000))throw invalid()
     shot.trialOf={contract:link.contract,shotId:link.shotId,recordedAt:link.recordedAt,expectedOutputG:link.expectedOutputG}
   }
+  if(Object.hasOwn(value,'context'))shot.context=checkedContext(value.context)
   return shot
 }
 
@@ -72,16 +75,19 @@ export function parseShotJournal(raw:string|null):EspressoShotV1[]{
   if(raw===null)return []
   if(inspectRawJsonFidelity(raw)!=='ok')throw invalid()
   const value:unknown=JSON.parse(raw)
-  if(!record(value)||!exact(value,['version','shots'])||value.version!==1||!Array.isArray(value.shots))throw invalid()
-  return validateShots(value.shots)
+  if(!record(value)||!exact(value,['version','shots'])||!Array.isArray(value.shots))throw invalid()
+  const shots=validateShots(value.shots)
+  if(value.version!==journalVersion(shots))throw invalid()
+  return shots
 }
 
-export function prepareShot(input:{dose:string;beverage:string;seconds:string;tds:string},id:string,recordedAt:number,trialOf?:EspressoShotV1['trialOf']):EspressoShotV1{
+export function prepareShot(input:{dose:string;beverage:string;seconds:string;tds:string},id:string,recordedAt:number,trialOf?:EspressoShotV1['trialOf'],context?:ShotContext):EspressoShotV1{
   const review=reviewEspresso({...input,goal:'unknown',conditions:false,strength:'unknown',now:recordedAt})
   if(review.kind==='invalid'||review.ratio===null)throw Error('Нужны корректные фактические доза и выход эспрессо.')
-  return canonicalShot({id,recordedAt,source:'user_reported',doseG:Number(input.dose.trim().replace(',','.')),beverageG:Number(input.beverage.trim().replace(',','.')),seconds:review.seconds,tdsPercent:review.tds,...(trialOf?{trialOf}:{})})
+  return canonicalShot({id,recordedAt,source:'user_reported',doseG:Number(input.dose.trim().replace(',','.')),beverageG:Number(input.beverage.trim().replace(',','.')),seconds:review.seconds,tdsPercent:review.tds,...(trialOf?{trialOf}:{}),...(context?{context}:{})})
 }
-const encode=(shots:EspressoShotV1[])=>JSON.stringify({version:1,shots})
+const journalVersion=(shots:EspressoShotV1[])=>shots.some(s=>s.context)?2:1
+const encode=(shots:EspressoShotV1[])=>JSON.stringify({version:journalVersion(shots),shots})
 const equal=(a:EspressoShotV1,b:EspressoShotV1)=>JSON.stringify(a)===JSON.stringify(b)
 /** Exact immutable retry is a no-op, divergent reuse is refused. */
 export function appendShot(raw:string|null,entry:EspressoShotV1):string{
