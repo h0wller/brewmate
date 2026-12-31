@@ -22,6 +22,7 @@ import { readConfirmedSection } from './useConfirmedSection'
 import { recipeGrindView } from './grinders/recipeSetting'
 import { fromDose, fromWater, ratioOf, v60WaterHint } from './recipeScale'
 import type { Base } from './recipeScale'
+import { moccamasterModeForPlan, moccamasterNotes, resizeMoccamasterWater } from './moccamasterPlan'
 import { GrinderConverter } from './GrinderConverter'
 import { NumField } from './NumField'
 import { HelpTip } from './companion/HelpTip'
@@ -209,7 +210,15 @@ export function RecipeEditor({
   const ratio = locked ? lockedRatio : ratioOf(r.doseG, r.waterG)
   /* снимок воды и шагов до правок: пересчёт идёт от него, чтобы не копить округление */
   const baseRef = useRef<Base>({ water: r.waterG, steps: r.steps })
-  const rebase = (next: Recipe) => { baseRef.current = { water: next.waterG, steps: next.steps } }
+  const machineWaterEdited = useRef(false)
+  const rebase = (next: Recipe) => {
+    const target = next.steps.at(-1)?.pourTo
+    // During an incomplete independent water edit, a dose or duration edit
+    // must not replace the valid machine geometry with the invalid input.
+    const machineTarget = machineWaterEdited.current && next.method === 'moccamaster' &&
+      target !== undefined && moccamasterModeForPlan(next.steps, target) ? target : undefined
+    baseRef.current = { water: machineTarget ?? next.waterG, steps: next.steps }
+  }
   const update = (next: Recipe, rebaseToo = true) => { setR(next); if (rebaseToo) rebase(next) }
 
   const takeSettings = () => {
@@ -243,7 +252,13 @@ export function RecipeEditor({
   }
   const setWater = (waterG: number) => {
     if (locked && waterG > 0 && lockedRatio > 0) setR({ ...r, ...fromWater(baseRef.current, lockedRatio, waterG) })
-    else update({ ...r, waterG })
+    else if (!locked && r.method === 'moccamaster' && baseRef.current.steps.at(-1)?.pourTo === baseRef.current.water && moccamasterModeForPlan(baseRef.current.steps, baseRef.current.water)) {
+      machineWaterEdited.current = true
+      const steps = resizeMoccamasterWater(baseRef.current.steps, baseRef.current.water, waterG)
+      // Preserve the last valid source through intermediate input (e.g. empty,
+      // 1, 10, 100, 1000). Do not silently clamp prewet or alter dose.
+      setR({ ...r, waterG, steps: steps ?? r.steps })
+    } else update({ ...r, waterG })
   }
   const setRatio = (x: number) => {
     if (!(x > 0)) return
@@ -252,6 +267,10 @@ export function RecipeEditor({
     if (r.doseG > 0) setR({ ...r, ...fromDose(baseRef.current, x, r.doseG) })
   }
   const toggleLock = () => {
+    if (!locked && machineWaterEdited.current && r.method === 'moccamaster' && r.steps.at(-1)?.pourTo !== r.waterG) {
+      setErrorMsg('Сначала исправь объём воды Moccamaster.')
+      return
+    }
     if (!locked) setLockedRatio(ratioOf(r.doseG, r.waterG) ?? lockedRatio)
     rebase(r)
     setLocked(!locked)
@@ -372,6 +391,14 @@ export function RecipeEditor({
     if (requiresAmounts && (!validAmount(r.doseG) || !validAmount(r.waterG))) {
       setErrorMsg('')
       setAmountError({ field: !validAmount(r.doseG) ? 'doseG' : 'waterG' })
+      return
+    }
+    const manualNotes = moccamasterNotes('manual-prewet')
+    const manualPrewetInvalid = steps.length === manualNotes.length && steps.every((step, index) => step.note?.trim() === manualNotes[index]) && steps[1].pourTo >= r.waterG
+    if (r.method === 'moccamaster' && machineWaterEdited.current &&
+        (!validAmount(r.waterG) || manualPrewetInvalid || steps.at(-1)?.pourTo !== r.waterG ||
+          steps.some((step, i) => !Number.isFinite(step.pourTo) || step.pourTo < (steps[i - 1]?.pourTo ?? 0) || step.pourTo > r.waterG))) {
+      setErrorMsg('Проверь объём воды и шаги Moccamaster. Последний шаг должен совпасть с общей водой, предсмачивание — быть меньше общего объёма.')
       return
     }
     const invalidStepIndex = steps.findIndex(step => !validDuration(step))
