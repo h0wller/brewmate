@@ -426,6 +426,70 @@ for(const {method,setting,eligible} of [
       await expect(apply).toHaveCount(0)
       await expect(page.getByText(/Сохранённый профиль — только ориентир/)).toBeVisible()
       await expect(page.getByRole('button',{name:'Создать рецепт',exact:true})).toBeEnabled()
+      // These actual light history cards sit inside the Study dark starter.
+      // Test their visible text, not the dark parent's color or an assumed palette.
+      if(scenario==='foreign-grinder'){
+        const starter=page.locator('.compact-brew-card')
+        await expect(starter.locator(':scope > .card')).toHaveCount(2)
+        for(const width of [320,390]) for(const colorScheme of ['light','dark'] as const){
+          await page.setViewportSize({width,height:844})
+          await page.emulateMedia({colorScheme})
+          const samples=await starter.evaluate(root=>{
+            type Pixel=[number,number,number,number]
+            const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1
+            const ctx=canvas.getContext('2d')!
+            const pixel=(value:string):Pixel=>{
+              ctx.clearRect(0,0,1,1);ctx.fillStyle=value;ctx.fillRect(0,0,1,1)
+              const [r,g,b,a]=ctx.getImageData(0,0,1,1).data;return [r,g,b,a/255]
+            }
+            const over=(top:Pixel,bottom:Pixel):Pixel=>{
+              const a=top[3]+bottom[3]*(1-top[3])
+              return a===0?[0,0,0,0]:[0,1,2].map(i=>(top[i]*top[3]+bottom[i]*bottom[3]*(1-top[3]))/a).concat(a) as Pixel
+            }
+            const backdrop=(el:Element):Pixel=>over(pixel(getComputedStyle(el).backgroundColor),el.parentElement?backdrop(el.parentElement):[255,255,255,1])
+            const luminance=(value:Pixel)=>value.slice(0,3).map(v=>{
+              const s=v/255;return s<=0.04045?s/12.92:((s+0.055)/1.055)**2.4
+            }).reduce((n,c,i)=>n+c*[0.2126,0.7152,0.0722][i],0)
+            const paint=(el:Element)=>{
+              const css=getComputedStyle(el),bg=backdrop(el),fg=over(pixel(css.color),bg)
+              const [hi,lo]=[luminance(fg),luminance(bg)].sort((x,y)=>y-x)
+              return {text:el.textContent?.trim(),fg:css.color,bg:css.backgroundColor,ratio:(hi+0.05)/(lo+0.05)}
+            }
+            return {
+              study:document.documentElement.getAttribute('data-recipe-study'),
+              parent:paint(root),parentTitle:paint(root.querySelector(':scope > h3')!),
+              parentSmall:paint(root.querySelector(':scope > .small')!),
+              cards:Array.from(root.querySelectorAll(':scope > .card'),panel=>({
+                panel:paint(panel),title:paint(panel.querySelector(':scope > b')!),
+                text:Array.from(panel.querySelectorAll(':scope > :is(div,b,h3)'),paint),
+              })),
+              sourceLink:paint(root.querySelector(':scope > .card .btn.secondary')!),
+            }
+          })
+          console.log(JSON.stringify({contrastWidth:width,colorScheme,samples}))
+          await starter.locator(':scope > .card').first().scrollIntoViewIfNeeded()
+          await page.screenshot({path:info.outputPath('contrast-'+width+'-'+colorScheme+'.png'),fullPage:true})
+          for(const [index,panel] of samples.cards.entries()){
+            expect.soft(panel.panel.ratio,'history panel '+index).toBeGreaterThanOrEqual(4.5)
+            expect.soft(panel.title.ratio,'history heading '+index).toBeGreaterThanOrEqual(4.5)
+            for(const text of panel.text)expect.soft(text.ratio,text.text).toBeGreaterThanOrEqual(4.5)
+          }
+          expect(samples.cards[0].text.some(t=>t.text?.includes('Сохранённый профиль — только ориентир'))).toBe(true)
+          expect(samples.cards[1].title.text).toBe('Данные твоих завариваний')
+          expect.soft(samples.parentTitle.ratio).toBeGreaterThanOrEqual(4.5)
+          expect.soft(samples.parentSmall.ratio).toBeGreaterThanOrEqual(4.5)
+          expect.soft(samples.sourceLink.ratio).toBeGreaterThanOrEqual(4.5)
+          if(samples.study==='recipe32'){
+            expect(samples.cards.map(p=>p.panel.bg)).toEqual(['rgb(249, 246, 236)','rgb(249, 246, 236)'])
+            expect(samples.parent.bg).toBe('rgb(24, 33, 31)')
+            expect(samples.parentTitle.fg).toBe('rgb(247, 245, 234)')
+            expect(samples.parentSmall.fg).toBe('rgb(247, 245, 234)')
+            expect(samples.sourceLink.fg).toBe('rgb(247, 245, 234)')
+            expect(samples.sourceLink.bg).toBe('rgb(37, 52, 46)')
+          }
+          expect(await raw()).toEqual(before)
+        }
+      }
       // A matched original trial is still available through the strict path,
       // with actual named water, the original dose and exact machine mode.
       if(scenario==='mode-dose'){

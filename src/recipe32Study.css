@@ -45,6 +45,10 @@ html[data-bmux][data-recipe-study="recipe32"] {
 [data-recipe-study] .compact-brew-card .recVal{font:500 27px/1.14 Georgia,serif;letter-spacing:-.04em}
 [data-recipe-study] .recVal .u{font:500 14px/1.2 system-ui}
 [data-recipe-study] .compact-brew-card :is(h3,.small) {color:var(--study-reading)}
+/* Saved history panels keep their cream surface inside the dark instrument. */
+[data-recipe-study] .compact-brew-card > .card {color:#18211f}
+[data-recipe-study] .compact-brew-card > .card h3 {color:#18211f}
+[data-recipe-study] .compact-brew-card > .card .small {color:#56615a}
 [data-recipe-study] .compact-brew-card .btn.secondary,[data-recipe-study] .brew-clock .btn.secondary {background:#25342e;color:#f7f5ea;border-color:#6a776a}
 [data-recipe-study] .brew-console{gap:10px}
 [data-recipe-study] .brew-clock .time {font:400 clamp(70px,17vw,90px)/1 Georgia,serif;letter-spacing:-.055em;font-variant-numeric:tabular-nums;margin:6px 0}
