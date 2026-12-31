@@ -2,7 +2,7 @@
 .espresso-form,.espresso-result { padding:16px; display:grid; gap:12px; min-inline-size:0; }
 .espresso-form h2,.espresso-result h2,.espresso-form p,.espresso-result p { margin:0; }
 .espresso-field { display:grid; gap:4px; min-inline-size:0; }
-.espresso-field :is(input,select) { font:inherit; font-size:max(1rem,1em); min-block-size:48px; inline-size:100%; min-inline-size:0; box-sizing:border-box; }
+.espresso-field :is(input,select) { font:inherit; font-size:max(1rem,1em); min-block-size:48px; inline-size:100%; min-inline-size:0; box-sizing:border-box; color:var(--bmux-text); }
 .espresso-check { display:flex; gap:8px; align-items:center; min-block-size:48px; }
 .espresso-check input { flex:0 0 auto; inline-size:20px; block-size:20px; min-inline-size:20px; }
 .espresso-form .btn { min-block-size:48px; }
@@ -20,3 +20,7 @@
 .espresso-save button,.espresso-result .btn { min-block-size:48px; }
 .espresso-journal { margin-block:12px; min-inline-size:0; }
 .espresso-journal summary { overflow-wrap:anywhere; }
+.espresso-stopwatch { display:grid; gap:6px; min-inline-size:0; }
+.espresso-stopwatch [role="timer"] { font-size:1.5rem; font-variant-numeric:tabular-nums; font-weight:700; }
+.espresso-stopwatch-actions { display:grid; gap:6px; }
+.espresso-stopwatch-actions .btn { min-inline-size:0; white-space:normal; margin-top:0; }
