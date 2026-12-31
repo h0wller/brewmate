@@ -2,6 +2,8 @@ import {outcomeDraft} from './shotOutcome'
 import {saveOutcome} from './shotJournalStorage'
 import {contextConflict,type ShotContext} from './shotContext'
 import {ShotFields} from './ShotFields'
+import {ShotStopwatch} from './ShotStopwatch'
+import {useShotStopwatch} from './useShotStopwatch'
 import {useId,useState} from 'react'
 import {compareEspressoTrial,type EspressoTrial,type EspressoTrialComparison,type EspressoTrialInput} from './comparison'
 import {useEspressoShotSave} from './useEspressoShotSave'
@@ -25,15 +27,17 @@ export function EspressoTrialComparisonForm({baseline,sourceShot,sourceContext,o
     setValues(previous=>({...previous,[key]:value,...(facts?{conditions:false,sharpness:null,pleasant:null}:{})}))
     setResult(null)
   }
-  return <details className="card espresso-result espresso-compare">
+  const stopwatch=useShotStopwatch(()=>setResult(null),seconds=>change('seconds',seconds))
+  return <details className="card espresso-result espresso-compare" onToggle={event=>{if(!event.currentTarget.open&&stopwatch.running)stopwatch.cancel()}}>
     <summary>Сравнить пробную чашку</summary>
-    <form className="espresso-form espresso-compare-form" aria-labelledby={id+'-heading'} onSubmit={event=>{event.preventDefault();setResult(compareEspressoTrial(baseline,{...values,conditions:!conflict&&values.conditions,now:Date.now()}))}}>
+    <form className="espresso-form espresso-compare-form" aria-labelledby={id+'-heading'} onSubmit={event=>{event.preventDefault();if(stopwatch.running)return;setResult(compareEspressoTrial(baseline,{...values,conditions:!conflict&&values.conditions,now:Date.now()}))}}>
       <h2 id={id+'-heading'}>Пробная чашка</h2>
       <p className="small">Исходная: {format(baseline.doseG)} г кофе → {format(baseline.baselineG)} г напитка. Предложенная проба: {format(baseline.targetG)} г выхода. Введи фактический результат. Для этой пробы выход должен быть больше исходного, не выше предложенного.</p>
       <ShotFields onEdit={()=>{setResult(null);setValues({...values,conditions:false,sharpness:null,pleasant:null})}} fields={shot.fields} disabled={shot.busy||!!shot.saved}/>
       {fields.map(([key,label])=><div className="espresso-field" key={key}>
         <label htmlFor={id+key}>{label}</label>
-        <input id={id+key} className="input" type="text" inputMode="decimal" name={key} autoComplete="off" required={key==='dose'||key==='beverage'} value={values[key]} onChange={event=>change(key,event.target.value)}/>
+        <input id={id+key} className="input" type="text" inputMode="decimal" name={key} autoComplete="off" required={key==='dose'||key==='beverage'} value={values[key]} disabled={key==='seconds'&&stopwatch.running} onChange={event=>change(key,event.target.value)}/>
+        {key==='seconds'&&<ShotStopwatch timer={stopwatch} disabled={shot.busy}/>}
       </div>)}
       {conflict&&<p role="alert">Проверь условия двух шотов. Сопоставимость не подтверждена.</p>}
       <label className="espresso-check" htmlFor={id+'-conditions'}><input id={id+'-conditions'} type="checkbox" name="conditions" aria-describedby={id+'-conditions-hint'} disabled={conflict} checked={!conflict&&values.conditions} onChange={event=>change('conditions',event.target.checked)}/>Условия сопоставимы</label>
@@ -46,7 +50,7 @@ export function EspressoTrialComparisonForm({baseline,sourceShot,sourceContext,o
         <legend>Приятные свойства исходной чашки</legend>
         {pleasant.map(([value,label])=><label key={value} className="espresso-check"><input type="radio" name={id+'-pleasant'} value={value} checked={values.pleasant===value} onChange={()=>change('pleasant',value)}/>{label}</label>)}
       </fieldset>
-      <button className="btn" type="submit">Оценить пробу</button>
+      <button className="btn" type="submit" disabled={stopwatch.running}>Оценить пробу</button>
     </form>
     <div role="status" aria-label="Результат сравнения">
       {result&&<>
