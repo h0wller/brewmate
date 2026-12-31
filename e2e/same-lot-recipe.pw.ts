@@ -283,3 +283,71 @@ for(const {method,setting,eligible} of [
 })
 
 }
+
+{
+  for(const scenario of ['missing-water','other-grinder','other-mode','other-dose','switch','unsupported'] as const) {
+    test('historical recipe cannot bypass core same-lot scope · '+scenario, async({page},info)=>{
+      const {createBrewLogProvenance,updateBrewLogWithProvenance}=await import('../src/brewlog/provenance')
+      const home={id:'timemore-c3-esp',label:'Дом',profileId:'11111111-1111-4111-8111-111111111111'}
+      const foreign={...home,label:'Работа',profileId:'22222222-2222-4222-8222-222222222222'}
+      const water={name:'Моя вода QA',gh:60,alkalinity:30,tds:100}
+      const method=scenario==='switch'?'hario-switch':scenario==='unsupported'?'aero':'moccamaster'
+      const dose=method==='moccamaster'?55:15,waterG=method==='moccamaster'?950:250
+      const steps=methodSteps(method,dose,waterG,{bloom:scenario==='other-mode'?35:0,moccamasterMode:scenario==='other-mode'?'manual-prewet':'standard'})
+      const raw={...cup,id:'prior-success',recipeId:'prior-plan',method,doseG:dose,waterG,tempC:93,steps,
+        grind:{size:'medium' as const,setting:'24 клика',grinder:scenario==='other-grinder'?foreign:home},
+        ...(method==='aero'?{}:{waterPlan:water,waterSnapshot:water})}
+      const source=updateBrewLogWithProvenance({...raw,provenance:createBrewLogProvenance(raw,raw.createdAt)}, {rating:5,taste:'balanced'},raw.createdAt+1)
+      await page.setViewportSize({width:390,height:844})
+      await page.addInitScript(({bean,source,home,water})=>{
+        if(localStorage.getItem('brewmate.beans.v1'))return
+        localStorage.setItem('brewmate.beans.v1',JSON.stringify([bean]))
+        localStorage.setItem('brewmate.logs.v1',JSON.stringify([source]))
+        localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:home,calibration:{medium:'27 кликов',medium_fine:'27 кликов',medium_coarse:'27 кликов'}}))
+        localStorage.setItem('brewmate.water-profiles.v1',JSON.stringify([{...water,id:'qa'}]))
+      },{bean,source,home,water})
+      await page.goto('/#/beans/'+bean.id)
+      const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+      const methodSelect=page.getByRole('combobox',{name:'Метод заваривания',exact:true})
+      if(await methodSelect.isVisible())await methodSelect.selectOption(method)
+      else await page.getByRole('button',{name:method==='moccamaster'?'Moccamaster':method==='hario-switch'?'Hario Switch':'Аэропресс',exact:true}).click()
+      await page.getByRole('textbox',{name:'Своя доза, г'}).fill(String(scenario==='other-dose'?60:dose))
+      if(method==='moccamaster')await page.getByLabel('Штатный цикл без предсмачивания').check()
+      const context=()=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>['brewmate.recipes.v1','brewmate.logs.v1','brewmate.beans.v1','brewmate.water-profiles.v1','brewmate.grinder.v1','brewmate.extraction-records.v1'].includes(k)||k.startsWith('brewmate.decision.v1.')||k.startsWith('brewmate.trial-source.v1.')).sort().map(k=>[k,localStorage.getItem(k)])))
+      const before=await context()
+      const card=page.getByRole('region',{name:'Рецепт из журнала для этой партии'})
+      const alternate=page.getByRole('button',{name:'Использовать исторический рецепт',exact:true})
+      await expect(card).toHaveCount(0)
+      await expect(page.getByRole('button',{name:'Создать рецепт',exact:true})).toBeEnabled()
+      console.log(JSON.stringify({scenario,legacyCount:await alternate.count(),strictCount:await card.count(),rawUnchanged:JSON.stringify(await context())===JSON.stringify(before)}))
+      await page.screenshot({path:info.outputPath('missing-named-water.png'),fullPage:true})
+      expect(await context()).toEqual(before)
+      if(scenario==='unsupported'){
+        await expect(alternate).toBeVisible()
+        return
+      }
+      await expect(alternate).toHaveCount(0)
+      await openBeanContext(page)
+      await page.getByLabel('Плановая вода',{exact:true}).selectOption('profile:qa')
+      if(scenario==='missing-water'||scenario==='switch'){
+        await expect(card).toBeVisible()
+        await expect(card).toContainText('24 клика')
+      }else if(scenario==='other-dose'){
+        await expect(card).toHaveCount(0)
+        const hint=page.getByRole('note',{name:'Другая доза в журнале'})
+        await expect(hint).toContainText('55 г')
+        await expect(hint).toContainText('60 г')
+        await expect(hint.getByRole('button')).toHaveCount(0)
+      }else{
+        await expect(card).toHaveCount(0)
+        if(scenario==='other-mode'){
+          await page.getByLabel('С ручным предсмачиванием',{exact:true}).check()
+          await expect(card).toBeVisible()
+        }
+      }
+      await expect(alternate).toHaveCount(0)
+      expect(await context()).toEqual(before)
+      await page.screenshot({path:info.outputPath('explicit-named-water.png'),fullPage:true})
+    })
+  }
+}

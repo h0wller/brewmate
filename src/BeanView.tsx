@@ -220,7 +220,10 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
     aria-labelledby={fieldId + '-source-title'} aria-describedby={fieldId + '-source-grind'}>
     {sourceRecipe}
   </div>
-  const historicalRecipe = !planWater && lotContext && method !== null && method !== 'v60' && dose !== null
+  // Core methods already use the strict lot selector above. A legacy
+  // scaled recipe must not bypass its water, grinder, dose or mode gates.
+  const historicalRecipe = !planWater && lotContext && method !== null &&
+    method !== 'v60' && method !== 'hario-switch' && method !== 'moccamaster' && dose !== null
     ? recipeFromBestHistoricalBrew(bean, method, dose,
       history.filter(log => log.beanId === bean.id && !['Не повторять', 'Доработать'].includes(readDecision(log) ?? '')),
       { grinderId: profile.grinder?.id, roastDate: bean.roastDate, waterTdsBand: lotContext.waterTdsBand })
