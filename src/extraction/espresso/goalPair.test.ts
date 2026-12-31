@@ -34,6 +34,7 @@ it('requires complete immutable anchors and only changes output amount',()=>{
 
 it('calls smaller output a manual trial, never a confirmed Enso recommendation',()=>{
   const msg=goalComparisonCheck({pair:ready,goal:'',preserve:'',preserved:'',verdict:'',confirmed:false})
+  expect(msg).toContain('Условия совпадают по записям')
   expect(msg).toContain('он меньше')
   expect(msg).toContain('ручная проба')
   expect(msg).toContain('не подтверждённая рекомендация Enso')

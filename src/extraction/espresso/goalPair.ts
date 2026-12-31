@@ -51,8 +51,8 @@ export function pairMessage(state:PairState):string {
   if(state.kind==='incomplete')return 'Для сравнения нужны полные условия обеих чашек: лот, вода, физическая кофемолка с настройкой, машина, корзина, температура и давление.'
   if(state.kind==='changed-conditions')return 'Условия различаются: другой лот, вода, помол, оборудование, температура, давление, доза или изменено несколько параметров. Пара не доказывает эффективность.'
   if(state.kind==='same-output')return 'Выход не изменился — это не проба одного параметра.'
-  if(state.direction==='decrease')return 'Условия совпадают; изменился только выход — он меньше. Это отдельная ручная проба, а не подтверждённая рекомендация Enso.'
-  return 'Условия совпадают; изменился только выход — он больше. Это наблюдение по ручной паре, а не доказательство причины.'
+  if(state.direction==='decrease')return 'Условия совпадают по записям; изменился выход — он меньше. Это отдельная ручная проба, а не подтверждённая рекомендация Enso.'
+  return 'Условия совпадают по записям; изменился выход — он больше. Это наблюдение по ручной паре, а не доказательство причины.'
 }
 
 export interface GoalComparisonInput {
@@ -71,7 +71,7 @@ export function goalComparisonCheck(input:GoalComparisonInput):string {
   if(!preserveChoices(input.goal).includes(input.preserve))return 'Это свойство совпадает с целью. Выбери другое свойство для сохранения или «Не оценивать сохранение».'
   if(!input.verdict)return 'Оцени результат по выбранной цели: лучше, так же, хуже или не знаю?'
   if(input.preserve!=='none'&&!input.preserved)return `Оцени, сохранилось ли свойство «${preserveLabels[input.preserve]}»: сохранилось, ухудшилось или не знаю?`
-  if(!input.confirmed)return 'Подтверди, что условия сопоставимы и чашки сравнивались при похожей температуре.'
+  if(!input.confirmed)return 'Подтверди одинаковую подготовку, изменение только выхода и сравнение чашек при похожей температуре.'
   if(input.verdict==='unknown')return 'Результат по выбранной цели отмечен как «Не знаю». Вывод о паре не делаем; параметры не меняй.'
   if(input.preserve!=='none'&&input.preserved==='unknown')return 'Сохранение свойства отмечено как «Не знаю». Вывод о паре не делаем; параметры не меняй.'
   const goal=pairGoals.find(([value])=>value===input.goal)
