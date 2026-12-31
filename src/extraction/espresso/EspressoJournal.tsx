@@ -9,6 +9,8 @@ import {pairWitness,trialCheck,type ShotOutcome} from './shotOutcome'
 import {SweetnessComparison} from './SweetnessComparison'
 import {CoolingComparison} from './CoolingComparison'
 import {GoalComparison} from './GoalComparison'
+import {goalObservationKey,type GoalObservation} from './goalObservation'
+import {pairGoals,preserveLabels} from './goalPair'
 import {JournalTrial} from './JournalTrial'
 import {shotStats,type EspressoShotV1} from './shotJournal'
 import type {EspressoJournalState} from './useEspressoJournal'
@@ -57,6 +59,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
         </div>}
         {c?.lot&&<ShotBag key={JSON.stringify(shot)} shot={shot} beanName={c.lot.name}/>}
         {!shot.trialOf&&<SweetnessComparison current={shot} shots={ordered} label={shotLabel}/>}
+        <SavedGoalObservations entries={state.goalObservations.filter(o=>o.childId===shot.id)} shots={ordered}/>
         <GoalComparison current={shot} shots={ordered} label={shotLabel}/>
         <CoolingComparison/>
         {verdict&&<p>Цель — меньше резкости. Резкость {{less:'уменьшилась',same:'не изменилась',more:'усилилась'}[verdict.sharpness]}, приятные свойства {verdict.pleasant==='preserved'?'сохранились':'стали хуже'}.</p>}
@@ -87,4 +90,21 @@ function ShotBag({shot,beanName}:{shot:EspressoShotV1;beanName:string}){
     <button type="button" className="btn secondary" aria-expanded={open} onClick={()=>setOpen(!open)}>Пачка кофе</button>
     {open&&<BagEntry shot={shot} beanName={beanName}/>}
   </>
+}
+
+function SavedGoalObservations({entries,shots}:{entries:GoalObservation[];shots:EspressoShotV1[]}){
+  if(!entries.length)return null
+  return <section aria-label="Сохранённые оценки пары" className="small">
+    <h3>Сохранённые оценки пары</h3>
+    <ul>{entries.map(entry=>{
+      const source=shots.find(shot=>shot.id===entry.sourceId)!
+      const goal=pairGoals.find(([value])=>value===entry.goal)![1]
+      const verdict={better:'Лучше',same:'Так же',worse:'Хуже',unknown:'Не знаю'}[entry.verdict]
+      const preserved=entry.preserved===null?null:entry.preserved==='unknown'?'Не знаю':entry.preserve==='strength'
+        ?entry.preserved==='preserved'?'Сохранилась':'Изменилась'
+        :entry.preserved==='preserved'?'Сохранилось':'Ухудшилось'
+      return <li key={goalObservationKey(entry)}>Исходная: {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. {goal}: {verdict}.{preserved&&<> {preserveLabels[entry.preserve]}: {preserved}.</>}</li>
+    })}</ul>
+    <p>Это оценка пользователя, не доказательство причины и не новый рецепт.</p>
+  </section>
 }

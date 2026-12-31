@@ -4,9 +4,9 @@ import {readJournal} from './shotJournal'
 export type EspressoJournalState=ReturnType<typeof useEspressoJournal>
 type Snapshot=ReturnType<typeof readJournal>&{unreadable:boolean}
 function read():Snapshot{
-  if(typeof window==='undefined')return {shots:[],outcomes:[],unreadable:false}
+  if(typeof window==='undefined')return {shots:[],outcomes:[],goalObservations:[],unreadable:false}
   try{return {...readJournal(localStorage.getItem(ESPRESSO_SHOTS_KEY)),unreadable:false}}
-  catch{return {shots:[],outcomes:[],unreadable:true}}
+  catch{return {shots:[],outcomes:[],goalObservations:[],unreadable:true}}
 }
 export function useEspressoJournal(){
   const [state,setState]=useState(read)

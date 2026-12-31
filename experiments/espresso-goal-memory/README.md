@@ -2,8 +2,7 @@
 
 Base: `00e49a91daa55eac5d3dede57c33a07b4936fe67`.
 
-This directory is an **isolated prototype**, not imported by the application.
-No runtime code, journal format, backup wire, storage key, CI, or deployment is changed.
+The isolated prototype is preserved in commit `0690ce52f8aad581d55adb01923ff829565347f4`. The compatibility reader now lives in `src/extraction/espresso`; the reader checkpoint is a rollback floor, not a released build.
 
 The existing V1–V3 journal has immutable shots and a separate, sharpness-only
 linked-trial outcome. Do not overload that outcome to represent manual tastings.
@@ -24,13 +23,11 @@ production write. Future code should freeze V4's historical validation rules
 separately from future recommendation eligibility, so changed grinder rules do
 not invalidate a previously legitimate record.
 
-Run the prototype:
+Run the actual compatibility tests:
 
 ```sh
-npx vitest run experiments/espresso-goal-memory/model.test.ts
+npx vitest run src/extraction/espresso/goalObservation.test.ts
 ```
 
-Not yet implemented: runtime writer/decoder, locking and stale baseline checks,
-UI saving and restoration across restart/backup, old-client rollback guidance,
-independent review, hosted CI. R6 recommendation reuse is separate: the result
+The reader compatibility checkpoint decodes V4, displays saved observations, preserves them in legacy mutations, and validates V5/V6 import/export. The next checkpoint enables explicit writing. Roll back to the reader checkpoint or a later compatible version, never to a pre-V4 reader. The pre-V4 decoder refuses incompatible records; its raw recovery download remains available. Independent review, hosted CI and physical tasting remain separate. R6 recommendation reuse is separate: the result
 of one manual pair is descriptive, not causal proof or automatic recipe change.

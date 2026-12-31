@@ -701,3 +701,53 @@ for(const width of [320,390])test('espresso preserve strength · sensed strength
   await expect(panel).toHaveCount(0)
   expect(await snapshot()).toEqual(before)
 })
+
+for(const width of [320,390])test('espresso V4 compatibility reader · preserve and restore '+width,async({browser},info)=>{
+  test.setTimeout(60_000)
+  const ctx=await browser.newContext({viewport:{width,height:740},acceptDownloads:true}),target=await browser.newContext({viewport:{width,height:740},acceptDownloads:true})
+  const earlier={...source,id:'v4-source',recordedAt:100,beverageG:36.2},later={...source,id:'v4-child',recordedAt:200,beverageG:33.8}
+  const observation={version:1,sourceId:earlier.id,childId:later.id,pair:stableJson([earlier,later]),goal:'sweetness',preserve:'strength',verdict:'better',preserved:'unknown',preparationAndTastingConfirmed:true,onlyOutputChanged:true}
+  const raw=JSON.stringify({version:4,shots:[earlier,later],outcomes:[],goalObservations:[observation]})
+  const bagKey='brewmate.bag-ledger.v1'
+  const ledger=JSON.stringify([{kind:'open',bag:'A',bean:'lot',initialMg:30000},{kind:'espresso',bag:'A',revision:0,shotId:earlier.id,recordedAt:100,bean:'lot',lotCreatedAt:1,actualMg:18000}])
+  try{
+    const page=await ctx.newPage(),dest=await target.newPage()
+    await page.goto('/#/journal')
+    const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+    await page.evaluate(({key,raw,bagKey,ledger,width})=>{localStorage.setItem(key,raw);if(width===390)localStorage.setItem(bagKey,ledger)},{key,raw,bagKey,ledger,width})
+    await page.reload()
+    const verify=async(p:typeof page)=>{
+      const row=p.locator('.espresso-journal details').filter({hasText:'18,0 → 33,8 г'})
+      await row.locator('summary').click()
+      const memory=row.getByRole('region',{name:'Сохранённые оценки пары'})
+      await expect(memory).toContainText('Больше сладости: Лучше')
+      await expect(memory).toContainText('Сохранить крепость на вкус: Не знаю')
+      await expect(memory).toContainText('не новый рецепт')
+      expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+    }
+    await verify(page)
+    expect(await page.evaluate(key=>localStorage.getItem(key),key)).toBe(raw)
+    await page.goto('/#/settings')
+    const backup=page.getByRole('region',{name:'Резервная копия'}),pending=page.waitForEvent('download')
+    await backup.getByRole('button',{name:'Скачать копию',exact:true}).click()
+    const path=info.outputPath('espresso-v4-protected.json');await (await pending).saveAs(path)
+    const file=JSON.parse(await (await import('node:fs/promises')).readFile(path,'utf8'))
+    expect(file).toMatchObject({version:width===390?6:5,espressoShots:raw})
+    if(width===390)expect(file.ledger).toBe(ledger)
+    await dest.goto('/#/settings')
+    const notice2=dest.getByRole('button',{name:'Понятно',exact:true});if(await notice2.isVisible())await notice2.click()
+    const section=dest.getByRole('region',{name:'Резервная копия'}),input=section.locator('input[type=file]'),status=section.getByRole('status')
+    await input.setInputFiles(path);await expect(status).toContainText('Импорт завершён')
+    expect(await dest.evaluate(key=>localStorage.getItem(key),key)).toBe(raw)
+    const before=await dest.evaluate(()=>Object.fromEntries(Object.entries(localStorage)))
+    const conflict={...file,espressoShots:JSON.stringify({...JSON.parse(raw),goalObservations:[{...observation,verdict:'worse'}]})}
+    await input.setInputFiles({name:'conflict.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(conflict))})
+    await expect(status).toContainText('уже сохранён другой результат')
+    expect(await dest.evaluate(()=>Object.fromEntries(Object.entries(localStorage)))).toEqual(before)
+    await input.setInputFiles(path);await expect(status).toContainText('Импорт завершён')
+    expect(await dest.evaluate(key=>localStorage.getItem(key),key)).toBe(raw)
+    await dest.goto('/#/journal');await dest.reload();await verify(dest)
+    expect(await dest.evaluate(key=>localStorage.getItem(key),key)).toBe(raw)
+    if(width===390)expect(await dest.evaluate(key=>localStorage.getItem(key),bagKey)).toBe(ledger)
+  }finally{await ctx.close();await target.close()}
+})
