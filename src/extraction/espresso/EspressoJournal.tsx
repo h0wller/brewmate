@@ -2,7 +2,7 @@ import {grinderLabel} from '../../grinders/grind'
 import {useId,useState} from 'react'
 import {downloadText} from '../../download'
 import {ESPRESSO_SHOTS_KEY} from './shotJournalStorage'
-import {pairWitness} from './shotOutcome'
+import {pairWitness,trialCheck,type ShotOutcome} from './shotOutcome'
 import {JournalTrial} from './JournalTrial'
 import {shotStats} from './shotJournal'
 import type {EspressoJournalState} from './useEspressoJournal'
@@ -49,9 +49,20 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
         </div>}
         {verdict&&<p>Цель — меньше резкости. Резкость {{less:'уменьшилась',same:'не изменилась',more:'усилилась'}[verdict.sharpness]}, приятные свойства {verdict.pleasant==='preserved'?'сохранились':'стали хуже'}.</p>}
         {source&&<p className="small">Проба исходной чашки {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Предложенный выход {format(shot.trialOf!.expectedOutputG)} г. Связь не подтверждает одинаковые условия.</p>}
+        {verdict&&source&&<TrialCheck key={JSON.stringify(verdict)} verdict={verdict} from={source.beverageG} to={shot.beverageG}/>}
         {pair&&source&&<JournalTrial key={pair} pair={pair} childId={shot.id} refresh={state.refresh}/>}
         <p className="small">Введено пользователем · время записи, не время заваривания.</p>
       </details>
     })}
   </section>
+}
+
+function TrialCheck({verdict,from,to}:{verdict:ShotOutcome;from:number;to:number}){
+  const [open,setOpen]=useState(false)
+  const id=useId()
+  return <>
+    <button type="button" className="btn secondary" aria-expanded={open} aria-controls={id}
+      onClick={()=>setOpen(!open)}>Как проверить результат?</button>
+    <p id={id} role="status" hidden={!open}>{open&&<>Enso · Фактический выход {format(from)} → {format(to)} г. {trialCheck(verdict)}</>}</p>
+  </>
 }

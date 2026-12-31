@@ -45,3 +45,11 @@ export function validateOutcomes(shots:EspressoShotV1[],entries:unknown[]):ShotO
     return checked
   })
 }
+
+// A check of this recorded comparison only. Selecting a target for a new
+// shot still requires the separate live context and history checks.
+export function trialCheck({sharpness,pleasant}:Pick<ShotOutcome,'sharpness'|'pleasant'>){
+  if(pleasant==='lost')return 'Приятные свойства стали хуже. Если исходная чашка нравилась больше, вернись к её условиям и проверь, вернулся ли приятный вкус. Пока не увеличивай выход.'
+  if(sharpness!=='less')return 'Резкость не уменьшилась. Пока не увеличивай выход. Сравни чашки ещё раз при одинаковой температуре: какая приятнее?'
+  return 'Если повторишь эту пробу в тех же условиях, сравни при похожей температуре: снова меньше резкости и сохранился приятный вкус? Одна пара не доказывает причину.'
+}

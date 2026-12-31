@@ -53,7 +53,14 @@ for(const width of [320,390])test('espresso journal · finish a linked trial aft
   await row.locator('summary').click()
   await expect(row).toContainText(effect)
   await expect(open).toHaveCount(0)
-  expect((await snapshot())[key]).toBe(after[key])
+  const follow=row.getByRole('button',{name:'Как проверить результат?'})
+  await expect(follow).toBeVisible()
+  await follow.click()
+  const advice=row.getByRole('status')
+  await expect(advice).toContainText('36,0 → 37,0 г')
+  await expect(advice).not.toContainText('37,8')
+  await expect(advice).toContainText(width===320?'меньше резкости':'не увеличивай выход')
+  expect(await snapshot()).toEqual(after)
 })
 
 test('espresso journal · changed context or replaced anchor cannot inherit answers',async({page})=>{
