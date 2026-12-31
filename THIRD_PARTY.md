@@ -40,6 +40,13 @@ also used in the separate pilot, from `src/cupping/vendor/qrcode.js`.
 The accompanying `LICENSE.qrcode-generator` contains its copyright notice and license.
 
 
+## jsQR (локальное чтение QR на упаковке)
+
+Декодер jsQR 1.4.0 (https://github.com/cozmo/jsQR) из принятого изолированного прототипа #455, исходный коммит
+`5a0689cc44d539bd7137520b459efe03baf69e42`. Неизменённые
+`src/ai/qr/vendor/jsQR.js` и `public/licenses/jsQR-LICENSE.txt` (Apache-2.0).
+Фото и декодирование остаются на устройстве; ссылку открывает только пользователь.
+
 ## Локальное OCR — кандидат PaddleOCR
 
 В этом кандидате единственный локальный движок — PP-OCRv5 Cyrillic. Источники, версии и проверяемые хэши находятся в [инструкции сборки](experiments/paddle-runtime-v2/README.md), `models-manifest.json`, `source-blobs.json` и `src/ai/paddleRuntimeManifest.json`. Сборка включает полный подготовленный `NOTICE.txt` в `/local-ocr/paddle-rd-v4/`; отдельно содержащиеся исходные веса и WASM не коммитятся. Указанные условия распространения и полнота атрибуции требуют финальной независимой проверки перед публичным выпуском.

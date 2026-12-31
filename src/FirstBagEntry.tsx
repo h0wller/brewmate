@@ -14,6 +14,7 @@ import { setFirstBagActivity } from './pwa/firstBagActivity'
 import './firstBag.css'
 import { Icon } from './ui/shell/Icon'
 import type { ExperimentalChoice } from './ai/paddleLabelExperiment'
+import { qrBeanName, type QrClassification } from './ai/qr/classify'
 
 export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   onConfirm: (label: PackageLabel) => Promise<boolean>
@@ -40,6 +41,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   const [review, setReview] = useState(emptyLabelReview)
   const label = review.label
   const [elevationText, setElevationText] = useState('')
+  const [nameTouched, setNameTouched] = useState(false)
   const [heightTouched, setHeightTouched] = useState(false)
   const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null)
   const [previewFailed, setPreviewFailed] = useState(false)
@@ -55,6 +57,10 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   const [status, setStatus] = useState('')
   const [scanned, setScanned] = useState(false)
   const [experimental, setExperimental] = useState<ExperimentalChoice[]>([])
+  const qrReadPhoto = useRef<File | null>(null)
+  const [qrResults, setQrResults] = useState<QrClassification[]>([])
+  const qrNames = [...new Set(qrResults.map(qrBeanName).filter((name):name is string=>Boolean(name)))]
+  const qrName = qrNames.length===1 && qrResults.filter(item=>item.kind.startsWith('coffeejson')).length===1 ? qrNames[0] : undefined
   const [copyState, setCopyState] = useState<'idle' | 'done' | 'failed'>('idle')
 
   useEffect(() => () => { generation.current++; run.current?.abort(); setFirstBagActivity(owner.current, false) }, [])
@@ -73,10 +79,12 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
   const reset = () => {
     stopScan()
     touched.current.clear()
+    setNameTouched(false)
     setReview(emptyLabelReview())
     setElevationText('')
     setHeightTouched(false)
     setPhoto(null)
+    qrReadPhoto.current=null; setQrResults([])
     setPreviewFailed(false)
     setEditingPhoto(false)
     setCrop(undefined)
@@ -115,6 +123,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
     setStatus('')
     setCopyState('idle')
     setPhoto(null)
+    qrReadPhoto.current=null; setQrResults([])
     const request=generation.current
     const admission=await inspectExperimentalImage(file)
     if(request!==generation.current)return
@@ -122,6 +131,7 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
     setPhoto({ file, url: URL.createObjectURL(file) })
   }
   const update = (patch: Partial<PackageLabel>) => {
+    if(Object.hasOwn(patch,'name'))setNameTouched(true)
     for (const key of Object.keys(patch) as (keyof PackageLabel)[]) touched.current.add(key)
     setReview(prev => editLabelReview(prev, patch))
   }
@@ -141,6 +151,17 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
           ? (en?'Photo is too large. Try a smaller JPEG/PNG or enter details manually.':'Фото слишком большое. Попробуй меньший JPEG/PNG или ручной ввод.')
           : (en?'Local scanning accepts static JPEG or PNG. Choose another photo or enter details manually.':'Распознавание принимает обычный JPEG или PNG. Выбери другое фото или введи данные вручную.'))
         return
+      }
+      // A QR belongs to the original photo, not to OCR crop/enhancement.
+      // Failed QR recognition never blocks the normal OCR or manual entry.
+      if(qrReadPhoto.current!==photo.file) {
+        try {
+          const {readLabelQr}=await import('./ai/qr/readLabelQr')
+          if(request!==generation.current)return
+          const codes=await readLabelQr(photo.file,admission,controller.signal)
+          if(request!==generation.current)return
+          qrReadPhoto.current=photo.file; setQrResults(codes)
+        } catch { if(request!==generation.current)return }
       }
       // First scan uses the original. Crop/enhancement is a deliberate second pass.
       let input = photo.file
@@ -267,10 +288,27 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
             : <div className="compact-bag-inline compact-bag-photo-secondary">
               <button type="button" className="linkBtn" disabled={saving} onClick={() => capture.current?.click()}>{m.retake}</button>
               <button type="button" className="linkBtn" disabled={saving} onClick={() => gallery.current?.click()}>{m.gallery}</button>
-              <button type="button" className="linkBtn" disabled={saving} onClick={() => { stopScan(); clearPhotoReview(); setPhoto(null); setCrop(undefined); setExperimental([]); setExperimentalRaw(null); setScanned(false); setStatus('') }}>{en ? 'Remove' : 'Убрать'}</button>
+              <button type="button" className="linkBtn" disabled={saving} onClick={() => { stopScan(); clearPhotoReview(); setPhoto(null); qrReadPhoto.current=null; setQrResults([]); setCrop(undefined); setExperimental([]); setExperimentalRaw(null); setScanned(false); setStatus('') }}>{en ? 'Remove' : 'Убрать'}</button>
             </div>}
       </div>}
       {photo && !editingPhoto && !busy && scanned && <button type="button" className="linkBtn compact-bag-enhance" disabled={saving} onClick={() => void scanPaddle(crop,false,true)}>{m.localEnhance}</button>}
+      {photo && !editingPhoto && !busy && qrResults.length>0 && <section aria-label={en?'QR on the bag':'QR с упаковки'} className="compact-bag-details">
+        <details>
+          <summary>{en?'QR data':'Данные QR'} ({qrResults.length})</summary>
+          <p className="small">{en?'Unverified data. QR does not fill fields automatically; links open only on your action.':'Непроверенные данные. QR не заполняет поля автоматически; ссылки открываются только по твоему действию.'}</p>
+          {qrName && !label.name.trim() && !nameTouched && <div>
+            <p className="small">{en?'Check this name against the bag:':'Сверь название с пачкой:'} <bdi>{qrName}</bdi></p>
+            <button type="button" className="chip" disabled={saving} onClick={()=>{if(!touched.current.has('name')&&!label.name.trim())update({name:qrName})}}>{en?'Use this name':'Использовать название'}</button>
+          </div>}
+          {qrResults.map((item,index)=><div key={index}>
+            <p className="small">{item.kind.startsWith('coffeejson')?'CoffeeJSON':item.kind==='https-link'?(en?'HTTPS link':'HTTPS-ссылка'):item.kind==='unsafe-link'?(en?'Unsafe link':'Небезопасная ссылка'):(en?'Other data':'Другие данные')}</p>
+            {item.host && <p className="first-bag-field-source">{item.host}</p>}
+            {item.error && <p className="small">{en?'Cannot safely interpret this QR.':item.error}</p>}
+            <div className="first-bag-label-raw" tabIndex={0} role="region" aria-label={en?'Original QR text':'Исходный текст QR'}><bdi>{item.raw}</bdi></div>
+            {item.url && !item.error && <a className="linkBtn" href={item.url} target="_blank" rel="noopener noreferrer">{en?'Open unverified link':'Открыть непроверенную ссылку'}</a>}
+          </div>)}
+        </details>
+      </section>}
       {!busy && experimental.length>0 && <section aria-label={en ? 'OCR suggestions' : 'Распознанные данные'} className="compact-bag-details">
         <p className="small">{en ? 'Select only values you can verify on the label.' : 'Выбирай только то, что видно на этикетке.'}</p>
         {experimental.map((choice,index)=><div key={index}><small>{choice.originKind==='region' ? (en?'Region on the bag':'Регион с пачки') : ({name:m.name,origin:m.origin,variety:m.variety,process:m.process,roastDate:m.roastDate,roastLevel:m.roast,notes:m.notes,elevationM:en?'Elevation':'Высота'})[choice.field]}</small>
