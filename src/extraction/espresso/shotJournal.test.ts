@@ -1,6 +1,7 @@
+import {pairWitness,type ShotOutcome} from './shotOutcome'
 import {contextConflict} from './shotContext'
 import {describe,expect,it} from 'vitest'
-import {appendShot,mergeShotJournals,parseShotJournal,prepareShot,shotStats,type EspressoShotV1} from './shotJournal'
+import {appendOutcome,appendShot,mergeShotJournals,parseShotJournal,prepareShot,shotStats,type EspressoShotV1} from './shotJournal'
 
 const A:EspressoShotV1={id:'shot-a',recordedAt:100,source:'user_reported',doseG:15.5,beverageG:33.8,seconds:25,tdsPercent:9.76}
 const B:EspressoShotV1={id:'shot-b',recordedAt:200,source:'user_reported',doseG:15.5,beverageG:35.5,seconds:27,tdsPercent:9.2,trialOf:{contract:'espresso-output-v1',shotId:A.id,recordedAt:A.recordedAt,expectedOutputG:35.5}}
@@ -64,4 +65,39 @@ it('known conflicting settings or water veto comparison',()=>{
   expect(contextConflict(a,{...a,water:{...a.water,gh:65}})).toBe(true)
   expect(contextConflict(a,{...a,grind:{...a.grind,setting:'6.2'}})).toBe(true)
   expect(contextConflict(a,a)).toBe(false)
+})
+
+it('requires immutable comparable pair and consent, merges once and protects against competing verdicts',()=>{
+  const context={version:1 as const,lot:{id:'lot',name:'А',createdAt:1,roastDate:'2026-10-10'},
+    water:{id:'w',name:'W',gh:60},grind:{grinder:{id:'timemore-c3-esp',profileId:'01234567-1234-4321-8123-456789abcdef'},setting:'6.1'},
+    machine:'M',basket:'B',temperatureC:93,pressureBar:9}
+  const a={...A,context},b={...B,context}
+  const before=appendShot(appendShot(null,a),b)
+  const verdict:ShotOutcome={version:1,goal:'sharp',childId:b.id,pair:pairWitness(a,b)!,
+    preparationAndTastingConfirmed:true,onlyOutputChanged:true,sharpness:'less',pleasant:'preserved'}
+  const after=appendOutcome(before,verdict)
+  expect(appendOutcome(after,verdict)).toBe(after)
+  expect(mergeShotJournals(before,after)).toBe(after)
+  expect(mergeShotJournals(after,before)).toBe(after)
+  expect(parseShotJournal(after)).toEqual(parseShotJournal(before))
+  expect(JSON.parse(appendShot(after,{...A,id:'new'})).outcomes).toEqual([verdict])
+  const conflict=appendOutcome(before,{...verdict,pleasant:'lost'})
+  expect(()=>mergeShotJournals(after,conflict)).toThrow()
+  for(const change of [{goal:'other'},{onlyOutputChanged:false},{preparationAndTastingConfirmed:false},
+    {sharpness:'unknown'},{pleasant:'unknown'},{pair:'stale'},{childId:a.id},{extra:true}]){
+    expect(()=>appendOutcome(before,{...verdict,...change} as ShotOutcome)).toThrow()
+  }
+  for(const roastDate of ['неизвестно','2026-02-31','0000-01-01']){
+    const bad={...context,lot:{...context.lot,roastDate}}
+    const source={...a,context:bad},child={...b,context:bad}
+    expect(parseShotJournal(appendShot(appendShot(null,source),child))).toHaveLength(2)
+    expect(pairWitness(source,child)).toBeNull()
+  }
+  for(const field of Object.keys(context).filter(k=>k!=='version')){
+    const missing={...context,[field]:undefined}
+    expect(pairWitness({...a,context:missing},{...b,context:missing})).toBeNull()
+  }
+  for(const changed of [{doseG:16},{beverageG:36},{beverageG:33.8},{context:{...context,pressureBar:8}}])
+    expect(pairWitness(a,{...b,...changed})).toBeNull()
+  expect(()=>parseShotJournal(after.replace('"seconds":25','"seconds":24'))).toThrow()
 })

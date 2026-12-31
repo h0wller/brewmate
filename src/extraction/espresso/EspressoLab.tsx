@@ -33,7 +33,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
   return <div className="espresso-lab">
     <button type="button" className="link" onClick={onBack}>← Лаборатория</button>
     <h1>Эспрессо</h1>
-    <p className="small">Разбор фактической чашки. Сохраняй реальные измерения явно; оценка вкуса пока временная.</p>
+    <p className="small">Разбор фактической чашки. Сохраняй реальные измерения явно; результат сравнения сохраняется отдельно.</p>
     <form className="card espresso-form" aria-labelledby={id+'-input'} onSubmit={event=>{event.preventDefault();if(shot.fields.invalid)return;setResult(reviewEspresso({...values,now:Date.now()}))}}>
       <h2 id={id+'-input'}>Что получилось</h2>
       <p className="small">Введи реальные массы, не плановую воду. Время и TDS можно оставить пустыми.</p>
