@@ -1,0 +1,153 @@
+import { expect,test } from '@playwright/test'
+import { encodePng,renderQr,blank } from './qr-intake-images'
+import { paddleRuntimeRoute,paddleFixture } from './paddle-fixture'
+test.use({serviceWorkers:'block'})
+for(const width of [320,390]) {
+  test(`QR photo intake stays review-only at ${width}px`,async({page,baseURL})=>{
+    await page.setViewportSize({width,height:width===320?568:844})
+    const external:string[]=[]
+    await page.route('**/*',route=>{
+      const url=new URL(route.request().url())
+      if(['data:','blob:'].includes(url.protocol)||url.origin===new URL(baseURL!).origin&&route.request().method()==='GET'&&!url.pathname.startsWith('/api/'))return route.continue()
+      external.push(url.href);return route.abort()
+    })
+    await page.route(paddleRuntimeRoute,route=>route.fulfill({contentType:'application/javascript',body:paddleFixture(['Страна: Колумбия'])}))
+    await page.goto('/#/')
+    const bag=page.getByRole('region',{name:'Новая пачка кофе'})
+    const file=bag.locator('input[type=file]').last()
+    const before=await page.evaluate(()=>JSON.stringify(Object.fromEntries(Object.entries(localStorage).sort())))
+    const upload=async(buffer:Buffer)=>{
+      await file.setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer})
+      await bag.getByRole('button',{name:/^(Прочитать|Повторить) на устройстве$/}).click()
+      await expect(bag.getByRole('region',{name:'Распознанные данные'})).toContainText('Колумбия')
+    }
+    await upload(encodePng(renderQr('https://roaster.example/coffee/kenya')))
+    const result=bag.getByRole('region',{name:'QR с упаковки'})
+    await expect(result).toBeVisible()
+    await result.getByText('Данные QR', {exact:false}).first().click()
+    await expect(result).toContainText('roaster.example')
+    await expect(bag.getByLabel('Название зерна')).toHaveValue('')
+    expect(page.context().pages()).toHaveLength(1)
+    expect(await page.evaluate(()=>JSON.stringify(Object.fromEntries(Object.entries(localStorage).sort())))).toBe(before)
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    await upload(encodePng(renderQr('javascript:alert(1)')))
+    await expect(result).toBeVisible()
+    await expect(result).not.toContainText('roaster.example')
+    expect(await result.getByRole('link').count()).toBe(0)
+    await upload(encodePng(blank(200,200)))
+    await expect(result).toHaveCount(0)
+    await bag.getByLabel('Название зерна').fill('Мой лот')
+    await bag.getByRole('button',{name:'Отмена',exact:true}).click()
+    expect(await page.evaluate(()=>JSON.stringify(Object.fromEntries(Object.entries(localStorage).sort())))).toBe(before)
+    expect(external).toEqual([])
+  })
+}
+
+test('CoffeeJSON offers only a unique literal name; explicit action, no write before save',async({page})=>{
+  await page.route(paddleRuntimeRoute,route=>route.fulfill({ contentType:'application/javascript',body:paddleFixture(['Страна: Колумбия']) }))
+  await page.goto('/#/')
+  const bag=page.getByRole('region',{name:'Новая пачка кофе'})
+  const result=bag.getByRole('region',{name:'QR с упаковки'})
+  const file=bag.locator('input[type=file]').last()
+  const name=bag.getByLabel('Название зерна')
+  const before=await page.evaluate(()=>localStorage.getItem('brewmate.beans.v1'))
+  const scan=async(beans:unknown[])=>{
+    const data=JSON.stringify({coffeejson:'1.0',beans})
+    await file.setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:encodePng(renderQr(data))})
+    await bag.getByRole('button',{name:/^(Прочитать|Повторить) на устройстве$/}).click()
+    await expect(result).toBeVisible()
+    await result.getByText('Данные QR',{exact:false}).first().click()
+  }
+  await scan([{id:'bean'}])
+  await expect(result.getByRole('button',{name:'Использовать название'})).toHaveCount(0)
+  await scan([{id:'a',name:'Один'},{id:'b',name:'Два'}].map((x,i)=>({...x,name:i?'Two':'One'})))
+  await expect(result.getByRole('button',{name:'Использовать название'})).toHaveCount(0)
+  await scan([{id:'bean',name:'QR Kenya'}])
+  await expect(name).toHaveValue('')
+  await result.getByRole('button',{name:'Использовать название'}).click()
+  await expect(name).toHaveValue('QR Kenya')
+  expect(await page.evaluate(()=>localStorage.getItem('brewmate.beans.v1'))).toBe(before)
+  await bag.getByRole('button',{name:'Подтвердить зерно',exact:true}).click()
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.beans.v1')||'[]'))).toMatchObject([{name:'QR Kenya'}])
+})
+
+test('old QR decode cannot publish after removal; original OCR scan remains available',async({page})=>{
+  await page.route(paddleRuntimeRoute,route=>route.fulfill({contentType:'application/javascript',body:paddleFixture(['Страна: Колумбия'])}))
+  await page.addInitScript(()=>{
+    const bitmap=window.createImageBitmap
+    let calls=0
+    window.createImageBitmap=(async(...args:Parameters<typeof bitmap>)=>{
+      calls++; if(calls===1){
+        Object.assign(window,{__testQrBitmapStarted:true})
+        await new Promise(r=>setTimeout(r,1500))
+      }
+      return bitmap(...args)
+    }) as typeof bitmap
+  })
+  await page.goto('/#/')
+  const bag=page.getByRole('region',{name:'Новая пачка кофе'})
+  const file=bag.locator('input[type=file]').last()
+  await file.setInputFiles({name:'old.png',mimeType:'image/png',buffer:encodePng(renderQr('https://old.example'))})
+  await bag.getByRole('button',{name:'Прочитать на устройстве'}).click()
+  await expect.poll(()=>page.evaluate(()=>Boolean((window as Window & {__testQrBitmapStarted?:boolean}).__testQrBitmapStarted))).toBe(true)
+  await bag.getByRole('button',{name:'Остановить чтение'}).click()
+  await file.setInputFiles({name:'new.png',mimeType:'image/png',buffer:encodePng(renderQr('https://new.example'))})
+  await bag.getByRole('button',{name:'Прочитать на устройстве'}).click()
+  const result=bag.getByRole('region',{name:'QR с упаковки'})
+  await expect(result).toBeVisible()
+  await result.getByText('Данные QR',{exact:false}).first().click()
+  await expect(result).toContainText('new.example')
+  await page.waitForTimeout(1600)
+  await expect(result).not.toContainText('old.example')
+})
+
+test.describe('native offline QR',()=>{
+  test.use({serviceWorkers:'allow'})
+  test('QR remains available in a cold offline scan with OCR assets not warmed',async({page,context})=>{
+    test.setTimeout(90000)
+    await page.goto('/#/')
+    await page.evaluate(async()=>{await navigator.serviceWorker.ready})
+    await page.reload()
+    await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:20000}).toBe(true)
+    const before=await page.evaluate(()=>localStorage.getItem('brewmate.beans.v1'))
+    await context.setOffline(true)
+    try{
+      await page.reload()
+      const bag=page.getByRole('region',{name:'Новая пачка кофе'})
+      await bag.locator('input[type=file]').last().setInputFiles({name:'qr.png',mimeType:'image/png',buffer:encodePng(renderQr('https://roaster.example/coffee'))})
+      await bag.getByRole('button',{name:'Прочитать на устройстве'}).click()
+      const result=bag.getByRole('region',{name:'QR с упаковки'})
+      await expect(result).toBeVisible({timeout:70000})
+      await result.getByText('Данные QR',{exact:false}).first().click()
+      await expect(result).toContainText('roaster.example')
+      await expect(bag.getByLabel('Название зерна')).toHaveValue('')
+      expect(await page.evaluate(()=>localStorage.getItem('brewmate.beans.v1'))).toBe(before)
+      await bag.getByRole('button',{name:'Отмена',exact:true}).click()
+    }finally{await context.setOffline(false)}
+  })
+})
+
+test('unavailable decoder does not block Paddle and same photo QR retry works',async({page})=>{
+  let decoderRequests=0
+  await page.route(/\/assets\/jsQR-[^/]+\.js(?:\?|$)/,route=>{
+    decoderRequests++
+    return decoderRequests===1?route.abort():route.continue()
+  })
+  await page.route(paddleRuntimeRoute,route=>route.fulfill({contentType:'application/javascript',body:paddleFixture(['Страна: Колумбия'])}))
+  await page.goto('/#/')
+  const bag=page.getByRole('region',{name:'Новая пачка кофе'})
+  await bag.locator('input[type=file]').last().setInputFiles({name:'qr.png',mimeType:'image/png',buffer:encodePng(renderQr('https://roaster.example'))})
+  await bag.getByRole('button',{name:'Прочитать на устройстве'}).click()
+  const choices=bag.getByRole('region',{name:'Распознанные данные'})
+  await expect(choices).toContainText('Колумбия')
+  expect(decoderRequests).toBe(1)
+  await expect(bag.getByRole('region',{name:'QR с упаковки'})).toHaveCount(0)
+  await bag.getByRole('button',{name:'Повторить на устройстве'}).click()
+  await expect(bag.getByRole('region',{name:'QR с упаковки'})).toBeVisible()
+  expect(decoderRequests).toBe(2)
+  await expect(choices).toContainText('Колумбия')
+  await bag.getByRole('button',{name:'Повторить на устройстве'}).click()
+  await expect(bag.getByRole('region',{name:'QR с упаковки'})).toBeVisible()
+  expect(decoderRequests).toBe(2)
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.beans.v1')||'[]'))).toEqual([])
+})
