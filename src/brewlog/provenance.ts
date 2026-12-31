@@ -68,9 +68,9 @@ export function createBrewLogProvenance(log: BrewLog, capturedAtMs: number): Bre
     })
   }
 
-  // New Moccamaster and Switch timer logs record the explicit start selection.
+  // New Moccamaster, Switch and V60 timer logs record the explicit start selection.
   // Never backfill older imported snapshots.
-  if ((log.method === 'moccamaster' || log.method === 'hario-switch') && log.waterSnapshot !== undefined) {
+  if ((log.method === 'moccamaster' || log.method === 'hario-switch' || log.method === 'v60') && log.waterSnapshot !== undefined) {
     put(fields, 'waterSnapshot', { kind: 'user_selected', capturedAtMs, context: 'brew_context' })
   }
 
@@ -347,6 +347,16 @@ export function hasMoccamasterWaterSelection(log: BrewLog): boolean {
 export function hasSwitchWaterSelection(log: BrewLog): boolean {
   const provenance = log.provenance
   if (log.method !== 'hario-switch' || log.waterSnapshot === undefined || !isRecord(provenance) || !isValidProvenanceV1(provenance, log)) return false
+  const source = provenance.fields?.waterSnapshot
+  return source?.kind === 'user_selected' && source.context === 'brew_context' &&
+    Number.isSafeInteger(log.createdAt) && log.createdAt > 0 && source.capturedAtMs === log.createdAt &&
+    Object.keys(source).length === 3 && ['kind','capturedAtMs','context'].every(key => Object.hasOwn(source,key))
+}
+
+/** V60 sweetness V6 selection proof; legacy rows stay transient. */
+export function hasV60SweetnessWaterSelection(log: BrewLog): boolean {
+  const provenance = log.provenance
+  if (log.method !== 'v60' || log.waterSnapshot === undefined || !isRecord(provenance) || !isValidProvenanceV1(provenance, log)) return false
   const source = provenance.fields?.waterSnapshot
   return source?.kind === 'user_selected' && source.context === 'brew_context' &&
     Number.isSafeInteger(log.createdAt) && log.createdAt > 0 && source.capturedAtMs === log.createdAt &&

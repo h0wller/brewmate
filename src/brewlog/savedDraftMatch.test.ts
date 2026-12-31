@@ -47,3 +47,16 @@ it('new Switch selection marker and exact old already-saved draft are both recog
  expect(savedDraftMatches(invalid,d)).toBe(false)
  expect(savedDraftMatches({...old,waterSnapshot:{name:'different'}},d)).toBe(false)
 })
+
+it('new V60 selection marker and exact old already-saved draft are both recognized without backfill',()=>{
+ const d:LogDraft={...draft,method:'v60',waterTrialTarget:undefined}
+ const row:BrewLog={...d,id:'v60',createdAt:100000,startedAt:55000}
+ const current={...row,provenance:createBrewLogProvenance(row,row.createdAt)}
+ expect(current.provenance.fields?.waterSnapshot).toEqual({kind:'user_selected',context:'brew_context',capturedAtMs:row.createdAt})
+ expect(savedDraftMatches(current,d)).toBe(true)
+ const old=structuredClone(current);delete old.provenance.fields!.waterSnapshot
+ const bytes=JSON.stringify(old);expect(savedDraftMatches(old,d)).toBe(true);expect(JSON.stringify(old)).toBe(bytes)
+ const invalid=structuredClone(current);invalid.provenance.fields!.waterSnapshot={kind:'user_selected',context:'brew_context',capturedAtMs:1}
+ expect(savedDraftMatches(invalid,d)).toBe(false)
+ expect(savedDraftMatches({...old,waterSnapshot:{name:'different'}},d)).toBe(false)
+})

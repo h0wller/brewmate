@@ -13,6 +13,7 @@ import { repeatPlanFromLog, type RepeatPlan } from './repeatPlan'
 import { knownWater, triedCups, triedWitness } from './triedTrials'
 import { sameWaterRecord } from './waterTrial'
 import { freshMoccaOutcome } from './moccamasterStrengthOutcome'
+import { freshSweetnessOutcome, exactSweetnessPlan } from './sweetnessOutcome'
 import { freshSwitchOutcome } from './switchStrengthOutcome'
 import { hasSwitchWaterSelection } from './provenance'
 import { exactMoccamasterStrengthPlan, exactSwitchStrengthPlan, exactSwitchStrengthSetting } from './moccamasterStrengthReview'
@@ -41,11 +42,12 @@ export function captureTemperatureMemory(store:Pick<Storage,'length'|'key'|'getI
 }
 
 function canonicalFor(record:MemoryRecord,snapshot:Snapshot){
+  if(record.version===6)return freshSweetnessOutcome(record.pair,record.answers,snapshot)?.canonical
   if(record.version===3)return freshStrengthOutcome(record.pair,record.answers,snapshot)?.canonical
   const comparison=freshOutcomeComparison(record.pair,record.answers,snapshot)
   return comparison&&canonicalOutcomeWitness(comparison.basis)
 }
-const memoryGoal=(goal:TasteImprove|undefined)=>goal==='bitter'||goal==='astringent'||goal==='too-strong'
+const memoryGoal=(goal:TasteImprove|undefined)=>goal==='bitter'||goal==='astringent'||goal==='too-strong'||goal==='low-sweetness'
 
 /** Separate machine lane: verified prior dose-only comparison, authentic repeat,
  * identical recorded actual water, exact plan and fresh user re-attestation.
@@ -102,7 +104,7 @@ function prepareDoseOnlyStrengthMemory(log:BrewLog,goal:TasteImprove|undefined,o
 export function prepareTemperatureMemory(log:BrewLog,goal:TasteImprove|undefined,observation:BrewOperatorObservation,snapshot:Snapshot):TemperatureMemory{
   if(log.method==='moccamaster'||log.method==='hario-switch')return prepareDoseOnlyStrengthMemory(log,goal,observation,snapshot)
   if(log.method!=='v60'||!memoryGoal(goal)||!log.recipeId)return none
-  const version=goal==='bitter'?1:goal==='astringent'?2:3
+  const version=goal==='bitter'?1:goal==='astringent'?2:goal==='low-sweetness'?6:3
   const get=(key:string)=>snapshot.get(key)??null
   try{
     const linkRaw=get(sourceKey(log.recipeId))
@@ -156,6 +158,7 @@ export function prepareTemperatureMemory(log:BrewLog,goal:TasteImprove|undefined
     if(version===3&&knownWater(current.waterSnapshot)&&knownWater(source.waterSnapshot)&&
        !sameWaterRecord(current.waterSnapshot,source.waterSnapshot))return none
     if(!sameWaterRecord(current.waterPlan,current.waterSnapshot))return blocked
+    if(version===6&&(!exactSweetnessPlan(current)||record.recordedAt>=current.startedAt||child.createdAt>=current.startedAt))return blocked
     // Do not infer the lot from a matching name or resurrect a deleted lot.
     const beans=parse(get('brewmate.beans.v1')??'[]')
     if(!Array.isArray(beans)||!n.beanId||Object.hasOwn(deleted,n.beanId))return blocked

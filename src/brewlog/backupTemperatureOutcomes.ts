@@ -16,6 +16,7 @@ import { canonicalOutcomeWitness, outcomeDigest, outcomeKey, parseGoalTemperatur
   type OutcomeBasis } from './temperatureOutcome'
 import { parseStrengthOutcome, verifyStrengthOutcome } from './strengthOutcome'
 import { parseMoccaOutcome, verifyMoccaOutcome } from './moccamasterStrengthOutcome'
+import { parseSweetnessOutcome, verifySweetnessOutcome } from './sweetnessOutcome'
 import { parseSwitchOutcome, verifySwitchOutcome } from './switchStrengthOutcome'
 
 /** Inert Stage 2 adapter. The ordinary backup UI is NOT wired to this. */
@@ -74,7 +75,7 @@ export function protectedRecordFor(entry:RawEntry){
   const legacy=recordFor(entry)
   if(legacy)return legacy
   const envelope=parseStoredEnvelope(entry.raw)
-  const record=envelope&&(parseStrengthOutcome(envelope.recordRaw,entry.key)??parseMoccaOutcome(envelope.recordRaw,entry.key)??parseSwitchOutcome(envelope.recordRaw,entry.key))
+  const record=envelope&&(parseStrengthOutcome(envelope.recordRaw,entry.key)??parseMoccaOutcome(envelope.recordRaw,entry.key)??parseSwitchOutcome(envelope.recordRaw,entry.key)??parseSweetnessOutcome(envelope.recordRaw,entry.key))
   if(envelope&&record)return {...envelope,record}
 }
 type Parents={logs:BrewLog[];deleted:Record<string,number>;grinder:GrinderProfile['grinder']}
@@ -145,6 +146,7 @@ export async function classifyOutcomeEntry(entry:RawEntry,snapshot:Snapshot,subt
     const p=parents(snapshot),record=stored.record
     if(covered(p,record.pair.source)||covered(p,record.pair.child))return 'archived'
     if(stored.lifecycle==='dormant')return 'recovery'
+    if(record.version===6)return await verifySweetnessOutcome(stored.recordRaw,entry.key,snapshot,subtle)?'active':'recovery'
     if(record.version===5)return await verifySwitchOutcome(stored.recordRaw,entry.key,snapshot,subtle)?'active':'recovery'
     if(record.version===4)return await verifyMoccaOutcome(stored.recordRaw,entry.key,snapshot,subtle)?'active':'recovery'
     if(record.version===3)return await verifyStrengthOutcome(stored.recordRaw,entry.key,snapshot,subtle)?'active':'recovery'

@@ -27,9 +27,9 @@ export function savedDraftMatches(existing: BrewLog, draft: LogDraft): boolean {
   const { rating: _rating, taste: _taste, notes: _notes, ...sources } = actual.fields
   const comparable = { ...actual, fields: sources }
   if (stableJson(comparable) === stableJson(expected)) return true
-  // Pre-V5 Switch timer rows can match an already-committed draft without
+  // Pre-marker Switch and V60 timer rows can match an already-committed draft without
   // the new marker. No backfill; present but invalid markers still fail.
-  if (draft.method !== 'hario-switch' || !expected.fields?.waterSnapshot || Object.hasOwn(sources,'waterSnapshot')) return false
+  if ((draft.method !== 'hario-switch' && draft.method !== 'v60') || !expected.fields?.waterSnapshot || Object.hasOwn(sources,'waterSnapshot')) return false
   const { waterSnapshot: _legacy, ...legacyFields } = expected.fields
   return stableJson(comparable) === stableJson({ ...expected, fields: legacyFields })
 }
