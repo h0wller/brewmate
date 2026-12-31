@@ -1,12 +1,14 @@
 import {ShotFields} from './ShotFields'
-import {useId,useState} from 'react'
+import {useEffect,useId,useRef,useState} from 'react'
 import {reviewEspresso,type EspressoInput,type EspressoReview,type EspressoGoal,type StrengthChoice} from './review'
 import {evidenceForContextClaim} from '../../../experiments/enso-knowledge/knowledgeCore'
 import {EspressoTrialComparisonForm} from './EspressoTrialComparison'
 import {useEspressoShotSave} from './useEspressoShotSave'
+import {useShotReuse} from './useShotReuse'
 import './espresso.css'
 
 const format=(n:number,digits=1)=>n.toFixed(digits).replace('.',',')
+const exactOutput=(n:number)=>String(n).replace('.',',')
 const fields=[['dose','Фактическая доза, г'],['beverage','Масса напитка, г'],['seconds','Время пролива, с'],['tds','TDS рефрактометра, %']] as const
 const goals:ReadonlyArray<{value:EspressoGoal;label:string}>=[
   {value:'unknown',label:'Выбрать цель'},
@@ -27,14 +29,37 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
   const [values,setValues]=useState<Omit<EspressoInput,'now'>>({dose:'',beverage:'',seconds:'',tds:'',goal:'unknown',conditions:false,strength:'unknown'})
   const [result,setResult]=useState<EspressoReview|null>(null)
   const shot=useEspressoShotSave(values)
+  const memory=useShotReuse()
+  const selection=memory.snapshot?.selection
+  const memoryResult=useRef<HTMLParagraphElement>(null)
+  const memoryAnswer=memory.snapshot?.answer
+  useEffect(()=>{
+    // The chosen button disappears after an explicit answer.
+    if(memoryAnswer==='confirmed'||memoryAnswer==='skip')memoryResult.current?.focus()
+  },[memoryAnswer])
+  const ordinaryTrial=result?.kind==='trial'&&selection?.kind==='none'
+  const historical=result?.kind==='trial'&&selection?.kind==='candidate'?selection:null
+  const analysisMessage=result?.kind==='trial'&&!ordinaryTrial
+    ?selection?.kind==='blocked'?selection.message:memory.snapshot?.answer==='confirmed'
+      ?'Условия отмечены сопоставимыми. Прошлая оценка не доказывает текущий вкус.'
+      :memory.snapshot?.answer==='skip'?'Сопоставимость не подтверждена. Пока не меняй выход.':'Сначала проверь сопоставимость с прежней пробой; пока не меняй выход.'
+    :result?.message
+  function analyze(){
+    if(shot.fields.invalid)return
+    const review=reviewEspresso({...values,now:Date.now()})
+    if(review.kind==='trial')memory.analyze(review,shot.fields.context)
+    else memory.clear()
+    setResult(review)
+  }
+  async function saveSource(){await shot.save();memory.refreshCurrent()}
   function change<K extends keyof typeof values>(key:K,value:typeof values[K]){
-    setValues(previous=>({...previous,[key]:value,...(key==='conditions'||key==='strength'?{}:{conditions:false,strength:'unknown' as const})}));setResult(null)
+    setValues(previous=>({...previous,[key]:value,...(key==='conditions'||key==='strength'?{}:{conditions:false,strength:'unknown' as const})}));setResult(null);memory.clear()
   }
   return <div className="espresso-lab">
     <button type="button" className="link" onClick={onBack}>← Лаборатория</button>
     <h1>Эспрессо</h1>
     <p className="small">Разбор фактической чашки. Сохраняй реальные измерения явно; результат сравнения сохраняется отдельно.</p>
-    <form className="card espresso-form" aria-labelledby={id+'-input'} onSubmit={event=>{event.preventDefault();if(shot.fields.invalid)return;setResult(reviewEspresso({...values,now:Date.now()}))}}>
+    <form className="card espresso-form" aria-labelledby={id+'-input'} onSubmit={event=>{event.preventDefault();analyze()}}>
       <h2 id={id+'-input'}>Что получилось</h2>
       <p className="small">Введи реальные массы, не плановую воду. Время и TDS можно оставить пустыми.</p>
       <ShotFields onEdit={()=>change('conditions',false)} fields={shot.fields} disabled={shot.busy||!!shot.saved}/>
@@ -72,23 +97,40 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
             {result.ey!==null&&<><dt>Расчётный EY</dt><dd>{format(result.ey)} %</dd></>}
           </dl>}
         {result.ey!==null&&<p className="small">EY не показывает причину вкуса или равномерность пролива.</p>}
-        <p>{result.message}</p>
-        {result.kind==='trial'&&<>
+        <p>{analysisMessage}</p>
+        {ordinaryTrial&&<>
           <p>Выход <strong>{format(result.baselineG)} г</strong> → <strong>{format(result.targetG)} г</strong></p>
           <p>Доза {format(result.doseG)} г, помол и остальные условия без изменений. Время — результат пробы, а не второй целевой параметр.</p>
           <p className="small">Сравни неприятную резкость и приятные свойства обеих чашек при похожей температуре. Если резкость не уменьшилась или приятный вкус пропал, гипотеза не подтверждена.</p>
         </>}
-        {(result.kind==='trial'||result.kind==='control')&&evidence&&<details><summary>Почему так?</summary>
+        {(ordinaryTrial||result.kind==='control')&&evidence&&<details><summary>Почему так?</summary>
           <p className="small">{evidence.claim.finding} {evidence.claim.scope} {evidence.claim.limits} {result.kind==='trial'&&'Выход в этой пробе — небольшой эксперимент BrewMate, а не рекомендованное авторами число.'}</p>
           {Object.values(evidence.sources).map(source=><p key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer">{source.authors} · {source.title}</a></p>)}
         </details>}
       </>}
     </div>
+    {historical&&<section className="card espresso-result" aria-label="Предыдущая сопоставимая проба эспрессо">
+      <h2>Личный опыт</h2>
+      <p>В журнале есть предыдущая проба для этой цели.</p>
+      {memory.snapshot?.answer==='pending'?<>
+        <p>Это новая чашка, подготовка та же и температура дегустации сопоставима с предыдущей пробой?</p>
+        <button type="button" className="btn" onClick={()=>memory.answer('confirmed')}>Да, сопоставимы</button>
+        <button type="button" className="btn secondary" onClick={()=>memory.answer('skip')}>Не знаю</button>
+        <button type="button" className="btn secondary" onClick={()=>memory.answer('skip')}>Пропустить</button>
+      </>:memory.snapshot?.answer==='confirmed'?<>
+        <p ref={memoryResult} tabIndex={-1}>В прошлой пробе резкость уменьшилась, приятные свойства сохранились.</p>
+        <p className="small">Фактические выходы прошлой пары: {exactOutput(historical.sourceG)} и {exactOutput(historical.targetG)} г.</p>
+        <p>{historical.action==='hold'
+          ?<>Можно оставить выход {exactOutput(historical.targetG)} г и заново оценить вкус.</>
+          :<>Для следующей чашки попробуй только уже испытанный выход {exactOutput(historical.targetG)} г, если готов изменить крепость.</>}</p>
+        <p className="small">Текущий вкус может отличаться. Это твоя прежняя оценка, а не гарантия; остальное не меняй. Сравни резкость и приятные свойства.</p>
+      </>:<p ref={memoryResult} tabIndex={-1}>Сопоставимость не подтверждена: пока не меняй выход, повтори контроль.</p>}
+    </section>}
     {result&&result.ratio!==null&&shot.canSave&&<section className="card espresso-result" aria-label="Сохранение исходной чашки">
-      {!shot.saved?<button type="button" className="btn secondary" disabled={shot.busy} onClick={()=>void shot.save()}>{shot.busy?'Сохраняю…':'Сохранить исходную чашку'}</button>:
+      {!shot.saved?<button type="button" className="btn secondary" disabled={shot.busy} onClick={()=>void saveSource()}>{shot.busy?'Сохраняю…':'Сохранить исходную чашку'}</button>:
         <><p role="status">Исходная чашка сохранена.</p><button type="button" className="btn secondary" onClick={onOpenJournal}>Открыть журнал</button></>}
       {shot.error&&<p role="status">{shot.error}</p>}
     </section>}
-    {result?.kind==='trial'&&<EspressoTrialComparisonForm baseline={result} sourceContext={shot.fields.context} sourceShot={shot.saved} onOpenJournal={onOpenJournal}/>}
+    {ordinaryTrial&&<EspressoTrialComparisonForm baseline={result} sourceContext={shot.fields.context} sourceShot={shot.saved} onOpenJournal={onOpenJournal}/>}
   </div>
 }

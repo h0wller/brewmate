@@ -1,0 +1,63 @@
+import {describe,expect,it} from 'vitest'
+import {appendOutcome,appendShot,type EspressoShotV1} from './shotJournal'
+import {pairWitness,type ShotOutcome} from './shotOutcome'
+import {type ShotContext} from './shotContext'
+import {reviewEspresso} from './review'
+import {selectShotReuse} from './shotReuse'
+const context:ShotContext={version:1,lot:{id:'lot',name:'Кения',createdAt:1,roastDate:'2026-10-10'},
+  water:{id:'w',name:'Своя вода',gh:60,alkalinity:30},
+  grind:{grinder:{id:'eureka-drogheria',label:'Моя Drogheria',profileId:'01234567-1234-4321-8123-456789abcdef'},setting:'6.1'},
+  machine:'M',basket:'B',temperatureC:93,pressureBar:9}
+const source:EspressoShotV1={id:'a',recordedAt:100,source:'user_reported',doseG:15.5,beverageG:33.8,seconds:25,tdsPercent:9.76,context}
+const child:EspressoShotV1={id:'b',recordedAt:200,source:'user_reported',doseG:15.5,beverageG:35.4,seconds:25,tdsPercent:9.2,context,
+  trialOf:{contract:'espresso-output-v1',shotId:'a',recordedAt:100,expectedOutputG:35.5}}
+const outcome=(a:EspressoShotV1,b:EspressoShotV1,sharpness:ShotOutcome['sharpness']='less',pleasant:ShotOutcome['pleasant']='preserved'):ShotOutcome=>
+  ({version:1,childId:b.id,pair:pairWitness(a,b)!,goal:'sharp',preparationAndTastingConfirmed:true,onlyOutputChanged:true,sharpness,pleasant})
+const withPair=(raw:string|null,a=source,b=child,sharpness:ShotOutcome['sharpness']='less',pleasant:ShotOutcome['pleasant']='preserved')=>
+  appendOutcome(appendShot(appendShot(raw,a),b),outcome(a,b,sharpness,pleasant))
+const positive=()=>withPair(null)
+const select=(raw:string|null,out=35.4,c:ShotContext|undefined=context,dose=15.5,now=400)=>{
+  const trial=reviewEspresso({dose:String(dose),beverage:String(out),seconds:'25',tds:'9.2',goal:'sharp',conditions:true,strength:'allow',now})
+  if(trial.kind!=='trial')throw Error('expected numerical baseline')
+  return selectShotReuse(raw,trial,c,now)
+}
+describe('espresso personal historical selection is fail closed',()=>{
+  it('uses the exact tried actual yield, not the original offered number or another increment',()=>{
+    const raw=positive()
+    expect(select(raw)).toMatchObject({kind:'candidate',action:'hold',sourceG:33.8,targetG:35.4})
+    expect(select(raw,33.8)).toMatchObject({kind:'candidate',action:'repeat',targetG:35.4})
+    expect(select(raw,35.5).kind).toBe('blocked')
+    expect(select(raw,33.8,context,16).kind).toBe('none')
+    expect(select(raw,35.4,context,15.5,200).kind).toBe('blocked')
+    expect(select(withPair(null,source,{...child,recordedAt:100})).kind).toBe('blocked')
+  })
+  it('no stored verdict gives ordinary guidance, not personal memory',()=>{
+    expect(select(appendShot(appendShot(null,source),child)).kind).toBe('none')
+    expect(select(null).kind).toBe('none')
+  })
+  it('changed or missing context never matches; missing comparable evidence is control',()=>{
+    const raw=positive()
+    for(const c of [{...context,lot:{...context.lot!,id:'lot2'}},{...context,water:{...context.water!,gh:80}},
+      {...context,grind:{...context.grind!,setting:'6.2'}},{...context,grind:{...context.grind!,grinder:{...context.grind!.grinder,profileId:'01234567-1234-4321-8123-456789abcdee'}}},
+      {...context,machine:'X'},{...context,basket:'Y'},{...context,temperatureC:94},{...context,pressureBar:8}]){
+      expect(select(raw,33.8,c).kind).toBe('none')
+    }
+    expect(select(raw,33.8,{version:1,lot:context.lot}).kind).toBe('blocked')
+    const trial=reviewEspresso({dose:'15.5',beverage:'33.8',seconds:'25',tds:'9.2',goal:'sharp',conditions:true,strength:'allow',now:400})
+    if(trial.kind!=='trial')throw Error('expected trial')
+    expect(selectShotReuse(raw,trial,undefined,400).kind).toBe('blocked')
+  })
+  it('negative verdict and competing target are not advice',()=>{
+    for(const sharpness of ['same','more'] as const)expect(select(withPair(null,source,child,sharpness)).kind).toBe('blocked')
+    expect(select(withPair(null,source,child,'less','lost')).kind).toBe('blocked')
+    const second={...child,id:'b2',beverageG:35.2,recordedAt:250}
+    expect(select(withPair(positive(),source,second)).kind).toBe('blocked')
+    expect(select(withPair(positive(),source,second,'more')).kind).toBe('blocked')
+  })
+  it('stale anchors, damaged witness, malformed storage never advise',()=>{
+    const original=JSON.parse(positive())
+    original.shots[0].seconds=26
+    expect(select(JSON.stringify(original)).kind).toBe('blocked')
+    expect(select('broken').kind).toBe('blocked')
+  })
+})
