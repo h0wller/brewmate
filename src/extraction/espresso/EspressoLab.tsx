@@ -34,7 +34,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
     <button type="button" className="link" onClick={onBack}>← Лаборатория</button>
     <h1>Эспрессо</h1>
     <p className="small">Разбор фактической чашки. Сохраняй реальные измерения явно; оценка вкуса пока временная.</p>
-    <form className="card espresso-form" aria-labelledby={id+'-input'} onSubmit={event=>{event.preventDefault();setResult(reviewEspresso({...values,now:Date.now()}))}}>
+    <form className="card espresso-form" aria-labelledby={id+'-input'} onSubmit={event=>{event.preventDefault();if(shot.fields.invalid)return;setResult(reviewEspresso({...values,now:Date.now()}))}}>
       <h2 id={id+'-input'}>Что получилось</h2>
       <p className="small">Введи реальные массы, не плановую воду. Время и TDS можно оставить пустыми.</p>
       <ShotFields onEdit={()=>change('conditions',false)} fields={shot.fields} disabled={shot.busy||!!shot.saved}/>
@@ -61,7 +61,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
         </label>
         <p className="small">То же зерно, вода, дозировка, помол, корзина, давление, температура и подготовка таблетки.</p>
       </>}
-      <button className="btn" type="submit">Разобрать чашку</button>
+      <button className="btn" type="submit" disabled={shot.fields.invalid}>Разобрать чашку</button>
     </form>
     <div role="status" className={result?'card espresso-result':undefined}>
       {result&&<>
