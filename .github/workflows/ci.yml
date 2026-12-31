@@ -64,7 +64,11 @@ jobs:
 
   browser-e2e-core:
     runs-on: ubuntu-latest
-    # Keep the native OFF browser suite within its own budget.
+    # Shard by file on isolated runners; keep workers: 1 and fullyParallel: false.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -75,6 +79,7 @@ jobs:
           node-version: 22
           cache: npm
       - name: Review bean glossary against target revision
+        if: matrix.shard == 1
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -89,12 +94,12 @@ jobs:
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
       - name: Run browser lifecycle and PWA update tests
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/2
       - name: Upload browser traces and failure artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-browser-evidence
+          name: playwright-browser-evidence-${{ matrix.shard }}
           path: |
             test-results/
             playwright-report/
