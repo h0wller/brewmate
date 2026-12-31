@@ -2,7 +2,7 @@ import {stableJson} from '../../sync/merge'
 import {contextConflict,type ShotContext} from './shotContext'
 import {sameGrinderProfile} from '../../grinders/grind'
 import {readJournal,type EspressoShotV1} from './shotJournal'
-import {pairWitness} from './shotOutcome'
+import {completeShotContext,pairWitness} from './shotOutcome'
 import type {EspressoReview} from './review'
 
 export type NumericalTrial=Extract<EspressoReview,{kind:'trial'}>
@@ -49,4 +49,25 @@ export function repeatStart(raw:string|null,shot:EspressoShotV1,pair:string,curr
   const choice=selectShotReuse(raw,{doseG:shot.doseG,baselineG:shot.beverageG},current,now)
   if(choice.kind!=='candidate'||choice.action!=='hold'||choice.pair!==pair)return null
   return {doseG:shot.doseG,outputG:choice.targetG}
+}
+
+// Restore only values whose saved snapshots still match the current profiles
+// exactly. Changed, removed or incomplete values stay empty for the user.
+export type RepeatProfiles={
+  lots?:NonNullable<ShotContext['lot']>[]
+  waters?:NonNullable<ShotContext['water']>[]
+  grind?:ShotContext['grind']
+}
+export type RepeatPrefill={lot:string;water:string;setting:string;
+  lotMismatch:boolean;waterMismatch:boolean;grinderMismatch:boolean;settingMismatch:boolean}
+export function repeatPrefill(shot:Pick<EspressoShotV1,'context'>,profiles:RepeatProfiles|null|undefined):RepeatPrefill{
+  const c=shot.context
+  const lot=c?.lot&&profiles?.lots?.find(l=>stableJson(l)===stableJson(c.lot))
+  const water=c?.water&&profiles?.waters?.find(w=>stableJson(w)===stableJson(c.water))
+  const grinder=!!(c?.grind&&profiles?.grind&&sameGrinderProfile(c.grind.grinder,profiles.grind.grinder)&&
+    stableJson(profiles.grind)===stableJson({...c.grind,setting:undefined}))
+  const setting=grinder&&completeShotContext(c)&&c?.grind?.setting?c.grind.setting:''
+  return {lot:lot?.id??'',water:water?.id??'',setting,
+    lotMismatch:!!c?.lot&&!lot,waterMismatch:!!c?.water&&!water,
+    grinderMismatch:!!c?.grind&&!grinder,settingMismatch:!!c?.grind?.setting&&!setting}
 }
