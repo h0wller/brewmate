@@ -1,4 +1,6 @@
 import {ShotFields} from './ShotFields'
+import {ShotStopwatch} from './ShotStopwatch'
+import {useShotStopwatch} from './useShotStopwatch'
 import {useEffect,useId,useRef,useState} from 'react'
 import {reviewEspresso,type EspressoInput,type EspressoReview,type EspressoGoal,type StrengthChoice} from './review'
 import {evidenceForContextClaim} from '../../../experiments/enso-knowledge/knowledgeCore'
@@ -44,8 +46,9 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
       ?'Условия отмечены сопоставимыми. Прошлая оценка не доказывает текущий вкус.'
       :memory.snapshot?.answer==='skip'?'Сопоставимость не подтверждена. Пока не меняй выход.':'Сначала проверь сопоставимость с прежней пробой; пока не меняй выход.'
     :result?.message
+  const stopwatch=useShotStopwatch(()=>{setResult(null);memory.clear()},seconds=>change('seconds',seconds))
   function analyze(){
-    if(shot.fields.invalid)return
+    if(shot.fields.invalid||stopwatch.running)return
     const review=reviewEspresso({...values,now:Date.now()})
     if(review.kind==='trial')memory.analyze(review,shot.fields.context)
     else memory.clear()
@@ -65,7 +68,8 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
       <ShotFields onEdit={()=>change('conditions',false)} fields={shot.fields} disabled={shot.busy||!!shot.saved}/>
       {fields.map(([key,label])=><div key={key} className="espresso-field">
         <label htmlFor={id+key}>{label}</label>
-        <input id={id+key} className="input" type="text" inputMode="decimal" name={key} autoComplete="off" value={values[key]} onChange={event=>change(key,event.target.value)}/>
+        <input id={id+key} className="input" type="text" inputMode="decimal" name={key} autoComplete="off" value={values[key]} disabled={key==='seconds'&&stopwatch.running} onChange={event=>change(key,event.target.value)}/>
+        {key==='seconds'&&<ShotStopwatch timer={stopwatch} disabled={shot.busy}/>}
       </div>)}
       <div className="espresso-field">
         <label htmlFor={id+'-goal'}>Цель</label>
@@ -86,7 +90,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
         </label>
         <p className="small">То же зерно, вода, дозировка, помол, корзина, давление, температура и подготовка таблетки.</p>
       </>}
-      <button className="btn" type="submit" disabled={shot.fields.invalid}>Разобрать чашку</button>
+      <button className="btn" type="submit" disabled={shot.fields.invalid||stopwatch.running}>Разобрать чашку</button>
     </form>
     <div role="status" className={result?'card espresso-result':undefined}>
       {result&&<>
