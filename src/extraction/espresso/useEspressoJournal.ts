@@ -1,11 +1,11 @@
 import {useEffect,useState} from 'react'
-import {readEspressoShots,ESPRESSO_SHOTS_KEY} from './shotJournalStorage'
-import type {EspressoShotV1} from './shotJournal'
-export type EspressoJournalState={shots:EspressoShotV1[];unreadable:boolean}
+import {ESPRESSO_SHOTS_KEY} from './shotJournalStorage'
+import {readJournal} from './shotJournal'
+export type EspressoJournalState=ReturnType<typeof readJournal>&{unreadable:boolean}
 function read():EspressoJournalState{
-  if(typeof window==='undefined')return {shots:[],unreadable:false}
-  try{return {shots:readEspressoShots(),unreadable:false}}
-  catch{return {shots:[],unreadable:true}}
+  if(typeof window==='undefined')return {shots:[],outcomes:[],unreadable:false}
+  try{return {...readJournal(localStorage.getItem(ESPRESSO_SHOTS_KEY)),unreadable:false}}
+  catch{return {shots:[],outcomes:[],unreadable:true}}
 }
 export function useEspressoJournal(){
   const [state,setState]=useState(read)

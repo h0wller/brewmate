@@ -1,3 +1,5 @@
+import {outcomeDraft} from './shotOutcome'
+import {saveOutcome} from './shotJournalStorage'
 import {contextConflict,type ShotContext} from './shotContext'
 import {ShotFields} from './ShotFields'
 import {useId,useState} from 'react'
@@ -16,6 +18,8 @@ export function EspressoTrialComparisonForm({baseline,sourceShot,sourceContext,o
   const [result,setResult]=useState<EspressoTrialComparison|null>(null)
   const shot=useEspressoShotSave(values,sourceShot?{contract:'espresso-output-v1',shotId:sourceShot.id,recordedAt:sourceShot.recordedAt,expectedOutputG:baseline.targetG}:undefined)
   const conflict=shot.fields.invalid||contextConflict(sourceContext,shot.fields.context)
+  const draft=sourceShot&&shot.saved&&!conflict&&result&&['supported','not-supported'].includes(result.kind)
+    ?outcomeDraft(sourceShot,shot.saved,values):null
   function change<K extends keyof typeof values>(key:K,value:typeof values[K]){
     const facts=key==='dose'||key==='beverage'||key==='seconds'||key==='tds'
     setValues(previous=>({...previous,[key]:value,...(facts?{conditions:false,sharpness:null,pleasant:null}:{})}))
@@ -53,7 +57,7 @@ export function EspressoTrialComparisonForm({baseline,sourceShot,sourceContext,o
           {baseline.seconds!==null&&result.seconds!==null&&<><dt>Время</dt><dd>{format(baseline.seconds)} → {format(result.seconds)} с</dd></>}
         </dl>}
         <p>{result.message}</p>
-        <p className="small">Оценка вкуса временная, в память Enso не записана.</p>
+        {!draft&&<p className="small">Оценка временная. Для записи нужны две сохранённые чашки с полными одинаковыми условиями и обе оценки вкуса.</p>}
       </>}
     </div>
     {result&&result.actualOutputG!==null&&shot.canSave&&<section className="espresso-save" aria-label="Сохранение пробной чашки">
@@ -62,5 +66,33 @@ export function EspressoTrialComparisonForm({baseline,sourceShot,sourceContext,o
         <button type="button" className="btn secondary" disabled={shot.busy} onClick={()=>void shot.save()}>{shot.busy?'Сохраняю…':'Сохранить пробную чашку'}</button>}
       {shot.error&&<p role="status">{shot.error}</p>}
     </section>}
+    {draft&&<OutcomeConsent key={JSON.stringify(draft)} draft={draft}/>}
   </details>
+}
+
+function OutcomeConsent({draft}:{draft:NonNullable<ReturnType<typeof outcomeDraft>>}){
+  const [goal,setGoal]=useState(false)
+  const [preparation,setPreparation]=useState(false)
+  const [output,setOutput]=useState(false)
+  const [busy,setBusy]=useState(false)
+  const [saved,setSaved]=useState(false)
+  const [error,setError]=useState('')
+  async function save(){
+    if(!goal||!preparation||!output||busy||saved)return
+    setBusy(true)
+    try{
+      await saveOutcome({...draft,version:1,goal:'sharp',preparationAndTastingConfirmed:true,onlyOutputChanged:true})
+      setSaved(true)
+    }catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить результат.')}
+    finally{setBusy(false)}
+  }
+  if(saved)return <p role="status">Результат сравнения сохранён.</p>
+  return <fieldset className="espresso-choices" disabled={busy}>
+    <legend>Записать результат этой пары?</legend>
+    <label className="espresso-check"><input type="checkbox" checked={goal} onChange={e=>setGoal(e.target.checked)}/>В исходной чашке мешала резкость, хотел её уменьшить</label>
+    <label className="espresso-check"><input type="checkbox" checked={preparation} onChange={e=>setPreparation(e.target.checked)}/>Подготовка одинакова, сравнивал при похожей температуре чашек</label>
+    <label className="espresso-check"><input type="checkbox" checked={output} onChange={e=>setOutput(e.target.checked)}/>Изменил только выход напитка</label>
+    <button type="button" className="btn" disabled={!goal||!preparation||!output} onClick={()=>void save()}>Сохранить результат сравнения</button>
+    {error&&<p role="alert">{error}</p>}
+  </fieldset>
 }

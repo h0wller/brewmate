@@ -14,7 +14,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
   if(!state.unreadable&&!state.shots.length)return null
   return <section className="espresso-journal" aria-labelledby={id+'-heading'}>
     <h2 id={id+'-heading'}>Эспрессо</h2>
-    <p className="small">Ручные измерения. Локальные записи включаются в полную резервную копию. Оценки вкуса пока не сохраняются.</p>
+    <p className="small">Ручные измерения. Локальные записи включаются в полную резервную копию. Результат сравнения сохраняется отдельно по подтверждению.</p>
     {state.unreadable?<div className="card espresso-result">
       <p role="status">Журнал эспрессо не удалось прочитать. Не перезаписываем данные.</p>
       <button type="button" className="btn secondary" onClick={()=>{try{
@@ -24,6 +24,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
       }catch{setError('Не удалось скачать исходные данные.')}}}>Скачать исходные данные</button>
       {error&&<p role="status">{error}</p>}
     </div>:state.shots.slice().sort((a,b)=>b.recordedAt-a.recordedAt).map(shot=>{
+      const verdict=state.outcomes.find(o=>o.childId===shot.id)
       const c=shot.context
       const stats=shotStats(shot),source=shot.trialOf&&state.shots.find(s=>s.id===shot.trialOf?.shotId)
       return <details key={shot.id} className="card espresso-result">
@@ -43,6 +44,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
           <div>Машина · {c.machine??'—'} · Корзина · {c.basket??'—'}</div>
           <div>Температура · {c.temperatureC?c.temperatureC+' °C':'—'} · Давление · {c.pressureBar?c.pressureBar+' бар':'—'}</div>
         </div>}
+        {verdict&&<p>Цель — меньше резкости. Резкость {{less:'уменьшилась',same:'не изменилась',more:'усилилась'}[verdict.sharpness]}, приятные свойства {verdict.pleasant==='preserved'?'сохранились':'стали хуже'}.</p>}
         {source&&<p className="small">Проба исходной чашки {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Предложенный выход {format(shot.trialOf!.expectedOutputG)} г. Связь не подтверждает одинаковые условия.</p>}
         <p className="small">Введено пользователем · время записи, не время заваривания.</p>
       </details>

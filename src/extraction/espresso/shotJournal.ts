@@ -1,3 +1,4 @@
+import {validateOutcomes,type ShotOutcome} from './shotOutcome'
 import {checkedContext,type ShotContext} from './shotContext'
 import {inspectRawJsonFidelity} from '../../rawJsonInspection'
 import {calculateCupExtraction} from '../measurement'
@@ -71,15 +72,20 @@ function validateShots(shots:unknown[]):EspressoShotV1[]{
   return out
 }
 
-export function parseShotJournal(raw:string|null):EspressoShotV1[]{
-  if(raw===null)return []
+export function readJournal(raw:string|null):{shots:EspressoShotV1[];outcomes:ShotOutcome[]}{
+  if(raw===null)return {shots:[],outcomes:[]}
   if(inspectRawJsonFidelity(raw)!=='ok')throw invalid()
   const value:unknown=JSON.parse(raw)
-  if(!record(value)||!exact(value,['version','shots'])||!Array.isArray(value.shots))throw invalid()
+  if(!record(value)||!Array.isArray(value.shots))throw invalid()
   const shots=validateShots(value.shots)
-  if(value.version!==journalVersion(shots))throw invalid()
-  return shots
+  if(value.version===3){
+    if(!exact(value,['version','shots','outcomes'])||!Array.isArray(value.outcomes)||!value.outcomes.length)throw invalid()
+    return {shots,outcomes:validateOutcomes(shots,value.outcomes)}
+  }
+  if(!exact(value,['version','shots'])||value.version!==journalVersion(shots))throw invalid()
+  return {shots,outcomes:[]}
 }
+export const parseShotJournal=(raw:string|null)=>readJournal(raw).shots
 
 export function prepareShot(input:{dose:string;beverage:string;seconds:string;tds:string},id:string,recordedAt:number,trialOf?:EspressoShotV1['trialOf'],context?:ShotContext):EspressoShotV1{
   const review=reviewEspresso({...input,goal:'unknown',conditions:false,strength:'unknown',now:recordedAt})
@@ -87,28 +93,45 @@ export function prepareShot(input:{dose:string;beverage:string;seconds:string;td
   return canonicalShot({id,recordedAt,source:'user_reported',doseG:Number(input.dose.trim().replace(',','.')),beverageG:Number(input.beverage.trim().replace(',','.')),seconds:review.seconds,tdsPercent:review.tds,...(trialOf?{trialOf}:{}),...(context?{context}:{})})
 }
 const journalVersion=(shots:EspressoShotV1[])=>shots.some(s=>s.context)?2:1
-const encode=(shots:EspressoShotV1[])=>JSON.stringify({version:journalVersion(shots),shots})
+const encode=(shots:EspressoShotV1[],outcomes:ShotOutcome[])=>JSON.stringify(outcomes.length
+  ?{version:3,shots,outcomes}:{version:journalVersion(shots),shots})
+
+function combine(local:ShotOutcome[],incoming:ShotOutcome[]){
+  const map=new Map(local.map(o=>[o.childId,o]))
+  for(const item of incoming){
+    const prior=map.get(item.childId)
+    if(prior&&JSON.stringify(prior)!==JSON.stringify(item))throw Error('Для этой пары уже сохранён другой результат.')
+    map.set(item.childId,item)
+  }
+  return [...map.values()]
+}
+export function appendOutcome(raw:string|null,entry:ShotOutcome){
+  const {shots,outcomes}=readJournal(raw)
+  const next=combine(outcomes,validateOutcomes(shots,[entry]))
+  return next.length===outcomes.length?raw!:encode(shots,next)
+}
 const equal=(a:EspressoShotV1,b:EspressoShotV1)=>JSON.stringify(a)===JSON.stringify(b)
 /** Exact immutable retry is a no-op, divergent reuse is refused. */
 export function appendShot(raw:string|null,entry:EspressoShotV1):string{
-  const local=parseShotJournal(raw),shot=canonicalShot(entry)
+  const {shots:local,outcomes}=readJournal(raw),shot=canonicalShot(entry)
   const existing=local.find(s=>s.id===shot.id)
   if(existing){if(!equal(existing,shot))throw conflict();return raw!}
-  return encode(validateShots([...local,shot]))
+  return encode(validateShots([...local,shot]),outcomes)
 }
 /** Legacy absence means leave intact, never delete local measurements.
  * Validate complete snapshots and all shared IDs before returning a merge. */
 export function mergeShotJournals(localRaw:string|null,incomingRaw:string|null):string|null{
-  const local=parseShotJournal(localRaw)
+  const {shots:local,outcomes}=readJournal(localRaw)
   if(incomingRaw===null)return localRaw
-  const incoming=parseShotJournal(incomingRaw),known=new Map(local.map(s=>[s.id,s]))
+  const {shots:incoming,outcomes:extra}=readJournal(incomingRaw),known=new Map(local.map(s=>[s.id,s]))
   const added:EspressoShotV1[]=[]
   for(const shot of incoming){
     const old=known.get(shot.id)
     if(old){if(!equal(old,shot))throw conflict()}
     else {known.set(shot.id,shot);added.push(shot)}
   }
-  if(!added.length)return localRaw
+  const merged=combine(outcomes,extra)
+  if(!added.length&&merged.length===outcomes.length)return localRaw
   if(localRaw===null)return incomingRaw
-  return encode(validateShots([...local,...added]))
+  return encode(validateShots([...local,...added]),merged)
 }

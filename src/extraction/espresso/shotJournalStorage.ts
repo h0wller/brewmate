@@ -1,5 +1,6 @@
+import type {ShotOutcome} from './shotOutcome'
 import {assertJournalMutationHeld,withJournalMutation} from '../../journalMutation'
-import {appendShot,mergeShotJournals,parseShotJournal,type EspressoShotV1} from './shotJournal'
+import {appendOutcome,appendShot,mergeShotJournals,parseShotJournal,type EspressoShotV1} from './shotJournal'
 
 export const ESPRESSO_SHOTS_KEY='brewmate.espresso-shots.v1'
 const changed=()=>new Error('Журнал эспрессо изменился. Повторите действие; исходные данные сохранены.')
@@ -56,4 +57,12 @@ export function planEspressoRestore(before:string|null,incoming:string|null,stor
   const next=mergeShotJournals(before,incoming)
   if(next===null||next===before)return null
   return ()=>{try{return commit(before,next,storage)}catch{return false}}
+}
+
+export function saveOutcome(entry:ShotOutcome){
+  return withEspressoShotGate(()=>withJournalMutation(()=>{
+    const before=localStorage.getItem(ESPRESSO_SHOTS_KEY)
+    const next=appendOutcome(before,entry)
+    if(!commit(before,next,localStorage))throw Error('Запись результата не подтверждена.')
+  }))
 }

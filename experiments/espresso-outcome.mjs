@@ -1,5 +1,5 @@
-// Standalone expected RED. BM_CHROMIUM_PATH=/usr/bin/chromium node experiments/espresso-outcome-red.mjs <local-origin>
-// Future gate: explicitly reconfirm the original unpleasant sharpness and goal,
+// Standalone regression. BM_CHROMIUM_PATH=/usr/bin/chromium node experiments/espresso-outcome.mjs <local-origin>
+// Save gate: explicitly reconfirm the original unpleasant sharpness and goal,
 // same preparation and tasting temperature. Re-read both immutable anchors and
 // full context before commit. Missing or changed facts cannot qualify the pair.
 // A third independent matching shot may test repeatability only. Never advance
@@ -93,7 +93,71 @@ try{
   assert.equal(file.espressoShots,saved[key])
   assert.deepEqual(await bytes(),saved)
   console.log('PASS unknown + no automatic verdict, linked V2 pair, identical V5 bytes')
-  await page.getByText(/Оценка вкуса временная/).waitFor()
-  console.log('Current controls:',await page.locator('.espresso-compare button:visible').allTextContents())
-  assert.equal(await button('Сохранить результат сравнения').count(),1,'RED: no explicit espresso verdict save action')
+  const save=button('Сохранить результат сравнения')
+  assert.equal(await save.count(),1,'Missing explicit espresso verdict save action')
+  assert(await save.isDisabled())
+  await page.getByLabel(/В исходной чашке/).check()
+  await page.getByLabel(/Подготовка одинакова/).check()
+  assert(await save.isDisabled())
+  assert.deepEqual(await bytes(),saved)
+  await page.getByLabel(/Изменил только выход/).check()
+  // Simulate a replacement after confirmation in the other tab.
+  const stale=JSON.stringify({version:2,shots:[{...a,seconds:24},b]})
+  const replace=value=>settings.evaluate(({key,value})=>localStorage.setItem(key,value),{key,value})
+  await replace(stale)
+  await save.click()
+  await page.getByText(/не соответствует сохранённым чашкам/).waitFor()
+  assert.equal((await bytes())[key],stale)
+  await replace(saved[key])
+  await save.click()
+  await page.getByText('Результат сравнения сохранён.').waitFor()
+  const raw=(await bytes())[key]
+  const journal=JSON.parse(raw)
+  assert.equal(journal.version,3)
+  assert.deepEqual(journal.shots,shots)
+  assert.equal(journal.outcomes.length,1)
+  assert.equal(journal.outcomes[0].sharpness,'less')
+  assert.equal(journal.outcomes[0].pleasant,'preserved')
+  const next=settings.waitForEvent('download')
+  await settings.getByRole('button',{name:'Скачать копию',exact:true}).click()
+  const path=await (await next).path()
+  const full=JSON.parse(await readFile(path,'utf8'))
+  assert.equal(full.version,5)
+  assert.equal(full.espressoShots,raw)
+  const dest=await browser.newPage({baseURL:origin.origin})
+  await dest.goto('/#/settings')
+  const region=dest.getByRole('region',{name:'Резервная копия'})
+  await region.waitFor()
+  await dest.evaluate(({key,a})=>localStorage.setItem(key,JSON.stringify({version:2,shots:[a]})),{key,a})
+  for(let i=0;i<2;i++){
+    await dest.reload()
+    await region.locator('input[type=file]').setInputFiles(path)
+    await region.getByRole('status').filter({hasText:'Импорт завершён'}).waitFor()
+    assert.deepEqual(JSON.parse((await dest.evaluate(k=>localStorage.getItem(k),key))),journal)
+  }
+  const conflict=structuredClone(journal)
+  conflict.outcomes[0].pleasant='lost'
+  const prior=await dest.evaluate(()=>Object.fromEntries(Object.entries(localStorage)))
+  const audit=await dest.evaluateHandle(()=>{
+    const writes=[]
+    for(const method of ['setItem','removeItem','clear']){
+      const original=Storage.prototype[method]
+      Storage.prototype[method]=function(...args){
+        if(this===localStorage)writes.push(method)
+        return original.apply(this,args)
+      }
+    }
+    return writes
+  })
+  await region.locator('input[type=file]').setInputFiles({name:'conflict.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify({...full,espressoShots:JSON.stringify(conflict)}))})
+  await region.getByRole('status').filter({hasText:'уже сохранён другой результат'}).waitFor()
+  assert.deepEqual(await audit.jsonValue(),[])
+  assert.deepEqual(await dest.evaluate(()=>Object.fromEntries(Object.entries(localStorage))),prior)
+  console.log('PASS second-tab stale refusal and conflicting V5 zero writes')
+  await dest.goto('/#/journal')
+  await dest.reload()
+  await dest.locator('.espresso-journal summary').filter({hasText:'35,5'}).click()
+  await dest.getByText(/Резкость уменьшилась, приятные свойства сохранились/).waitFor()
+  console.log('PASS consent, immutable shots, V5 transfer, merge, retry, reload')
 }finally{await browser.close()}
