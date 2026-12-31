@@ -13,7 +13,7 @@ import { SavedExtractionComparison } from './extraction/SavedExtractionCompariso
 import { canRepeatStoredPlan, loadRecipeListSnapshot, readJournalForBackup, readStoredDeleted, uid } from './storage'
 import { dryTemperatureReview, strengthDoseReview, sweetnessTemperatureReview, temperatureReview } from './brewlog/temperatureReview'
 import { actualCupWater } from './brewlog/actualWater'
-import { moccamasterStrengthReview } from './brewlog/moccamasterStrengthReview'
+import { moccamasterStrengthReview, switchStrengthReview } from './brewlog/moccamasterStrengthReview'
 import { readMoccaStrengthHistory, verifyMoccaStrengthHistory, saveMoccaStrengthOutcome } from './brewlog/moccamasterStrengthOutcomeStorage'
 import { captureOutcomeSnapshot, freshOutcomeComparison } from './brewlog/backupTemperatureOutcomes'
 import { historicalDryTemperatureOutcome, historicalTemperatureOutcome, outcomeAnchor, saveDryTemperatureOutcome, saveTemperatureOutcome, readStrengthHistory, verifyStrengthHistory, saveStrengthOutcome } from './brewlog/temperatureOutcomeStorage'
@@ -248,7 +248,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         setExperimentPick(undefined)
         setGuidedGrind('')
         setConfirmedSameGrinder(false)
-      } else if (event.key.startsWith('brewmate.temperature-outcome.') || event.key === EXTRACTION_RECORDS_KEY || ['brewmate.recipes.v1','brewmate.beans.v1','brewmate.water-profiles.v1'].includes(event.key) || (log.method==='moccamaster'&&(event.key===GRINDER_KEY||event.key.startsWith('brewmate.trial-source.v1.')||event.key.startsWith('brewmate.decision.v1.'))) || (observationKey && (
+      } else if (event.key.startsWith('brewmate.temperature-outcome.') || event.key === EXTRACTION_RECORDS_KEY || ['brewmate.recipes.v1','brewmate.beans.v1','brewmate.water-profiles.v1'].includes(event.key) || ((log.method==='moccamaster'||log.method==='hario-switch')&&(event.key===GRINDER_KEY||event.key.startsWith('brewmate.trial-source.v1.')||event.key.startsWith('brewmate.decision.v1.'))) || (observationKey && (
         event.key === GRINDER_KEY || event.key.startsWith(BREW_OBSERVATION_PREFIX) ||
         event.key.startsWith('brewmate.trial-source.v1.') || event.key.startsWith('brewmate.decision.v1.')
       ))) refresh()
@@ -446,7 +446,21 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   if(rejectedMoccaStrength!==undefined&&rejectedMoccaStrength!==moccaStrengthScope)setRejectedMoccaStrength(undefined)
   const moccaReview=moccaStrengthScope&&(rejectedMoccaStrength===moccaStrengthScope||hasMoccaHistory)?unavailableDryReview:
     moccaStrengthRead??(moccaStrengthScope&&recognizedMoccaStrength===moccaStrengthScope?unavailableDryReview:undefined)
-  const strengthReviewActive=!!strengthReview||!!moccaReview
+  // Switch dose-only is a distinct, transient goal scope. Never read or
+  // write Moccamaster/V60 durable outcome records for this method.
+  const switchStrengthScope=guidedOpen&&effectiveImprove==='too-strong'&&log.method==='hario-switch'&&
+    timing.kind!=='overrun'&&flow!=='timer-left-running'?JSON.stringify([log.id,log.createdAt,log.startedAt,effectiveImprove]):undefined
+  const switchStrengthRead=useMemo(()=>({revision:measurementRevision,value:switchStrengthScope
+    ? sourceChanged||!evidenceInputs.historyReadable?unavailableDryReview:switchStrengthReview(log,evidenceInputs.history)
+    : undefined}),[switchStrengthScope,sourceChanged,evidenceInputs.historyReadable,evidenceInputs.history,log,measurementRevision]).value
+  const [recognizedSwitchStrength,setRecognizedSwitchStrength]=useState<string>()
+  const [rejectedSwitchStrength,setRejectedSwitchStrength]=useState<string>()
+  if(switchStrengthScope&&switchStrengthRead&&recognizedSwitchStrength!==switchStrengthScope)
+    setRecognizedSwitchStrength(switchStrengthScope)
+  if(rejectedSwitchStrength!==undefined&&rejectedSwitchStrength!==switchStrengthScope)setRejectedSwitchStrength(undefined)
+  const switchReview=switchStrengthScope&&rejectedSwitchStrength===switchStrengthScope?unavailableDryReview:
+    switchStrengthRead??(switchStrengthScope&&recognizedSwitchStrength===switchStrengthScope?unavailableDryReview:undefined)
+  const strengthReviewActive=!!strengthReview||!!moccaReview||!!switchReview
   const sweetnessScope=guidedOpen&&effectiveImprove==='low-sweetness'&&log.method==='v60'?JSON.stringify([log.id,log.createdAt,log.startedAt,effectiveImprove]):undefined
   const sweetnessRead=useMemo(()=>({revision:[measurementRevision,observationRevision],value:sweetnessScope&&!sourceChanged&&storedObservation?.kind!=='unavailable'&&!staleObservationDraft&&!drySavedConflict
     ? sweetnessTemperatureReview(log,evidenceInputs.history,observation) : undefined}),
@@ -461,7 +475,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const sweetnessReview=sweetnessScope&&rejectedSweetness===sweetnessScope?unavailableDryReview:
     sweetnessRead??(sweetnessScope&&recognizedSweetness===sweetnessScope?unavailableDryReview:undefined)
   const sweetnessReviewActive=!!sweetnessReview
-  const review=sweetnessReview??strengthReview??moccaReview??rawReview??(dryScope&&(recognizedDry===dryScope||historicalDryOutcome)?unavailableDryReview:undefined)
+  const review=sweetnessReview??strengthReview??moccaReview??switchReview??rawReview??(dryScope&&(recognizedDry===dryScope||historicalDryOutcome)?unavailableDryReview:undefined)
   const dryReviewActive=effectiveImprove==='astringent'&&!!review
   const experiment = !sweetnessReviewActive && !strengthReviewActive && !dryReviewActive && !slowSharpAcid && !pourCountMismatch && experimentPick?.witness === observationWitness ? experimentPick : undefined
   // A linked result cannot supersede the current cup's unresolved timing.
@@ -520,7 +534,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     })()
     return ()=>{cancelled=true}
   },[memoryCandidate,log,effectiveImprove,observation])
-  const tasteProposal = guidedOpen && !sourceChanged && !strengthReviewActive && !sweetnessReviewActive && memory.kind==='none'
+  const tasteProposal = guidedOpen && !sourceChanged && (!strengthReviewActive||!!switchReview&&reviewTimingPriority) && !sweetnessReviewActive && memory.kind==='none'
     ? reviewTimingPriority
       ? { kind: 'none' as const, title: 'Сначала повтори исходный план', repeatTiming: true,
           reason: 'Выполнение текущей чашки не подтверждено как сопоставимое. Повтори её план без изменения температуры и других параметров; фактическую воду выбери заново.' }
@@ -606,6 +620,16 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       try{
         const entries=readJournalForBackup().entries
         if(!entries||moccamasterStrengthReview(log,liveCups(entries)))throw Error()
+      }catch{
+        setMeasurementRevision(previous=>previous+1)
+        setError('Проверь сопоставимость чашек перед новой пробой.')
+        return
+      }
+    }
+    if(override&&switchStrengthScope){
+      try{
+        const entries=readJournalForBackup().entries
+        if(!entries||recognizedSwitchStrength===switchStrengthScope||switchStrengthReview(log,liveCups(entries)))throw Error()
       }catch{
         setMeasurementRevision(previous=>previous+1)
         setError('Проверь сопоставимость чашек перед новой пробой.')
@@ -917,6 +941,20 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       }catch{/* No decision from unavailable or changed inputs. */}
     }
     setRejectedMoccaStrength(moccaStrengthScope)
+    setMeasurementRevision(previous=>previous+1)
+    setError('Сравнение изменилось. Проверь условия заново. Результат не записан.')
+    return false
+  }
+
+  function validateSwitchStrengthComparison(confirmation:string):boolean {
+    if(switchStrengthScope&&switchReview?.kind==='confirm'&&switchReview.witness===confirmation&&!preflight()){
+      try{
+        const entries=readJournalForBackup().entries
+        const fresh=entries&&switchStrengthReview(log,liveCups(entries))
+        if(fresh?.kind==='confirm'&&fresh.witness===confirmation){setError('');return true}
+      }catch{/* No decision from unavailable or changed inputs. */}
+    }
+    setRejectedSwitchStrength(switchStrengthScope)
     setMeasurementRevision(previous=>previous+1)
     setError('Сравнение изменилось. Проверь условия заново. Результат не записан.')
     return false
@@ -1421,6 +1459,8 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
           ? <StrengthReview cueEnabled={linkedCueAllowed} key={strengthReview.witness} before={strengthReview.source.doseG} after={log.doseG} onValidate={()=>validateStrengthComparison(strengthReview.witness)} onRecord={(result,stillSelected)=>recordStrengthReviewedOutcome(result,strengthReview.witness,stillSelected)} />
         : effectiveImprove==='too-strong'&&moccaReview?.kind==='confirm'
           ? <StrengthReview cueEnabled={linkedCueAllowed} moccamaster moccamasterWaterRecorded={moccaReview.actualWaterRecorded} key={moccaReview.witness} before={moccaReview.source.doseG} after={log.doseG} onValidate={()=>validateMoccaStrengthComparison(moccaReview.witness)} onRecord={moccaReview.actualWaterRecorded?(result,stillSelected)=>recordMoccaStrengthReviewedOutcome(result,moccaReview.witness,stillSelected):undefined} />
+        : effectiveImprove==='too-strong'&&switchReview?.kind==='confirm'
+          ? <StrengthReview cueEnabled={linkedCueAllowed} switchDoseOnly switchWaterRecorded={switchReview.actualWaterRecorded} key={switchReview.witness} before={switchReview.source.doseG} after={log.doseG} onValidate={()=>validateSwitchStrengthComparison(switchReview.witness)} />
         : effectiveImprove==='low-sweetness'&&sweetnessReview?.kind==='confirm'
           ? <StrengthReview cueEnabled={linkedCueAllowed} sweetness key={sweetnessReview.witness} before={sweetnessReview.source.tempC} after={log.tempC} onValidate={()=>validateSweetnessComparison(sweetnessReview.witness)} />
         : effectiveImprove==='astringent'
@@ -1664,9 +1704,10 @@ function BitternessReview({ before, after, onRepeat, onRecord }: {
 
 // Perceived strength comparison has an explicit local Save. Sweetness stays transient.
 const strengthChoices=['Меньше','Так же','Больше','Не знаю'] as const
-function StrengthReview({before,after,onValidate,sweetness=false,moccamaster=false,moccamasterWaterRecorded=false,onRecord,cueEnabled}:{before:number;after:number;onValidate:()=>boolean;sweetness?:boolean;moccamaster?:boolean;moccamasterWaterRecorded?:boolean;cueEnabled:boolean;
+function StrengthReview({before,after,onValidate,sweetness=false,moccamaster=false,moccamasterWaterRecorded=false,switchDoseOnly=false,switchWaterRecorded=false,onRecord,cueEnabled}:{before:number;after:number;onValidate:()=>boolean;sweetness?:boolean;moccamaster?:boolean;moccamasterWaterRecorded?:boolean;switchDoseOnly?:boolean;switchWaterRecorded?:boolean;cueEnabled:boolean;
   onRecord?:(result:TemperatureOutcome['result'],stillSelected:()=>boolean)=>Promise<DrySaveUIStatus>}){
   const durableMocca=moccamaster&&moccamasterWaterRecorded&&!!onRecord
+  const separateGoal=durableMocca||switchDoseOnly
   const [goalConfirmed,setGoalConfirmed]=useState(false)
   const goalRef=useRef(false),conditionsHeading=useRef<HTMLHeadingElement>(null)
   const [confirmed,setConfirmed]=useState<boolean>()
@@ -1681,10 +1722,10 @@ function StrengthReview({before,after,onValidate,sweetness=false,moccamaster=fal
   // Refusal, skipped/failed/saved verdicts and a completed transient answer
   // are quiet states. A selected strength answer keeps the existing heading
   // cue until the explicit Save, without targeting or activating its button.
-  const cue=cueEnabled && !skipped && confirmed!==false && !busy && !status && (!(sweetness||(moccamaster&&!durableMocca))||!result)
+  const cue=cueEnabled && !skipped && confirmed!==false && !busy && !status && (!(sweetness||switchDoseOnly||(moccamaster&&!durableMocca))||!result)
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;selection.current={}}},[])
   useEffect(()=>{if(confirmed)heading.current?.focus();else if(skipped)reopen.current?.focus()},[confirmed,skipped])
-  useEffect(()=>{if(durableMocca&&goalConfirmed&&!confirmed)conditionsHeading.current?.focus()},[durableMocca,goalConfirmed,confirmed])
+  useEffect(()=>{if(separateGoal&&goalConfirmed&&!confirmed)conditionsHeading.current?.focus()},[separateGoal,goalConfirmed,confirmed])
   const reset=()=>{goalRef.current=false;setGoalConfirmed(false);selection.current={};setConfirmed(undefined);setResult(undefined);setStatus(undefined)}
   const validate=()=>{if(onValidate())return true;reset();return false}
   async function save(){
@@ -1700,16 +1741,18 @@ function StrengthReview({before,after,onValidate,sweetness=false,moccamaster=fal
   return <div ref={cueAnchor} className="taste-trial dryness-review" data-enso-cue={cue ? '' : undefined}>
     <LivingEnsoCue anchor={cueAnchor} stay enabled={cue} scene={`proposal:linked-review:${sweetness?'sweetness':'strength'}:${confirmed?'verdict':'conditions'}`} />
     {skipped ? <><p>Сравнение пропущено. Ничего не записано.</p><button ref={reopen} type="button" className="chip" onClick={()=>setSkipped(false)}>Сравнить снова</button></>
-      : durableMocca&&!goalConfirmed ? <>
+      : separateGoal&&!goalConfirmed ? <>
         <h3 id={headingId} data-enso-target={cue ? '' : undefined}>В исходной чашке тоже хотел меньше крепости?</h3>
         <div className="lotChips" role="group" aria-labelledby={headingId}>
           <button type="button" className="chip" onClick={()=>{if(!pending.current&&validate()){goalRef.current=true;setGoalConfirmed(true)}}}>Да, цель была той же</button>
           <button type="button" className="chip" onClick={()=>{reset();setSkipped(true)}}>Нет или не помню</button>
         </div>
       </> : confirmed!==true ? <>
-        <h3 id={headingId} ref={durableMocca?conditionsHeading:undefined} tabIndex={durableMocca?-1:undefined} data-enso-target={cue ? '' : undefined}>{sweetness?'Сопоставимы ли чашки по сладости?':'Сопоставимы ли чашки по крепости?'}</h3>
+        <h3 id={headingId} ref={separateGoal?conditionsHeading:undefined} tabIndex={separateGoal?-1:undefined} data-enso-target={cue ? '' : undefined}>{sweetness?'Сопоставимы ли чашки по сладости?':'Сопоставимы ли чашки по крепости?'}</h3>
         {sweetness
           ? <p>План {before} → {after} °C. В исходной чашке тоже хотел больше сладости? Подтверди сопоставимое приготовление обеих чашек, равномерный слив и только одно изменение плановой температуры.</p>
+          : switchDoseOnly
+            ? <p>План {before} → {after} г. Цель подтверждена. Подтверди ту же воронку, кофемолку, помол, фактическую воду и сопоставимое выполнение шагов и клапана. Только доза изменилась. {switchWaterRecorded?'Профили фактической воды совпадают, это не замер её состава.':'Фактическая вода не записана.'} Таймер не измеряет время контакта воды с кофе.</p>
           : moccamaster
             ? <p>План {before} → {after} г. {durableMocca?'Цель подтверждена.':'В исходной чашке тоже хотел меньше крепости?'} Подтверди сопоставимое приготовление с той же кофеваркой, настройками и фактической водой и только одно изменение дозы. {moccamasterWaterRecorded?"Профили фактической воды совпадают, это не замер её состава.":"Фактическая вода не записана."} Таймер не измеряет этапы подачи или стекания.</p>
             : <p>План {before} → {after} г. В исходной чашке тоже хотел меньше крепости? Подтверди сопоставимое приготовление, равномерный слив и только одно изменение дозы.</p>}
@@ -1724,7 +1767,7 @@ function StrengthReview({before,after,onValidate,sweetness=false,moccamaster=fal
         <div className="lotChips" role="group" aria-labelledby={headingId}>
           {strengthChoices.map(label=><button type="button" key={label} className={'chip'+(result===label?' on':'')} aria-pressed={result===label} disabled={busy} onClick={()=>{if(!pending.current&&validate()){selection.current={confirmed:true,result:label};setResult(label);setStatus(undefined)}}}>{label}</button>)}
         </div>
-        {result&&<><p role="status">{result==='Не знаю'?(sweetness?'Сравнение сладости неясно.':'Сравнение крепости неясно.'):`По твоей оценке ${sweetness?'сладость':'крепость'}: ${result.toLowerCase()}.`} {status==='saved'?'Результат сохранён.':status==='uncertain'?'Сохранение этого ответа не подтверждено.':status==='conflict'?'Новый ответ не записан.':moccamaster&&!durableMocca?'Оценка временная, не записана.':'Результат пока не сохранён.'} {sweetness?'Не предлагаю новую температуру автоматически.':'Не предлагаю новую дозу автоматически.'}</p>
+        {result&&<><p role="status">{result==='Не знаю'?(sweetness?'Сравнение сладости неясно.':'Сравнение крепости неясно.'):`По твоей оценке ${sweetness?'сладость':'крепость'}: ${result.toLowerCase()}.`} {status==='saved'?'Результат сохранён.':status==='uncertain'?'Сохранение этого ответа не подтверждено.':status==='conflict'?'Новый ответ не записан.':(switchDoseOnly||moccamaster&&!durableMocca)?'Оценка временная, не записана.':'Результат пока не сохранён.'} {sweetness?'Не предлагаю новую температуру автоматически.':'Не предлагаю новую дозу автоматически.'}</p>
           {onRecord&&<button type="button" className="btn dry-save" disabled={busy||status==='saved'} onClick={()=>void save()}>Сохранить результат</button>}</>}
       </>}
     {!skipped&&status!=='saved'&&<button type="button" className="chip" disabled={busy} onClick={()=>{if(!pending.current){reset();setSkipped(true)}}}>Не сравнивать сейчас</button>}
