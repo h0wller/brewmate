@@ -508,3 +508,38 @@ for (const [width, height] of [[320,568],[390,844]]) test(`share sheet close ico
   await expect(dialog).toHaveCount(0)
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toEqual([recipe])
 })
+
+// A native close event is queued after focus returns; keyboard reopening
+// must not depend on that event having reached React already.
+for (const [width, height, dismiss] of [[320,568,'button'],[390,844,'escape']] as const) test(`share sheet rapid keyboard reopen · ${dismiss} · ${width}px`, async ({page}) => {
+  await page.setViewportSize({width,height})
+  const recipe = {id:'moccamaster-reopen-fixture',title:'Руанда Киву · Moccamaster',method:'moccamaster',
+    doseG:77,waterG:1250,tempC:94,createdAt:1,steps:[{duration:30,pourTo:0},{duration:30,pourTo:1250},{duration:240,pourTo:1250}]}
+  await page.addInitScript(recipe=>localStorage.setItem('brewmate.recipes.v1',JSON.stringify([recipe])),recipe)
+  await page.goto('/#/recipes')
+  const share=page.getByRole('button',{name:'Поделиться',exact:true})
+  const dialog=page.getByRole('dialog',{name:'Поделиться'})
+  await share.click()
+  await expect(dialog.getByRole('img',{name:'QR-код рецепта'})).toBeVisible()
+  const old=await dialog.elementHandle()
+  if(!old)throw Error('Missing native dialog')
+  // Hold delivery of only the old native close event, not the native
+  // closing action or focus restoration. Replay it after the new open.
+  await old.evaluate(node=>document.addEventListener('close',event=>{
+    if(event.target===node)event.stopImmediatePropagation()
+  },true))
+  if(dismiss==='button')await dialog.getByRole('button',{name:'Закрыть'}).click()
+  else await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(share).toBeFocused()
+  await share.press('Enter')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('img',{name:'QR-код рецепта'})).toBeVisible()
+  await expect(page.locator('dialog.recipe-sheet')).toHaveCount(1)
+  await old.evaluate(node=>node.dispatchEvent(new Event('close')))
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(share).toBeFocused()
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toEqual([recipe])
+})
