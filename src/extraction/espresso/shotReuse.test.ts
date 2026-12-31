@@ -1,5 +1,6 @@
+import {stableJson} from '../../sync/merge'
 import {describe,expect,it} from 'vitest'
-import {appendOutcome,appendShot,type EspressoShotV1} from './shotJournal'
+import {readJournal,appendOutcome,appendShot,type EspressoShotV1} from './shotJournal'
 import {pairWitness,type ShotOutcome} from './shotOutcome'
 import {type ShotContext} from './shotContext'
 import {reviewEspresso} from './review'
@@ -60,4 +61,15 @@ describe('espresso personal historical selection is fail closed',()=>{
     expect(select(JSON.stringify(original)).kind).toBe('blocked')
     expect(select('broken').kind).toBe('blocked')
   })
+})
+
+it.each(['не знаю','примерно 6.1','≈6.1','~ 6.1','6.1?'])('retains legacy facts but never learns from %s',setting=>{
+  const c={...context,grind:{...context.grind!,setting}}
+  const a={...source,context:c},b={...child,context:c}
+  const legacy={...outcome(source,child),pair:stableJson([a,b])}
+  const raw=JSON.stringify({version:3,shots:[a,b],outcomes:[legacy]})
+  expect(readJournal(raw).outcomes).toEqual([legacy])
+  expect(pairWitness(a,b)).toBeNull()
+  expect(select(raw,b.beverageG,c).kind).toBe('blocked')
+  expect(()=>appendOutcome(appendShot(appendShot(null,a),b),legacy)).toThrow()
 })

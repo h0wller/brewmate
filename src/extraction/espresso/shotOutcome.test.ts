@@ -11,3 +11,12 @@ it('checks both sensory goals and never recommends a further increment',()=>{
     expect(preserved+lost).not.toMatch(/\d/)
   }
 })
+
+for(const sharpness of ['less','same','more'] as const)
+  for(const pleasant of ['preserved','lost'] as const)
+    it('asks independently about both properties: '+sharpness+' / '+pleasant,()=>{
+      const check=trialCheck({sharpness,pleasant})
+      expect(check).toMatch(/резкости\?/)
+      expect(check).toMatch(/приятный вкус\?/)
+      expect(check).not.toMatch(/\d/)
+    })

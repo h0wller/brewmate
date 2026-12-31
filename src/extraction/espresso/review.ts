@@ -39,6 +39,7 @@ export function reviewEspresso(input:EspressoInput):EspressoReview {
   if(input.goal==='unknown')return {...stats,kind:'goal',message:'Выбери, что именно хочешь улучшить во вкусе.'}
   // Product trial, not a published optimum. In a single shot, conflicting
   // bitterness/acidity or weak sweetness do not establish which lever to change.
+  if(input.goal==='sweetness')return {...stats,kind:'control',message:'Повтори исходный выход при той же дозе, помоле и подготовке. Если хочешь сохранить меньшую горечь, сравни при похожей температуре: стало слаще и не вернулась ли горечь? Для сравнения в журнале укажи условия обоих шотов.'}
   if(input.goal!=='sharp')return {...stats,kind:'control',message:'Повтори исходный выход при той же дозе, помоле и подготовке. Сравни цель при одинаковой температуре — причина пока неизвестна.'}
   if(!input.conditions)return {...stats,kind:'control',message:'Нужно подтвердить, что условия можно повторить.'}
   if(input.strength!=='allow')return {...stats,kind:'control',message:input.strength==='preserve'?'Крепость хочется сохранить. Повтори исходные условия без изменения параметров.':'Уточни, допустимо ли изменение крепости. Пока не меняй параметры.'}

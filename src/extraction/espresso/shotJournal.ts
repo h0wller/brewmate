@@ -80,7 +80,7 @@ export function readJournal(raw:string|null):{shots:EspressoShotV1[];outcomes:Sh
   const shots=validateShots(value.shots)
   if(value.version===3){
     if(!exact(value,['version','shots','outcomes'])||!Array.isArray(value.outcomes)||!value.outcomes.length)throw invalid()
-    return {shots,outcomes:validateOutcomes(shots,value.outcomes)}
+    return {shots,outcomes:validateOutcomes(shots,value.outcomes,'read')}
   }
   if(!exact(value,['version','shots'])||value.version!==journalVersion(shots))throw invalid()
   return {shots,outcomes:[]}

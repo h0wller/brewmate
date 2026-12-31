@@ -3,6 +3,7 @@ import {useId,useState} from 'react'
 import {downloadText} from '../../download'
 import {ESPRESSO_SHOTS_KEY} from './shotJournalStorage'
 import {pairWitness,trialCheck,type ShotOutcome} from './shotOutcome'
+import {SweetnessComparison} from './SweetnessComparison'
 import {JournalTrial} from './JournalTrial'
 import {shotStats} from './shotJournal'
 import type {EspressoJournalState} from './useEspressoJournal'
@@ -29,7 +30,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
       const verdict=state.outcomes.find(o=>o.childId===shot.id)
       const c=shot.context
       const stats=shotStats(shot),source=shot.trialOf&&state.shots.find(s=>s.id===shot.trialOf?.shotId)
-      const pair=!verdict&&source&&pairWitness(source,shot)
+      const pair=source&&pairWitness(source,shot)
       return <details key={shot.id} className="card espresso-result">
         <summary>{format(shot.doseG)} → {format(shot.beverageG)} г · {timestamp(shot.recordedAt)}</summary>
         <dl className="espresso-facts">
@@ -47,10 +48,12 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
           <div>Машина · {c.machine??'—'} · Корзина · {c.basket??'—'}</div>
           <div>Температура · {c.temperatureC?c.temperatureC+' °C':'—'} · Давление · {c.pressureBar?c.pressureBar+' бар':'—'}</div>
         </div>}
+        {!shot.trialOf&&<SweetnessComparison current={shot} shots={state.shots}/>}
         {verdict&&<p>Цель — меньше резкости. Резкость {{less:'уменьшилась',same:'не изменилась',more:'усилилась'}[verdict.sharpness]}, приятные свойства {verdict.pleasant==='preserved'?'сохранились':'стали хуже'}.</p>}
         {source&&<p className="small">Проба исходной чашки {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Предложенный выход {format(shot.trialOf!.expectedOutputG)} г. Связь не подтверждает одинаковые условия.</p>}
-        {verdict&&source&&<TrialCheck key={JSON.stringify(verdict)} verdict={verdict} from={source.beverageG} to={shot.beverageG}/>}
-        {pair&&source&&<JournalTrial key={pair} pair={pair} childId={shot.id} refresh={state.refresh}/>}
+        {verdict&&source&&pair&&<TrialCheck key={JSON.stringify(verdict)} verdict={verdict} from={source.beverageG} to={shot.beverageG}/>}
+        {source&&!pair&&<p className="small">Для сравнения нужны точная настройка помола, полные одинаковые условия и выход в пределах пробы.</p>}
+        {!verdict&&pair&&source&&<JournalTrial key={pair} pair={pair} childId={shot.id} refresh={state.refresh}/>}
         <p className="small">Введено пользователем · время записи, не время заваривания.</p>
       </details>
     })}
