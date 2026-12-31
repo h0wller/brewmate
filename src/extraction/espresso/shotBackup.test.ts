@@ -80,3 +80,18 @@ describe('protected espresso backup v5',()=>{
     expect(storage.setItem).not.toHaveBeenCalled();expect(storage.removeItem).not.toHaveBeenCalled()
   })
 })
+
+it('V6 keeps shot use and source together, V4/V5 must not carry a detached movement',()=>{
+  const shot={...A,doseG:18,context:{version:1,lot:{id:'lot',name:'Test',createdAt:1}}}
+  const espressoShots=JSON.stringify({version:2,shots:[shot]})
+  const ledger=JSON.stringify([{kind:'open',bag:'A',bean:'lot',initialMg:20000},
+    {kind:'espresso',bag:'A',revision:0,shotId:A.id,recordedAt:A.recordedAt,bean:'lot',lotCreatedAt:1,actualMg:18000}])
+  const v4=JSON.stringify({app,version:4,wire:original,ledger})
+  expect(()=>parseBagBackup(v4)).toThrow()
+  expect(()=>parseEspressoBackup(JSON.stringify({app,version:5,wire:v4,espressoShots}))).toThrow()
+  const file={app,version:6,wire:original,ledger,espressoShots}
+  for(const patch of [{doseG:19},{id:'other'},{recordedAt:101},{context:{...shot.context,lot:{...shot.context.lot,createdAt:2}}}]){
+    expect(()=>parseEspressoBackup(JSON.stringify({...file,espressoShots:JSON.stringify({version:2,shots:[{...shot,...patch}]})}))).toThrow()
+  }
+  expect(parseEspressoBackup(JSON.stringify(file))).toMatchObject({ledger,espressoShots})
+})

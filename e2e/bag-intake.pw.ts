@@ -145,3 +145,40 @@ test('Settings · V4 restores physical consumption and rejects a legacy cup repl
   expect(await audit.jsonValue()).toEqual([])
   expect(await snapshot(page)).toEqual(restored)
 })
+
+for (const width of [320, 390]) test(`espresso · explicit bag use · ${width}`, async ({ page }, info) => {
+  await page.setViewportSize({width,height:650})
+  const shots = 'brewmate.espresso-shots.v1'
+  const cup = { id:'filter',title:'Кения',method:'v60',beanId:lot.id,doseG:15,waterG:250,tempC:93,steps:[],durationS:180,startedAt:1000,createdAt:181000 }
+  await page.addInitScript(({lot,cup,logs})=>{
+    if(localStorage.getItem(logs)) return
+    localStorage.setItem(logs,JSON.stringify([cup]))
+    localStorage.setItem('brewmate.beans.v1',JSON.stringify([lot]))
+  },{lot,cup,logs})
+  await visit(page,'/#/journal/filter')
+  await page.locator('summary').filter({hasText:'Пачка кофе'}).click()
+  for(const [label,g] of [['A','200'],['B','10']]){
+    await button(page,'Добавить пачку').click()
+    await page.getByLabel('Уникальная метка пачки').fill(label)
+    await page.getByLabel('Масса до расхода, г').fill(g)
+    await button(page,'Сохранить пачку').click()
+    await expect(page.getByText('Пачка добавлена. Расход не списан.')).toBeVisible()
+  }
+  const before=await snapshot(page)
+  await visit(page,'/#/lab/espresso')
+  await page.getByText('Условия шота',{exact:true}).click()
+  await page.getByLabel('Лот зерна').selectOption(lot.id)
+  await page.getByLabel('Фактическая доза, г').fill('18,2')
+  await page.getByLabel('Масса напитка, г',{exact:true}).fill('36')
+  await page.getByLabel('Цель',{exact:true}).selectOption('keep')
+  await button(page,'Разобрать чашку').click()
+  await button(page,'Сохранить исходную чашку').click()
+  await button(page,'Открыть журнал').click()
+  const journal=page.locator('.espresso-journal')
+  await journal.locator('summary').first().click()
+  const saved=await snapshot(page)
+  expect(saved[ledger]).toBe(before[ledger])
+  expect(JSON.parse(saved[shots]).shots[0]).toMatchObject({doseG:18.2,context:{lot:{id:lot.id}}})
+  const bag=journal.locator('summary').filter({hasText:'Пачка кофе'})
+  await expect(bag).toHaveCount(1)
+})
