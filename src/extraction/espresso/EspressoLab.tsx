@@ -3,7 +3,7 @@ import {ShotFields} from './ShotFields'
 import {ShotStopwatch} from './ShotStopwatch'
 import {useShotStopwatch} from './useShotStopwatch'
 import {useEffect,useId,useRef,useState} from 'react'
-import {reviewEspresso,type EspressoInput,type EspressoReview,type EspressoGoal,type StrengthChoice} from './review'
+import {espressoGoalLabels,reviewEspresso,type EspressoInput,type EspressoReview,type EspressoGoal,type StrengthChoice} from './review'
 import {evidenceForContextClaim} from '../../../experiments/enso-knowledge/knowledgeCore'
 import {EspressoTrialComparisonForm} from './EspressoTrialComparison'
 import {useEspressoShotSave} from './useEspressoShotSave'
@@ -13,15 +13,7 @@ import './espresso.css'
 const format=(n:number,digits=1)=>n.toFixed(digits).replace('.',',')
 const exactOutput=(n:number)=>String(n).replace('.',',')
 const fields=[['dose','Фактическая доза, г'],['beverage','Масса напитка, г'],['seconds','Время пролива, с'],['tds','TDS рефрактометра, %']] as const
-const goals:ReadonlyArray<{value:EspressoGoal;label:string}>=[
-  {value:'unknown',label:'Выбрать цель'},
-  {value:'sharp',label:'Меньше неприятной резкости'},
-  {value:'bitter',label:'Меньше горечи'},
-  {value:'both',label:'Меньше горько-кислой резкости'},
-  {value:'sweetness',label:'Больше сладости'},
-  {value:'pleasant',label:'Сохранить приятную кислотность'},
-  {value:'keep',label:'Вкус устраивает'},
-]
+const goals=Object.entries(espressoGoalLabels) as ReadonlyArray<[EspressoGoal,string]>
 const strengthChoices:ReadonlyArray<{value:StrengthChoice;label:string}>=[
   {value:'unknown',label:'Не знаю'},{value:'preserve',label:'Сохранить крепость'},{value:'allow',label:'Допустимо изменение'},
 ]
@@ -75,7 +67,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
       <div className="espresso-field">
         <label htmlFor={id+'-goal'}>Цель</label>
         <select id={id+'-goal'} name="goal" className="select" value={values.goal} onChange={event=>change('goal',event.target.value as EspressoGoal)}>
-          {goals.map(goal=><option key={goal.value} value={goal.value}>{goal.label}</option>)}
+          {goals.map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select>
       </div>
       {values.goal==='sharp'&&<>
