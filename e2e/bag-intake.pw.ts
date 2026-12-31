@@ -21,6 +21,14 @@ const confirmation = ({ id, createdAt, startedAt, beanId }: BrewLog) => ({
 const snapshot = (page: Page) => page.evaluate(() => Object.fromEntries(
   Object.keys(localStorage).map(key => [key, localStorage.getItem(key)!]),
 ))
+const auditWrites = (page:Page) => page.evaluateHandle(() => {
+    const writes: string[] = []
+    const { setItem, removeItem, clear } = Storage.prototype
+    Storage.prototype.setItem = function(k, v) { if (this === localStorage) writes.push(k); setItem.call(this, k, v) }
+    Storage.prototype.removeItem = function(k) { if (this === localStorage) writes.push(k); removeItem.call(this, k) }
+    Storage.prototype.clear = function() { if (this === localStorage) writes.push('clear'); clear.call(this) }
+    return writes
+  })
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 async function visit(page: Page, route: string) {
   await page.goto(route)
@@ -132,16 +140,142 @@ test('Settings · V4 restores physical consumption and rejects a legacy cup repl
   // Same timestamps, newer edit. The existing timestamp collision guard alone cannot catch this.
   const legacy = { app, version: 1, data: { app: 'brewmate', version: 1, recipes: [],
     logs: [{ ...cup, updatedAt: cup.updatedAt! + 1, beanId: 'different-lot' }] } }
-  const audit = await page.evaluateHandle(() => {
-    const writes: string[] = []
-    const { setItem, removeItem, clear } = Storage.prototype
-    Storage.prototype.setItem = function(k, v) { if (this === localStorage) writes.push(k); setItem.call(this, k, v) }
-    Storage.prototype.removeItem = function(k) { if (this === localStorage) writes.push(k); removeItem.call(this, k) }
-    Storage.prototype.clear = function() { if (this === localStorage) writes.push('clear'); clear.call(this) }
-    return writes
-  })
+  const audit = await auditWrites(page)
   await input.setInputFiles({ name: 'legacy.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(legacy)) })
   await expect(status).toContainText('История пачек повреждена или несовместима')
   expect(await audit.jsonValue()).toEqual([])
   expect(await snapshot(page)).toEqual(restored)
+})
+
+for (const width of [320, 390]) test(`espresso · explicit bag use · ${width}`, async ({ page }, info) => {
+  await page.setViewportSize({width,height:650})
+  const shots = 'brewmate.espresso-shots.v1'
+  const cup = { id:'filter',title:'Кения',method:'v60',beanId:lot.id,doseG:15,waterG:250,tempC:93,steps:[],durationS:180,startedAt:1000,createdAt:181000 }
+  await page.addInitScript(({lot,cup,logs})=>{
+    if(localStorage.getItem(logs)) return
+    localStorage.setItem(logs,JSON.stringify([cup]))
+    localStorage.setItem('brewmate.beans.v1',JSON.stringify([lot]))
+  },{lot,cup,logs})
+  await visit(page,'/#/journal/filter')
+  await page.locator('summary').filter({hasText:'Пачка кофе'}).click()
+  for(const [label,g] of [['A','200'],['B','10']]){
+    await button(page,'Добавить пачку').click()
+    await page.getByLabel('Уникальная метка пачки').fill(label)
+    await page.getByLabel('Масса до расхода, г').fill(g)
+    await button(page,'Сохранить пачку').click()
+    await expect(page.getByText('Пачка добавлена. Расход не списан.')).toBeVisible()
+  }
+  const before=await snapshot(page)
+  await visit(page,'/#/lab/espresso')
+  await page.getByText('Условия шота',{exact:true}).click()
+  await page.getByLabel('Лот зерна').selectOption(lot.id)
+  await page.getByLabel('Фактическая доза, г').fill('18,2')
+  await page.getByLabel('Масса напитка, г',{exact:true}).fill('36')
+  await page.getByLabel('Цель',{exact:true}).selectOption('keep')
+  await button(page,'Разобрать чашку').click()
+  await button(page,'Сохранить исходную чашку').click()
+  await button(page,'Открыть журнал').click()
+  const journal=page.locator('.espresso-journal')
+  await journal.locator('summary').first().click()
+  const saved=await snapshot(page)
+  expect(saved[ledger]).toBe(before[ledger])
+  expect(JSON.parse(saved[shots]).shots[0]).toMatchObject({doseG:18.2,context:{lot:{id:lot.id}}})
+  const bag=journal.getByRole('button',{name:'Пачка кофе'})
+  await expect(bag).toHaveCount(1)
+  await bag.click()
+  const choose=journal.getByLabel('Физическая пачка')
+  const use=button(page,'Учесть расход'), confirm=button(page,'Подтвердить расход')
+  await expect(use).toHaveCount(0)
+  await choose.selectOption('B')
+  await use.click()
+  await expect(confirm).toBeDisabled()
+  await button(page,'Отмена').click()
+  await choose.selectOption('A')
+  await use.click()
+  await button(page,'Отмена').click()
+  expect(await snapshot(page)).toEqual(saved)
+  const stale=await page.context().newPage()
+  await visit(stale,'/#/journal')
+  const other=stale.locator('.espresso-journal')
+  await other.locator('summary').first().click()
+  await other.getByRole('button',{name:'Пачка кофе'}).click()
+  await other.getByLabel('Физическая пачка').selectOption('A')
+  await button(stale,'Учесть расход').click()
+  await use.click()
+  await expect(journal).toContainText('18.2 г из этой пачки')
+  await confirm.click()
+  await expect(journal).toContainText('Остаток 181.8 г')
+  const charged=await snapshot(page)
+  expect(charged).toEqual({...saved,[ledger]:charged[ledger]})
+  const shot=JSON.parse(saved[shots]).shots[0]
+  expect(JSON.parse(charged[ledger])).toEqual([...JSON.parse(saved[ledger]),{
+    kind:'espresso',bag:'A',revision:0,shotId:shot.id,recordedAt:shot.recordedAt,bean:lot.id,lotCreatedAt:1,actualMg:18200,
+  }])
+  await button(stale,'Подтвердить расход').click()
+  await expect(other).toContainText('Пачка изменилась')
+  await stale.close()
+  await page.reload()
+  await journal.locator('summary').first().click()
+  await bag.click()
+  await choose.selectOption('B')
+  await expect(use).toHaveCount(0)
+  await expect(journal).toContainText('Остаток 10 г')
+  expect((await snapshot(page))[ledger]).toBe(charged[ledger])
+  if(width!==320)return
+  await visit(page,'/#/settings')
+  const pending=page.waitForEvent('download')
+  await button(page,'Скачать копию').click()
+  const path=info.outputPath('shot-bag.json')
+  await (await pending).saveAs(path)
+  const file=JSON.parse(await readFile(path,'utf8'))
+  expect(file).toMatchObject({app,version:6,ledger:charged[ledger],espressoShots:saved[shots]})
+  await page.evaluate(keys=>keys.forEach(k=>localStorage.removeItem(k)),[shots,ledger])
+  await page.reload()
+  const region=page.getByRole('region',{name:'Резервная копия'})
+  const input=region.locator('input[type=file]')
+  // Simulate quota exhaustion on the last key only. The source must survive
+  // and retrying this exact file must not rewrite it or duplicate the charge.
+  await page.evaluate(key=>{
+    const set=Storage.prototype.setItem
+    Storage.prototype.setItem=function(k,v){
+      if(this===localStorage&&k===key){
+        Storage.prototype.setItem=set
+        throw new DOMException('Synthetic quota failure','QuotaExceededError')
+      }
+      set.call(this,k,v)
+    }
+  },ledger)
+  await input.setInputFiles(path)
+  const status=region.getByRole('status')
+  await expect(status).toContainText('Импорт частичный')
+  await expect(status).toContainText('история пачек не подтверждена')
+  await expect(status).toContainText('повторите импорт')
+  const partial=await snapshot(page)
+  expect(partial[shots]).toBe(saved[shots])
+  expect(partial[ledger]).toBeUndefined()
+  const retry=await auditWrites(page)
+  await input.setInputFiles(path)
+  await expect(region.getByRole('status')).toContainText('Импорт завершён')
+  const restored=await snapshot(page)
+  expect((await retry.jsonValue()).filter(k=>k===shots||k===ledger)).toEqual([ledger])
+  expect(restored).toMatchObject({[shots]:saved[shots],[ledger]:charged[ledger]})
+  const audit=await auditWrites(page)
+  file.ledger=file.ledger.replace('"initialMg":200000','"initialMg":220000')
+  await input.setInputFiles({name:'fork.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(file))})
+  await expect(region.getByRole('status')).toContainText('История пачек повреждена или несовместима')
+  expect(await snapshot(page)).toEqual(restored)
+  expect(await audit.jsonValue()).toEqual([])
+})
+
+test('espresso · no lot means no bag assignment',async({page})=>{
+  await visit(page,'/#/lab/espresso')
+  await page.getByLabel('Фактическая доза, г').fill('17')
+  await page.getByLabel('Масса напитка, г',{exact:true}).fill('35')
+  await page.getByLabel('Цель',{exact:true}).selectOption('keep')
+  await button(page,'Разобрать чашку').click()
+  await button(page,'Сохранить исходную чашку').click()
+  await button(page,'Открыть журнал').click()
+  await page.locator('.espresso-journal summary').first().click()
+  await expect(button(page,'Пачка кофе')).toHaveCount(0)
+  expect((await snapshot(page))[ledger]).toBeUndefined()
 })

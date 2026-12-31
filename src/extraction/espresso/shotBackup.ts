@@ -1,5 +1,5 @@
 import {MAX_BACKUP_FILE_BYTES} from '../../backup'
-import {parseBagBackup} from '../../bagBackup'
+import {parseBagBackup,history,assertBagCupAnchors} from '../../bagBackup'
 import {inspectRawJsonFidelity} from '../../rawJsonInspection'
 import {parseShotJournal} from './shotJournal'
 
@@ -10,7 +10,7 @@ function checked(raw:string):unknown{
   if(inspectRawJsonFidelity(raw)!=='ok')throw invalid()
   return JSON.parse(raw)
 }
-/** A protected v5 envelope is the only allowed place for espresso records.
+/** A protected v5/v6 envelope is the only allowed place for espresso records.
  * Reject reserved shadow fields in legacy root, data and v4 wire. */
 function noShadow(raw:string){
   const root=checked(raw)
@@ -41,9 +41,35 @@ function checkedInner(raw:string,allowBag=true){
   if(!record(core)||core.app!=='brewmate'||core.version!==1||!Array.isArray(core.logs)||Object.keys(core).some(k=>!coreFields.has(k)))throw invalid()
 }
 function legacyOnly(raw:string){noShadow(raw);return parseBagBackup(raw)}
+// Only V6 carries shot movements. The journal, physical history and
+// original V1–3 wire travel together. Legacy V4 stays filter-only.
+export function assertShotUses(ledger:string,espressoShots:string|null){
+  const uses=history(ledger).filter(a=>a.kind==='espresso')
+  if(!uses.length)return false
+  const shots=new Map(parseShotJournal(espressoShots).map(s=>[s.id,s]))
+  for(const a of uses){
+    const shot=shots.get(a.shotId),lot=shot?.context?.lot
+    if(!shot||!lot||lot.id!==a.bean||lot.createdAt!==a.lotCreatedAt||
+      shot.recordedAt!==a.recordedAt||shot.doseG!==a.actualMg/1000)throw invalid()
+  }
+  return true
+}
+function validateV6(wire:string,espressoShots:string,ledger:string){
+  checkedInner(wire,false)
+  if(!assertShotUses(ledger,espressoShots))throw invalid()
+  const root=JSON.parse(wire)
+  assertBagCupAnchors(ledger,(root.app===app?root.data:root).logs)
+}
 export function parseEspressoBackup(text:string){
   if(inspectRawJsonFidelity(text)!=='ok')return {...parseBagBackup(text),espressoShots:null}
   const root=checked(text)
+  if(record(root)&&root.app===app&&root.version===6){
+    const {wire,ledger,espressoShots}=root
+    if(Object.keys(root).sort().join(',')!=='app,espressoShots,ledger,version,wire'||
+      typeof wire!=='string'||typeof ledger!=='string'||typeof espressoShots!=='string')throw invalid()
+    validateV6(wire,espressoShots,ledger)
+    return {...legacyOnly(wire),ledger,espressoShots}
+  }
   if(record(root)&&root.app===app&&root.version===5){
     if(Object.keys(root).sort().join(',')!=='app,espressoShots,version,wire'||typeof root.wire!=='string'||typeof root.espressoShots!=='string')throw invalid()
     parseShotJournal(root.espressoShots)
@@ -52,12 +78,17 @@ export function parseEspressoBackup(text:string){
   }
   return {...legacyOnly(text),espressoShots:null}
 }
-export function wrapEspressoBackup(wire:string,espressoShots:string){
+export function wrapEspressoBackup(wire:string,espressoShots:string,ledger?:string){
   // Export can preserve protected recovery-only envelopes that ordinary
   // import must reject. Their validation belongs to existing export path.
   checkedInner(wire)
   parseShotJournal(espressoShots)
-  const text=JSON.stringify({app,version:5,wire,espressoShots})
+  if(ledger!==undefined)validateV6(wire,espressoShots,ledger)
+  else {
+    const inner=JSON.parse(wire)
+    if(inner.version===4&&assertShotUses(inner.ledger,espressoShots))throw invalid()
+  }
+  const text=JSON.stringify({app,version:ledger===undefined?5:6,wire,espressoShots,ledger})
   if(new TextEncoder().encode(text).length>MAX_BACKUP_FILE_BYTES)throw invalid()
   checked(text)
   return text

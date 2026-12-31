@@ -4,6 +4,7 @@ type Cup = Pick<BrewLog,'id'|'createdAt'|'startedAt'|'beanId'>
 export type Action =
   | {kind:'open'; bag:string; bean:string; initialMg:number|null}
   | {kind:'confirm'; bag:string; revision:number; cup:Cup; actualMg:number}
+  | {kind:'espresso'; bag:string; revision:number; shotId:string; recordedAt:number; bean:string; lotCreatedAt:number; actualMg:number}
   | {kind:'weigh'; bag:string; revision:number; measuredMg:number}
 type Balance = {bean:string; remainingMg:number|null; revision:number}
 export type History = readonly Action[]
@@ -19,6 +20,7 @@ function fields(value:object,expected:string){
 function canonical(a:Action){
   if(a.kind==='open')return [a.kind,a.bag,a.bean,a.initialMg]
   if(a.kind==='weigh')return [a.kind,a.bag,a.revision,a.measuredMg]
+  if(a.kind==='espresso')return [a.kind,a.bag,a.revision,a.shotId,a.recordedAt,a.bean,a.lotCreatedAt,a.actualMg]
   return [a.kind,a.bag,a.revision,key(a.cup),a.cup.beanId,a.actualMg]
 }
 const key=(c:Cup)=>JSON.stringify([c.id,c.createdAt,c.startedAt])
@@ -29,6 +31,8 @@ export function replay(history:History) {
   requireValid(Array.isArray(history))
   const bags=new Map<string,Balance>()
   const cups=new Map<string,Action>()
+  const lots=new Map<string,number>()
+  const shots=new Map<string,Extract<Action,{kind:'espresso'}>>()
   const ids=new Map<string,string>()
   for(const a of history){
     requireValid(a && id(a.bag))
@@ -45,14 +49,23 @@ export function replay(history:History) {
       requireValid(mass(a.measuredMg))
       b.remainingMg=a.measuredMg
     }else{
-      requireValid(a.kind==='confirm' && mass(a.actualMg) && a.actualMg>0)
-      fields(a,'actualMg bag cup kind revision')
-      const c=a.cup
-      requireValid(c && id(c.id)&&c.beanId===b.bean && mass(c.createdAt)&&c.createdAt>0 && mass(c.startedAt)&&c.startedAt>0)
-      fields(c,'beanId createdAt id startedAt')
-      requireValid(!ids.has(c.id))
-      ids.set(c.id,key(c))
-      cups.set(key(c),a)
+      if(a.kind==='espresso'){
+        fields(a,'actualMg bag bean kind lotCreatedAt recordedAt revision shotId')
+        requireValid(id(a.shotId)&&!shots.has(a.shotId)&&a.bean===b.bean&&mass(a.recordedAt)&&
+          mass(a.lotCreatedAt)&&a.lotCreatedAt>0&&mass(a.actualMg)&&a.actualMg>0&&a.actualMg<=500000)
+        requireValid(!lots.has(a.bag)||lots.get(a.bag)===a.lotCreatedAt)
+        lots.set(a.bag,a.lotCreatedAt)
+        shots.set(a.shotId,a)
+      }else{
+        requireValid(a.kind==='confirm' && mass(a.actualMg) && a.actualMg>0)
+        fields(a,'actualMg bag cup kind revision')
+        const c=a.cup
+        requireValid(c && id(c.id)&&c.beanId===b.bean && mass(c.createdAt)&&c.createdAt>0 && mass(c.startedAt)&&c.startedAt>0)
+        fields(c,'beanId createdAt id startedAt')
+        requireValid(!ids.has(c.id))
+        ids.set(c.id,key(c))
+        cups.set(key(c),a)
+      }
       if(b.remainingMg!==null){
         requireValid(a.actualMg<=b.remainingMg)
         b.remainingMg-=a.actualMg
@@ -60,14 +73,18 @@ export function replay(history:History) {
     }
     b.revision++
   }
-  return {bags,cups}
+  return {bags,cups,shots}
 }
 
 // A skipped confirmation never reaches storage. Project the anchor explicitly:
 // a real BrewLog may also contain a planned dose, notes and measurements.
 export function append(history:History, action:Action|null):History {
   if(action===null)return history
-  const {cups}=replay(history)
+  const {cups,shots}=replay(history)
+  if(action.kind==='espresso'&&shots.has(action.shotId)){
+    requireValid(JSON.stringify(canonical(shots.get(action.shotId)!))===JSON.stringify(canonical(action)))
+    return history
+  }
   if(action.kind==='confirm'){
     const {id,startedAt,createdAt,beanId}=action.cup
     const prior=cups.get(key(action.cup))

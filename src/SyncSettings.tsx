@@ -1,5 +1,5 @@
 import { BAG_KEY, assertBagBaseline, assertBagCupAnchors, planBagRestore } from './bagBackup'
-import {readEspressoBackupFile} from './extraction/espresso/shotBackup'
+import {assertShotUses,readEspressoBackupFile} from './extraction/espresso/shotBackup'
 import {ESPRESSO_SHOTS_KEY,assertEspressoBaseline,planEspressoRestore,withEspressoShotGate} from './extraction/espresso/shotJournalStorage'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { PairingSettings } from './PairingSettings'
@@ -255,6 +255,7 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
       type Prepared={local:ReturnType<typeof captureOutcomeSnapshot>;projected:ReturnType<typeof projectOutcomeDependencies>}
       const performImport = (outcomePlan?:OutcomePlan):string[]|Prepared => {
         assertBagBaseline(bagBefore)
+        if(bagBefore!==null)assertShotUses(bagBefore,localStorage.getItem(ESPRESSO_SHOTS_KEY))
         const commitBag=planBagRestore(bagBefore,ledger)
         const commitEspresso=planEspressoRestore(espressoBefore,espressoShots)
         const outcomeBefore=captureOutcomeSnapshot(localStorage)
@@ -271,8 +272,9 @@ export function SyncSettings({ initial, local, profile, onProfile, onMerged, onR
             if(waterAdded)saveWaterProfiles(currentWater,mergedWater)
             if(concentratesAdded)saveBottles(currentBottles,mergedBottles)
           }catch{return [espressoShots===null?'вода или концентраты не подтверждены, история пачек не применена':'вода или концентраты не подтверждены, защищённые разделы не применены']}
-          if(commitBag&&!commitBag())return ['история пачек не подтверждена. Сохраните исходный файл и повторите импорт']
           if(commitEspresso&&!commitEspresso())return ['журнал эспрессо не подтверждён. Сохраните исходный файл и повторите импорт']
+          // Persist the source first. A partial restore may leave an uncharged shot, never an orphan charge.
+          if(commitBag&&!commitBag())return ['история пачек не подтверждена. Сохраните исходный файл и повторите импорт']
           return []
         }
         // A file containing only water must not trigger writes to the journal,

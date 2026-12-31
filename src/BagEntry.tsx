@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import type { EspressoShotV1 } from './extraction/espresso/shotJournal'
+import { ESPRESSO_SHOTS_KEY, readEspressoShots } from './extraction/espresso/shotJournalStorage'
+import { assertShotUses } from './extraction/espresso/shotBackup'
 import type { BrewLog } from './types'
 import { append, replay, type Action } from './bagLedger'
 import { BAG_KEY, assertBagCupAnchors, history, planBagRestore } from './bagBackup'
@@ -19,7 +22,8 @@ function mass(text:string){
   return match?Number(match[1])*1000+Number((match[2]??'').padEnd(3,'0')):NaN
 }
 
-export function BagEntry({log,beanName}:{log:BrewLog;beanName:string}){
+type Entry = {beanName:string} & ({log:BrewLog;shot?:never}|{shot:EspressoShotV1;log?:never})
+export function BagEntry({log,shot,beanName}:Entry){
   const [state,refresh]=useState(load)
   const [bag,select]=useState('')
   const [mode,show]=useState<'open'|'confirm'|'weigh'|null>(null)
@@ -27,16 +31,18 @@ export function BagEntry({log,beanName}:{log:BrewLog;beanName:string}){
   const [grams,edit]=useState('')
   const [busy,wait]=useState(false)
   const [message,report]=useState('')
-  const bean=log.beanId
+  const lot=shot?.context?.lot
+  const bean=shot?lot?.id:log.beanId
   if(!bean)return null
   if(!state)return <p role="alert">Не удалось прочитать историю пачек. Расход недоступен.</p>
   const options=[...state.bags].filter(([,item])=>item.bean===bean)
   const selected=options.find(([id])=>id===bag)?.[1]
-  const used=state.rows.find(a=>a.kind==='confirm'&&a.cup.id===log.id)
-  if(used?.kind==='confirm'&&(used.cup.createdAt!==log.createdAt||used.cup.startedAt!==log.startedAt||used.cup.beanId!==bean)){
+  const used=shot?state.shots.get(shot.id):state.rows.find(a=>a.kind==='confirm'&&a.cup.id===log.id)
+  if(used?.kind==='espresso'&&(used.bean!==bean||used.lotCreatedAt!==lot?.createdAt||used.recordedAt!==shot?.recordedAt||used.actualMg/1000!==shot.doseG))return <p role="alert">Расход не совпадает с шотом.</p>
+  if(log&&used?.kind==='confirm'&&(used.cup.createdAt!==log.createdAt||used.cup.startedAt!==log.startedAt||used.cup.beanId!==bean)){
     return <p role="alert">Запись не совпадает с чашкой в истории пачек. Проверь журнал.</p>
   }
-  const amount=mass(grams)
+  const amount=shot&&mode==='confirm'?Math.round(shot.doseG*1000):mass(grams)
   const label=name.trim()
   const before=state.raw
   function reset(){
@@ -49,13 +55,19 @@ export function BagEntry({log,beanName}:{log:BrewLog;beanName:string}){
         const current=snapshot()
         if(current.raw!==before)throw Error('Пачка изменилась. Открой запись заново и проверь остаток.')
         const logs=readJournalForBackup().entries
-        const matches=logs?.filter(c=>c.id===log.id)
+        const matches=logs?.filter(c=>c.id===log?.id)
         const deleted=readStoredDeleted()
-        if(!logs||matches?.length!==1||matches[0].createdAt!==log.createdAt||matches[0].startedAt!==log.startedAt||
-           matches[0].beanId!==bean||Object.hasOwn(deleted,log.id)||!bean||Object.hasOwn(deleted,bean)||
-           !readStoredBeans().some(b=>b.id===bean))throw Error('Чашка или зерно изменились. Проверь журнал.')
+        const beans=readStoredBeans().filter(b=>b.id===bean)
+        if(!logs||!bean||Object.hasOwn(deleted,bean)||beans.length!==1)throw Error('Проверь запись и зерно.')
+        if(shot){
+          const currentShot=readEspressoShots().find(s=>s.id===shot.id)
+          if(!lot||beans[0].createdAt!==lot.createdAt||(beans[0].roastDate||undefined)!==lot.roastDate||
+            JSON.stringify(currentShot)!==JSON.stringify(shot))throw Error('Шот или лот изменились. Проверь журнал.')
+        }else if(matches?.length!==1||matches[0].createdAt!==log.createdAt||matches[0].startedAt!==log.startedAt||
+          matches[0].beanId!==bean||Object.hasOwn(deleted,log.id))throw Error('Чашка или зерно изменились. Проверь журнал.')
         const raw=JSON.stringify(append(current.rows,action))
         assertBagCupAnchors(raw,logs)
+        assertShotUses(raw,localStorage.getItem(ESPRESSO_SHOTS_KEY))
         const commit=planBagRestore(before,raw)
         if(commit&&!commit())throw Error('Запись не подтверждена. Проверь остаток перед повтором.')
         return snapshot()
@@ -67,11 +79,10 @@ export function BagEntry({log,beanName}:{log:BrewLog;beanName:string}){
   }
   const valid=Number.isSafeInteger(amount)&&(mode==='weigh'||amount>0)
   const over=mode==='confirm'&&selected?.remainingMg!=null&&amount>selected.remainingMg
-  return <details className="log-view-disclosure">
-    <summary>Пачка кофе{used?.kind==='confirm'?' · учтено '+used.actualMg/1000+' г':''}</summary>
+  const body=(
     <div className="log-view-disclosure-body">
       <span>{beanName} · только на этом устройстве</span>
-      {used?.kind==='confirm'&&<span>Расход уже учтён из пачки «{used.bag}». Удаление чашки не вернёт кофе.</span>}
+      {used&&<span>Расход уже учтён из пачки «{used.bag}». Удаление чашки не вернёт кофе.</span>}
       {!!options.length&&<label>Физическая пачка
         <select className="select" value={bag} disabled={busy} onChange={e=>{reset();select(e.target.value)}}>
           <option value="">Выбери пачку</option>
@@ -89,19 +100,25 @@ export function BagEntry({log,beanName}:{log:BrewLog;beanName:string}){
           <label>Уникальная метка пачки<input className="input" maxLength={60} disabled={busy} value={name} onChange={e=>rename(e.target.value)}/></label>
           {state.bags.has(label)&&<span>Такая метка уже используется.</span>}
         </>:<strong>Пачка «{bag}»</strong>}
-        <label>{mode==='open'?'Масса до расхода, г':mode==='weigh'?'Взвешенный остаток, г':'Фактический расход из пачки, г'}
+        {shot&&mode==='confirm'?<span>Вся фактическая доза шота · {amount/1000} г из этой пачки</span>:<label>{mode==='open'?'Масса до расхода, г':mode==='weigh'?'Взвешенный остаток, г':'Фактический расход из пачки, г'}
           <input className="input" inputMode="decimal" disabled={busy} value={grams} onChange={e=>edit(e.target.value)}/>
-        </label>
+        </label>}
         {over&&<span>Доза больше остатка. Проверь пачку и вес.</span>}
         <button className="btn" disabled={busy||!valid||over||(mode==='open'?(!label||state.bags.has(label)):!selected)}
           onClick={()=>{
             if(mode==='open')void save({kind:'open',bag:label,bean,initialMg:amount})
             else if(selected)void save(mode==='weigh'?{kind:'weigh',bag,revision:selected.revision,measuredMg:amount}:
-              {kind:'confirm',bag,revision:selected.revision,actualMg:amount,cup:log})
+              shot&&lot?{kind:'espresso',bag,revision:selected.revision,actualMg:amount,shotId:shot.id,recordedAt:shot.recordedAt,bean,lotCreatedAt:lot.createdAt}:
+              {kind:'confirm',bag,revision:selected.revision,actualMg:amount,cup:log!})
           }}>{mode==='open'?'Сохранить пачку':mode==='weigh'?'Подтвердить остаток':'Подтвердить расход'}</button>
         <button className="btn secondary" disabled={busy} onClick={reset}>Отмена</button>
       </>}
       <span role="status">{message}</span>
     </div>
+  )
+  if(shot)return body
+  return <details className="log-view-disclosure">
+    <summary>Пачка кофе{used?.kind==='confirm'?' · учтено '+used.actualMg/1000+' г':''}</summary>
+    {body}
   </details>
 }

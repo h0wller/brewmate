@@ -38,3 +38,18 @@ test('strict recovery rejects leaked fields and invalid retries, ignores key ord
  expect(replay(history).bags.get('a')?.remainingMg).toBe(20000)
  expect(recover(base,[{bean:'b',initialMg:null,kind:'open',bag:'a'}])).toBe(base)
 })
+
+test('shot and cup IDs are independent, one immutable charge per shot across bags',()=>{
+ const charge={kind:'espresso',bag:'a',revision:1,shotId:cup.id,recordedAt:20,bean:'b',lotCreatedAt:2,actualMg:18000} as const
+ const both=append(used,{kind:'open',bag:'second',bean:'b',initialMg:30000})
+ const charged=append(both,charge)
+ expect(()=>append(charged,{...charge,revision:2,shotId:'next',lotCreatedAt:3})).toThrow()
+ expect(append(charged,charge)).toBe(charged)
+ expect(replay(charged).cups.size).toBe(1)
+ expect(replay(charged).shots.size).toBe(1)
+ for(const patch of [{bag:'second',revision:0},{actualMg:17000},{recordedAt:21},{lotCreatedAt:3}]){
+   expect(()=>append(charged,{...charge,...patch})).toThrow()
+ }
+ expect(()=>append(both,{...charge,bag:'second',revision:0,actualMg:31000})).toThrow()
+ expect(()=>append(both,{...charge,revision:0})).toThrow()
+})

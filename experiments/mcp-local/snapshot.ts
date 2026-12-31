@@ -87,13 +87,13 @@ const page = <T>(rows: T[], offset: number, limit: number) => ({ total: rows.len
 
 export function loadSnapshot(text: string, options: { includeNotes?: boolean } = {}) {
   const includeNotes = options.includeNotes === true
-  // Use the current production read-only parser chain (V1–V5). Do not expose
+  // Use the current production read-only parser chain (V1–V6). Do not expose
   // the protected ledger, Enso outcomes or espresso journal, and never invoke
   // any restore/apply function. Syntax/fidelity are checked before JSON.parse.
   const { core: raw } = parseEspressoBackup(text)
   const envelope: unknown = JSON.parse(text)
   if (!object(envelope) || !((envelope.app === 'brewmate' && envelope.version === 1) ||
-      (envelope.app === 'brewmate-measurements-backup' && typeof envelope.version === 'number' && [1,2,3,4,5].includes(envelope.version))) ||
+      (envelope.app === 'brewmate-measurements-backup' && typeof envelope.version === 'number' && [1,2,3,4,5,6].includes(envelope.version))) ||
       !object(raw) || raw.app !== 'brewmate' || raw.version !== 1 || !object(raw.deleted) ||
       Object.hasOwn(raw,'rawExtractionRecordsRecovery')) fail()
   const deleted = raw.deleted
