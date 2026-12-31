@@ -5,16 +5,19 @@ import {ESPRESSO_SHOTS_KEY} from './shotJournalStorage'
 import {pairWitness,trialCheck,type ShotOutcome} from './shotOutcome'
 import {SweetnessComparison} from './SweetnessComparison'
 import {JournalTrial} from './JournalTrial'
-import {shotStats} from './shotJournal'
+import {shotStats,type EspressoShotV1} from './shotJournal'
 import type {EspressoJournalState} from './useEspressoJournal'
 import './espresso.css'
 
 const format=(n:number,digits=1)=>new Intl.NumberFormat('ru-RU',{minimumFractionDigits:digits,maximumFractionDigits:3,useGrouping:false}).format(n)
 const derived=(n:number,digits=1)=>n>0&&n<10**-digits?'<' + (10**-digits).toFixed(digits).replace('.',','):n.toFixed(digits).replace('.',',')
 const timestamp=(n:number)=>new Date(n).toLocaleString('ru-RU')
+const shotLabel=(shot:EspressoShotV1,index:number)=>
+  `№${index+1} · ${format(shot.doseG)} → ${format(shot.beverageG)} г · ${timestamp(shot.recordedAt)}`
 export function EspressoJournal({state}:{state:EspressoJournalState}){
   const id=useId(),[error,setError]=useState<string|null>(null)
   if(!state.unreadable&&!state.shots.length)return null
+  const ordered=state.shots.slice().sort((a,b)=>b.recordedAt-a.recordedAt)
   return <section className="espresso-journal" aria-labelledby={id+'-heading'}>
     <h2 id={id+'-heading'}>Эспрессо</h2>
     <p className="small">Ручные измерения. Локальные записи включаются в полную резервную копию. Результат сравнения сохраняется отдельно по подтверждению.</p>
@@ -26,13 +29,13 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
         downloadText('brewmate-espresso-recovery.json',raw);setError(null)
       }catch{setError('Не удалось скачать исходные данные.')}}}>Скачать исходные данные</button>
       {error&&<p role="status">{error}</p>}
-    </div>:state.shots.slice().sort((a,b)=>b.recordedAt-a.recordedAt).map(shot=>{
+    </div>:ordered.map((shot,index)=>{
       const verdict=state.outcomes.find(o=>o.childId===shot.id)
       const c=shot.context
       const stats=shotStats(shot),source=shot.trialOf&&state.shots.find(s=>s.id===shot.trialOf?.shotId)
       const pair=source&&pairWitness(source,shot)
       return <details key={shot.id} className="card espresso-result">
-        <summary>{format(shot.doseG)} → {format(shot.beverageG)} г · {timestamp(shot.recordedAt)}</summary>
+        <summary>{shotLabel(shot,index)}</summary>
         <dl className="espresso-facts">
           <dt>Доза кофе</dt><dd>{format(shot.doseG)} г</dd>
           <dt>Выход напитка</dt><dd>{format(shot.beverageG)} г</dd>
@@ -48,7 +51,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
           <div>Машина · {c.machine??'—'} · Корзина · {c.basket??'—'}</div>
           <div>Температура · {c.temperatureC?c.temperatureC+' °C':'—'} · Давление · {c.pressureBar?c.pressureBar+' бар':'—'}</div>
         </div>}
-        {!shot.trialOf&&<SweetnessComparison current={shot} shots={state.shots}/>}
+        {!shot.trialOf&&<SweetnessComparison current={shot} shots={ordered} label={shotLabel}/>}
         {verdict&&<p>Цель — меньше резкости. Резкость {{less:'уменьшилась',same:'не изменилась',more:'усилилась'}[verdict.sharpness]}, приятные свойства {verdict.pleasant==='preserved'?'сохранились':'стали хуже'}.</p>}
         {source&&<p className="small">Проба исходной чашки {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Предложенный выход {format(shot.trialOf!.expectedOutputG)} г. Связь не подтверждает одинаковые условия.</p>}
         {verdict&&source&&pair&&<TrialCheck key={JSON.stringify(verdict)} verdict={verdict} from={source.beverageG} to={shot.beverageG}/>}

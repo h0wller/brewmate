@@ -2,18 +2,20 @@ import {useState} from 'react'
 import type {EspressoShotV1} from './shotJournal'
 import {sweetnessCheck,sweetnessPair} from './sweetness'
 
-export function SweetnessComparison({current,shots}:{current:EspressoShotV1;shots:EspressoShotV1[]}){
+export function SweetnessComparison({current,shots,label}:{current:EspressoShotV1;shots:EspressoShotV1[];label:(shot:EspressoShotV1,index:number)=>string}){
   const [selected,setSelected]=useState<string|null>(null)
   if(selected===null)return <button type="button" className="btn secondary" onClick={()=>setSelected('')}>Сравнить сладость</button>
-  const earlier=shots.filter(s=>!s.trialOf&&s.recordedAt<current.recordedAt).sort((a,b)=>b.recordedAt-a.recordedAt)
-  const source=earlier.find(s=>s.id===selected)
+  // Match the visible row numbers, including skipped linked trials. Identity
+  // and the transient answer key still use the actual records.
+  const earlier=shots.flatMap((s,i)=>!s.trialOf&&s.recordedAt<current.recordedAt?[{shot:s,index:i}]:[])
+  const source=earlier.find(item=>item.shot.id===selected)?.shot
   const status=source&&sweetnessPair(source,current)
   return <fieldset className="espresso-choices">
     <legend>Сравнение вкуса без записи</legend>
     {earlier.length===0?<p>Для сравнения сохрани повтор с той же дозой и выходом и открой его в журнале.</p>:
       <label>Исходный шот<select className="select" value={source?.id??''} onChange={e=>setSelected(e.target.value)}>
         <option value="">Выбери чашку</option>
-        {earlier.map(s=><option key={s.id} value={s.id}>{new Date(s.recordedAt).toLocaleString('ru-RU')} · {s.doseG} → {s.beverageG} г</option>)}
+        {earlier.map(({shot:s,index})=><option key={s.id} value={s.id}>{label(s,index)}</option>)}
       </select></label>}
     {status==='missing'&&<p role="status">Для проверки нужны полные условия обоих шотов, включая лот, воду и личную кофемолку с настройкой.</p>}
     {status==='different'&&<p role="status">Условия различаются. Для контроля повтори исходную дозу и выход при тех же условиях.</p>}
