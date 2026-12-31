@@ -87,6 +87,12 @@ it('requires immutable comparable pair and consent, merges once and protects aga
     {sharpness:'unknown'},{pleasant:'unknown'},{pair:'stale'},{childId:a.id},{extra:true}]){
     expect(()=>appendOutcome(before,{...verdict,...change} as ShotOutcome)).toThrow()
   }
+  for(const roastDate of ['неизвестно','2026-02-31','0000-01-01']){
+    const bad={...context,lot:{...context.lot,roastDate}}
+    const source={...a,context:bad},child={...b,context:bad}
+    expect(parseShotJournal(appendShot(appendShot(null,source),child))).toHaveLength(2)
+    expect(pairWitness(source,child)).toBeNull()
+  }
   for(const field of Object.keys(context).filter(k=>k!=='version')){
     const missing={...context,[field]:undefined}
     expect(pairWitness({...a,context:missing},{...b,context:missing})).toBeNull()

@@ -1,3 +1,4 @@
+import {validRoastDate} from '../../brewlog/triedTrials'
 import {stableJson} from '../../sync/merge'
 import type {EspressoShotV1} from './shotJournal'
 import type {EspressoTrialInput} from './comparison'
@@ -14,7 +15,7 @@ export function pairWitness(a:EspressoShotV1,b:EspressoShotV1){
   const c=a.context,link=b.trialOf
   if(!link||link.shotId!==a.id||link.recordedAt!==a.recordedAt||a.doseG!==b.doseG||
     b.beverageG<=a.beverageG||b.beverageG>link.expectedOutputG||b.beverageG-a.beverageG>2+1e-8||
-    !c?.lot?.roastDate||!c.water||!c.grind?.grinder.profileId||c.grind.grinder.id==='custom'||
+    !c?.lot||!validRoastDate(c.lot.roastDate)||c.lot.roastDate?.startsWith('0000')||!c.water||!c.grind?.grinder.profileId||c.grind.grinder.id==='custom'||
     !c.grind.setting||!c.machine||!c.basket||!c.temperatureC||!c.pressureBar||
     stableJson(c)!==stableJson(b.context))return null
   return stableJson([a,b])
