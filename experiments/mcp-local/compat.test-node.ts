@@ -1,0 +1,103 @@
+import {test} from 'node:test'
+import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fileURLToPath,pathToFileURL} from 'node:url'
+import {Client} from '@modelcontextprotocol/client'
+import {StdioClientTransport} from '@modelcontextprotocol/client/stdio'
+import assert from 'node:assert/strict'
+import {loadSnapshot} from './snapshot'
+import {wrapBagBackup} from '../../src/bagBackup'
+import {parseEspressoBackup,wrapEspressoBackup} from '../../src/extraction/espresso/shotBackup'
+import {createBrewLogProvenance} from '../../src/brewlog/provenance'
+import {brewObservationKey} from '../../src/brewlog/brewObservation'
+import {repeatPlanFromLog} from '../../src/brewlog/repeatPlan'
+import {planOutcomeSave} from '../../src/brewlog/temperatureOutcome'
+import {storedOutcomeRaw,wrapOutcomeBackupJson} from '../../src/brewlog/backupTemperatureOutcomes'
+import type {BrewLog} from '../../src/types'
+const app='brewmate-measurements-backup'
+const grinder={id:'comandante-c40',label:'Своя',profileId:'11111111-1111-4111-8111-111111111111'} as const
+const water={name:'Своя',gh:60,alkalinity:40,tds:100}
+function cup(id:string,tempC:number,createdAt:number):BrewLog{
+  const log:BrewLog={id,recipeId:'r-'+id,title:'V60',method:'v60',beanId:'bean',beanRoastDate:'2026-12-01',
+    doseG:15,waterG:250,tempC,grind:{grinder,setting:'22'},waterSnapshot:water,waterPlan:water,
+    steps:[{duration:45,pourTo:45},{duration:60,pourTo:150},{duration:60,pourTo:250}],
+    createdAt,updatedAt:createdAt,startedAt:createdAt-165000,durationS:165}
+  return {...log,provenance:createBrewLogProvenance(log,createdAt)}
+}
+const a=cup('a',93,1700000000000),b=cup('b',92,a.createdAt+166000)
+const anchor=(v:BrewLog)=>({logId:v.id,createdAt:v.createdAt,startedAt:v.startedAt})
+const core={app:'brewmate',version:1,logs:[a,b],recipes:[a,b].map(row=>({...row,id:row.recipeId})),beans:[{id:'bean',name:'Synthetic coffee',createdAt:a.createdAt}],sessions:[],deleted:{},grinderProfile:{grinder,calibration:{}},personal:{version:1,decisions:[],trialSources:[{recipeId:b.recipeId,logId:a.id,logCreatedAt:a.createdAt}],cva:[]}}
+const observation={key:brewObservationKey(a)!,raw:JSON.stringify({version:1,source:'user_reported',recordedAtMs:a.createdAt+1,
+  cup:anchor(a),context:{method:a.method,recipeId:a.recipeId,durationS:a.durationS,durationSource:a.provenance?.fields?.durationS??null},answers:{flow:'normal'}})}
+const ledger=JSON.stringify([{kind:'open',bag:'DO_NOT_EXPOSE_LEDGER',bean:'bean',initialMg:20000}])
+const shots=JSON.stringify({version:1,shots:[{id:'DO_NOT_EXPOSE_SHOT',recordedAt:100,source:'user_reported',doseG:15.5,beverageG:33.8,seconds:25,tdsPercent:9.76}]})
+async function wires(){
+  const basis={pair:{source:anchor(a),child:anchor(b),goal:'bitter' as const},
+    answers:{flow:'normal' as const,finish:null,pourCount:null,pouringDurationS:null},sourceRow:JSON.stringify(a),childRow:JSON.stringify(b),
+    sourcePlan:JSON.stringify(repeatPlanFromLog(a)),childPlan:JSON.stringify(repeatPlanFromLog(b)),
+    link:JSON.stringify([a.id,a.createdAt]),sourceDecision:null,childDecision:null,sourceObservation:null,childObservation:null}
+  const prepared=await planOutcomeSave({basis,result:'better',confirmed:true,recordedAt:b.createdAt+1,expectedRaw:null},globalThis.crypto.subtle)
+  if(prepared.kind!=='write')throw Error('fixture')
+  const v1=JSON.stringify({app,version:1,data:core})
+  const v2=JSON.stringify({app,version:2,data:{...core,brewObservations:{version:1,active:[observation],archived:[],recovery:[]}}})
+  const v3=wrapOutcomeBackupJson(JSON.stringify(core),{version:1,active:[{key:prepared.key,raw:storedOutcomeRaw(prepared.raw,'active')}],archived:[],recovery:[]})
+  const v4=wrapBagBackup(v3,ledger)
+  const v5=wrapEspressoBackup(v4,shots)
+  return [JSON.stringify(core),v1,v2,v3,v4,v5]
+}
+test('current real V1–V5 writers produce the same bounded filter projection',async()=>{
+  for(const [index,wire] of (await wires()).entries()){
+    assert.ok(parseEspressoBackup(wire).core)
+    const snapshot=loadSnapshot(wire)
+    const list=snapshot.listCups(0,20)
+    const scope=(list as unknown as {backupVersion:number;projectionScope:string})
+    assert.equal(scope.backupVersion,Math.max(1,index))
+    assert.equal(scope.projectionScope,'beans_and_brew_logs_only')
+    assert.deepEqual(list.items.map(x=>x.id),['a','b'])
+    assert.equal(snapshot.listBeans(0,20).total,1)
+    assert.equal(snapshot.cup('a',0,20).cup.savedContext.tempC,93)
+    const output=JSON.stringify([list,snapshot.listBeans(0,20),snapshot.cup('a',0,20)])
+    for(const secret of ['DO_NOT_EXPOSE_SHOT','DO_NOT_EXPOSE_LEDGER','espressoShots','temperatureOutcomes','brewObservations','trialSources','recordRaw','initialMg']) assert.ok(!output.includes(secret),secret)
+  }
+})
+test('new envelopes are validated fail-closed; hidden, duplicate, recovery and altered sections rejected',async()=>{
+  const versions=await wires(),v4=versions[4],v5=versions[5]
+  for(const wire of [
+    JSON.stringify({app,version:6,wire:v4,espressoShots:shots}),
+    v5.replace('"version":5','"version":5,"version":5'),
+    JSON.stringify({...JSON.parse(v5),extra:'unknown'}),
+    JSON.stringify({...JSON.parse(v5),wire:v5}),
+    JSON.stringify({...JSON.parse(v5),espressoShots:'not JSON'}),
+    JSON.stringify({...JSON.parse(v4),ledger:'[]'}),
+    JSON.stringify({...core,rawExtractionRecordsRecovery:'opaque'}),
+    JSON.stringify({...core,espressoShots:shots})
+  ]) assert.throws(()=>loadSnapshot(wire))
+})
+
+test('real SDK subprocess on V5: explicit scope, no new tools or protected private data; bytes unchanged', {timeout:20000}, async()=>{
+  const wire=(await wires())[5]
+  const dir=await mkdtemp(join(tmpdir(),'bm-mcp-v5-'))
+  const file=join(dir,'private synthetic V5.json')
+  await writeFile(file,wire)
+  const root=fileURLToPath(new URL('.',import.meta.url))
+  const client=new Client({name:'bm-mcp-v5-smoke',version:'1.0.0'})
+  const transport=new StdioClientTransport({command:process.execPath,args:['--import',pathToFileURL(join(root,'node_modules/tsx/dist/loader.mjs')).href,join(root,'server.ts'),file]})
+  try{
+    await client.connect(transport)
+    const tools=(await client.listTools()).tools
+    assert.deepEqual(tools.map(x=>x.name).sort(),['get_cup','list_beans','list_cups'])
+    assert.ok(tools.every(tool=>tool.annotations?.readOnlyHint===true))
+    const result=await client.callTool({name:'list_cups',arguments:{}})
+    assert.notEqual(result.isError,true)
+    const payload=result.content?.[0]
+    assert.equal(payload?.type,'text')
+    const decoded=JSON.parse(payload.text)
+    assert.equal(decoded.backupVersion,5)
+    assert.equal(decoded.projectionScope,'beans_and_brew_logs_only')
+    assert.deepEqual(decoded.items.map((row:{id:string})=>row.id),['a','b'])
+    assert.ok(!payload.text.includes('DO_NOT_EXPOSE'))
+    assert.equal((await client.callTool({name:'get_cup',arguments:{cupId:'a',path:'another-private-file'}})).isError,true)
+    assert.equal(await readFile(file,'utf8'),wire)
+  }finally{await client.close();await rm(dir,{recursive:true,force:true})}
+})
