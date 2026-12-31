@@ -121,12 +121,14 @@ export function recommend(
   const tips: string[] = []
 
   if (bean.roastLevel === 'dark') {
-    coarse += 0.4; temp -= 3
-    tips.push('Тёмная обжарка — помол крупнее и вода холоднее, чтобы не горчить.')
+    coarse += 0.4
+    if (method === 'moccamaster') tips.push('Тёмная обжарка — пробный ориентир помола немного крупнее.')
+    else { temp -= 3; tips.push('Тёмная обжарка — помол крупнее и вода холоднее, чтобы не горчить.') }
   }
   if (bean.roastLevel === 'light') {
-    coarse -= 0.4; temp += 2
-    tips.push('Светлая обжарка — мельче помол и горячее вода для плотной экстракции.')
+    coarse -= 0.4
+    if (method === 'moccamaster') tips.push('Светлая обжарка — пробный ориентир помола немного мельче.')
+    else { temp += 2; tips.push('Светлая обжарка — мельче помол и горячее вода для плотной экстракции.') }
   }
 
   const days = daysSince(bean.roastDate)
@@ -168,7 +170,8 @@ export function recommend(
        Для светлой обжарки допускаем небольшой шаг мельче внутри фильтр-диапазона. */
     coarse = Math.max(3.6, coarse)
     ratio = Math.max(k.ratioMin, Math.min(k.ratioMax, ratio))
-    temp = Math.max(k.targetTempMinC, Math.min(k.targetTempMaxC, temp))
+    // 94 °C is a compatible plan reference, not a setpoint of the automatic heater.
+    temp = m.temp
   }
 
   const { size, nudge } = describeCoarseness(coarse)

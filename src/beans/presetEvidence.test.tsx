@@ -87,13 +87,25 @@ describe('F-233-01: Moccamaster combined ranges are app guidance, not one source
       expect(answer).toContain('55–60 г кофе на литр воды')
     }
   })
-  it('preserves all numerical recommendations and actual generated steps', () => {
-    for (const [roastLevel, coarseness, temp] of [['light', 3.6, 96], ['medium', 4, 94], ['dark', 4.4, 92]] as const) {
+  it('preserves dose, grind and generated steps with the machine reference', () => {
+    for (const [roastLevel, coarseness, temp] of [['light', 3.6, 94], ['medium', 4, 94], ['dark', 4.4, 94]] as const) {
       const rec = recommend({ ...bean, roastLevel }, 'moccamaster')
       expect(rec).toMatchObject({ coarseness, size: 'medium_coarse', ratio: 16.7, temp, bloom: 35 })
       const plan = recipeFromBean(bean, 'moccamaster', rec, { size: rec.size }, 15)
       expect(plan).toMatchObject({ doseG: 15, waterG: 251, tempC: temp })
       expect(plan.steps.map(({ duration, pourTo }) => [duration, pourTo])).toEqual([[30, 0], [35, 38], [30, 251], [240, 251]])
+    }
+  })
+})
+
+describe('Moccamaster automatic temperature is not a user-set variable', () => {
+  it.each(['standard', 'manual-prewet'] as const)('keeps the machine reference independent of roast: %s', mode => {
+    for (const roastLevel of ['light', 'dark'] as const) {
+      const lot = { ...bean, roastLevel }
+      const rec = recommend(lot, 'moccamaster', 'balanced', 55, mode)
+      expect(rec.temp).toBe(94)
+      expect(rec.tips.join(' ')).not.toMatch(/вода холоднее|горячее вода/)
+      expect(recipeAdvice(lot, 'moccamaster', 55, null, 'beginner', mode)).toContain('Температуру штатного залива задаёт кофеварка')
     }
   })
 })

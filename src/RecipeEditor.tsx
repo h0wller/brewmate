@@ -638,6 +638,7 @@ export function RecipeEditor({
           <label>
             <span>{study ? 'Температура' : 'Темп.'}, °C {!study && <HelpTip termId="temp" />}</span>
             <NumField value={r.tempC} onValue={n => set({ tempC: n ?? 0 })} label="Температура, °C" />
+            {r.method === 'moccamaster' && <span className="small">Плановый ориентир, не настройка автоматики.</span>}
           </label>
         </div>
 
