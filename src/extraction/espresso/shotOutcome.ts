@@ -20,7 +20,19 @@ function recordedContext(c:EspressoShotV1['context']){
 }
 
 export function completeShotContext(c:EspressoShotV1['context']){
-  return recordedContext(c)&&parseActualSetting(c?.grind?.setting,getGrinderScale(c?.grind?.grinder.id))!==null
+  if(!recordedContext(c)||!c?.grind?.setting)return false
+  const {setting,grinder}=c.grind
+  const scale=getGrinderScale(grinder.id)
+  // Match sameLotPlan's exact-setting rule. Without a scale the general
+  // parser accepts unrelated units; only Drogheria has manual divisions.
+  if(!scale){
+    const literal=grinder.id==='eureka-drogheria'
+      ? /^(?:\d+(?:[.,]\d+)?|[.,]\d+)\s*(?:дел\.?|делени(?:е|я|й))?$/iu
+      : /^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/u
+    if(!literal.test(setting.trim()))return false
+  }
+  const value=parseActualSetting(setting,scale)
+  return value!==null&&value>=0
 }
 
 function recordedPair(a:EspressoShotV1,b:EspressoShotV1){
