@@ -1,8 +1,9 @@
 import {useEffect,useState} from 'react'
 import {ESPRESSO_SHOTS_KEY} from './shotJournalStorage'
 import {readJournal} from './shotJournal'
-export type EspressoJournalState=ReturnType<typeof readJournal>&{unreadable:boolean}
-function read():EspressoJournalState{
+export type EspressoJournalState=ReturnType<typeof useEspressoJournal>
+type Snapshot=ReturnType<typeof readJournal>&{unreadable:boolean}
+function read():Snapshot{
   if(typeof window==='undefined')return {shots:[],outcomes:[],unreadable:false}
   try{return {...readJournal(localStorage.getItem(ESPRESSO_SHOTS_KEY)),unreadable:false}}
   catch{return {shots:[],outcomes:[],unreadable:true}}
@@ -15,5 +16,5 @@ export function useEspressoJournal(){
     window.addEventListener('storage',changed);window.addEventListener('focus',refresh)
     return ()=>{window.removeEventListener('storage',changed);window.removeEventListener('focus',refresh)}
   },[])
-  return state
+  return {...state,refresh:()=>setState(read())}
 }
