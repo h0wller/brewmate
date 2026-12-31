@@ -1,3 +1,4 @@
+import {formatReported,formatTrialTarget} from './format'
 import {outcomeDraft} from './shotOutcome'
 import {saveOutcome} from './shotJournalStorage'
 import {contextConflict,type ShotContext} from './shotContext'
@@ -32,7 +33,7 @@ export function EspressoTrialComparisonForm({baseline,sourceShot,sourceContext,o
     <summary>Сравнить пробную чашку</summary>
     <form className="espresso-form espresso-compare-form" aria-labelledby={id+'-heading'} onSubmit={event=>{event.preventDefault();if(stopwatch.running)return;setResult(compareEspressoTrial(baseline,{...values,conditions:!conflict&&values.conditions,now:Date.now()}))}}>
       <h2 id={id+'-heading'}>Пробная чашка</h2>
-      <p className="small">Исходная: {format(baseline.doseG)} г кофе → {format(baseline.baselineG)} г напитка. Предложенная проба: {format(baseline.targetG)} г выхода. Введи фактический результат. Для этой пробы выход должен быть больше исходного, не выше предложенного.</p>
+      <p className="small">Исходная: {formatReported(baseline.doseG)} г кофе → {formatReported(baseline.baselineG)} г напитка. Предложенная проба: {formatTrialTarget(baseline.targetG)} г выхода. Введи фактический результат. Для этой пробы выход должен быть больше исходного, не выше предложенного.</p>
       <ShotFields onEdit={()=>{setResult(null);setValues({...values,conditions:false,sharpness:null,pleasant:null})}} fields={shot.fields} disabled={shot.busy||!!shot.saved}/>
       {fields.map(([key,label])=><div className="espresso-field" key={key}>
         <label htmlFor={id+key}>{label}</label>
@@ -55,10 +56,10 @@ export function EspressoTrialComparisonForm({baseline,sourceShot,sourceContext,o
     <div role="status" aria-label="Результат сравнения">
       {result&&<>
         {result.actualOutputG!==null&&<dl className="espresso-facts">
-          <dt>Фактический выход</dt><dd>{format(baseline.baselineG)} → {format(result.actualOutputG)} г</dd>
-          {baseline.tds!==null&&result.tds!==null&&<><dt>TDS</dt><dd>{format(baseline.tds,2)} → {format(result.tds,2)} %</dd></>}
+          <dt>Фактический выход</dt><dd>{formatReported(baseline.baselineG)} → {formatReported(result.actualOutputG)} г</dd>
+          {baseline.tds!==null&&result.tds!==null&&<><dt>TDS</dt><dd>{formatReported(baseline.tds,2)} → {formatReported(result.tds,2)} %</dd></>}
           {baseline.ey!==null&&result.ey!==null&&<><dt>Расчётный EY</dt><dd>{format(baseline.ey)} → {format(result.ey)} %</dd></>}
-          {baseline.seconds!==null&&result.seconds!==null&&<><dt>Время</dt><dd>{format(baseline.seconds)} → {format(result.seconds)} с</dd></>}
+          {baseline.seconds!==null&&result.seconds!==null&&<><dt>Время</dt><dd>{formatReported(baseline.seconds)} → {formatReported(result.seconds)} с</dd></>}
         </dl>}
         <p>{result.message}</p>
         {!draft&&<p className="small">Оценка временная. Для записи нужны две сохранённые чашки с полными одинаковыми условиями и обе оценки вкуса.</p>}

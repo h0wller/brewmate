@@ -30,3 +30,13 @@ describe('espresso comparison is a specific actual trial, not a causal diagnosis
     expect(compareEspressoTrial(base,{...trial,pleasant:'unknown'}).kind).toBe('unknown')
   })
 })
+
+it('does not call an output comparable when the stored v1 bound refuses it',()=>{
+  const base=reviewEspresso({dose:'20.125',beverage:'62.052',seconds:'25',tds:'',goal:'sharp',conditions:true,strength:'allow',now:1})
+  if(base.kind!=='trial')throw Error('fixture')
+  // V1 must stay byte-compatible: the numeric proposal is one binary step
+  // below the nearest accepted three-decimal user input.
+  expect(base.targetG).toBe(64.05199999999999)
+  expect(compareEspressoTrial(base,{...trial,dose:'20.125',beverage:'64.052',tds:''}).kind).toBe('not-comparable')
+  expect(compareEspressoTrial(base,{...trial,dose:'20.125',beverage:'64.051',tds:''}).kind).toBe('supported')
+})

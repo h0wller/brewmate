@@ -1,3 +1,4 @@
+import {formatReported,formatTrialTarget} from './format'
 import {ShotFields} from './ShotFields'
 import {ShotStopwatch} from './ShotStopwatch'
 import {useShotStopwatch} from './useShotStopwatch'
@@ -103,8 +104,8 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
         {result.ey!==null&&<p className="small">EY не показывает причину вкуса или равномерность пролива.</p>}
         <p>{analysisMessage}</p>
         {ordinaryTrial&&<>
-          <p>Выход <strong>{format(result.baselineG)} г</strong> → <strong>{format(result.targetG)} г</strong></p>
-          <p>Доза {format(result.doseG)} г, помол и остальные условия без изменений. Время — результат пробы, а не второй целевой параметр.</p>
+          <p>Выход <strong>{formatReported(result.baselineG)} г</strong> → <strong>{formatTrialTarget(result.targetG)} г</strong></p>
+          <p>Доза {formatReported(result.doseG)} г, помол и остальные условия без изменений. Время — результат пробы, а не второй целевой параметр.</p>
           <p className="small">Сравни неприятную резкость и приятные свойства обеих чашек при похожей температуре. Если резкость не уменьшилась или приятный вкус пропал, гипотеза не подтверждена.</p>
         </>}
         {(ordinaryTrial||result.kind==='control')&&evidence&&<details><summary>Почему так?</summary>

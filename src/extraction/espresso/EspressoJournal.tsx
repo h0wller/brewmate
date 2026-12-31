@@ -1,3 +1,4 @@
+import {formatReported as format,formatTrialTarget} from './format'
 import {ShotRepeat} from './ShotRepeat'
 import {grinderLabel} from '../../grinders/grind'
 import {useId,useState} from 'react'
@@ -10,7 +11,6 @@ import {shotStats,type EspressoShotV1} from './shotJournal'
 import type {EspressoJournalState} from './useEspressoJournal'
 import './espresso.css'
 
-const format=(n:number,digits=1)=>new Intl.NumberFormat('ru-RU',{minimumFractionDigits:digits,maximumFractionDigits:3,useGrouping:false}).format(n)
 const derived=(n:number,digits=1)=>n>0&&n<10**-digits?'<' + (10**-digits).toFixed(digits).replace('.',','):n.toFixed(digits).replace('.',',')
 const timestamp=(n:number)=>new Date(n).toLocaleString('ru-RU')
 const shotLabel=(shot:EspressoShotV1,index:number)=>
@@ -54,7 +54,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
         </div>}
         {!shot.trialOf&&<SweetnessComparison current={shot} shots={ordered} label={shotLabel}/>}
         {verdict&&<p>Цель — меньше резкости. Резкость {{less:'уменьшилась',same:'не изменилась',more:'усилилась'}[verdict.sharpness]}, приятные свойства {verdict.pleasant==='preserved'?'сохранились':'стали хуже'}.</p>}
-        {source&&<p className="small">Проба исходной чашки {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Предложенный выход {format(shot.trialOf!.expectedOutputG)} г. Связь не подтверждает одинаковые условия.</p>}
+        {source&&<p className="small">Проба исходной чашки {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Предложенный выход {formatTrialTarget(shot.trialOf!.expectedOutputG)} г. Связь не подтверждает одинаковые условия.</p>}
         {verdict&&source&&pair&&<TrialCheck key={JSON.stringify(verdict)} verdict={verdict} from={source.beverageG} to={shot.beverageG}/>}
         {pair&&verdict?.sharpness==='less'&&verdict.pleasant==='preserved'&&<ShotRepeat key={pair} shot={shot} pair={pair}/>}
         {source&&!pair&&<p className="small">Для сравнения нужны точная настройка помола, полные одинаковые условия и выход в пределах пробы.</p>}

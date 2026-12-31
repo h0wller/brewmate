@@ -26,7 +26,7 @@ export function compareEspressoTrial(baseline:EspressoTrial,input:EspressoTrialI
   // The actual output can differ from the displayed target, but must be a
   // positive change no greater than the specific target nor the 2 g cap.
   // Overshoots are separate experiments, not automatic causal evidence.
-  if(change<=0||change>2+1e-8||result.actualOutputG>baseline.targetG+1e-8)return answer('not-comparable','Фактический выход не соответствует малой пробе: нужен выход больше исходного, не выше предложенного. Оцени эту чашку отдельно.')
+  if(change<=0||change>2+1e-8||result.actualOutputG>baseline.targetG)return answer('not-comparable','Фактический выход не соответствует малой пробе: нужен выход больше исходного, не выше предложенного. Оцени эту чашку отдельно.')
   if(!input.conditions)return answer('not-comparable','Сопоставимость не подтверждена. Не делай вывод о пробе.')
   if(input.sharpness==='same'||input.sharpness==='more'||input.pleasant==='lost')
     return answer('not-supported','Гипотеза не подтверждена. Не увеличивай выход снова вслепую. Вернись к исходным условиям, если они нравились больше.')
