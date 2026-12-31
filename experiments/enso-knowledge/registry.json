@@ -227,6 +227,34 @@
       "edition": "2025, Disciplinas de investigación, printed pp. 84–85 (PDF pp. 17–18), Tabla 32",
       "url": "https://publicaciones.cenicafe.org/index.php/infanual/article/download/4891/5083/3822",
       "checkedAt": "2026-12-30"
+    },
+    "uman-grinding-2016": {
+      "title": "The effect of bean origin and temperature on grinding roasted coffee",
+      "authors": "E. Uman et al.",
+      "edition": "Scientific Reports 6:24483, 2016; DOI 10.1038/srep24483; checked 2026-12-31",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4834475/",
+      "checkedAt": "2026-12-31"
+    },
+    "ribeiro-gxexp-2016": {
+      "title": "Interaction of genotype, environment and processing in the chemical composition expression and sensorial quality of Arabica coffee",
+      "authors": "D. E. Ribeiro et al.",
+      "edition": "African Journal of Agricultural Research 11(27):2412-2422, 2016; DOI 10.5897/AJAR2016.10832; checked 2026-12-31",
+      "url": "https://www.alice.cnptia.embrapa.br/alice/bitstream/doc/1067824/1/interactionofgenotypeenvironment.pdf",
+      "checkedAt": "2026-12-31"
+    },
+    "liang-time-2024": {
+      "title": "Sensory analysis of the flavor profile of full immersion hot, room temperature, and cold brewed coffee over time",
+      "authors": "J. Liang, M. E. Batali, C. Routt, W. D. Ristenpart, J.-X. Guinard",
+      "edition": "Scientific Reports 14, 2024; DOI 10.1038/s41598-024-69867-6; checked 2026-12-31",
+      "url": "https://escholarship.org/content/qt7p71w30v/qt7p71w30v.pdf",
+      "checkedAt": "2026-12-31"
+    },
+    "batali-immersion-2022": {
+      "title": "Sensory Analysis of Full Immersion Coffee: Cold Brew Is More Floral, and Less Bitter, Sour, and Rubbery Than Hot Brew",
+      "authors": "M. E. Batali et al.",
+      "edition": "Foods 11:2440, 2022; DOI 10.3390/foods11162440; checked 2026-12-31",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9407127/",
+      "checkedAt": "2026-12-31"
     }
   },
   "methods": [
@@ -1867,6 +1895,86 @@
       "finding": "При сравнении материала под названием Borbón Rosado из Acevedo (Уила) с генетическими профилями коллекции Cenicafé в отчёте 2025 года выявлено сходство с двумя потомствами сорта Colombia. Для исследования профилей использовались 41 маркер KASP и 92 эталонных образца коллекции.",
       "scope": "Результат одного отчётного исследования конкретного материала и сравнительной коллекции; не полная генетическая верификация всех образцов Pink Bourbon.",
       "limits": "Торговое название Pink Bourbon не доказывает принадлежность к Bourbon, конкретный гибрид или эфиопскую линию. Не переносить генетический результат на произвольную пачку, вкус или параметры заваривания.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-GRIND-01",
+      "topic": "extraction",
+      "evidence": "controlled-lab",
+      "refs": [
+        {
+          "source": "uman-grinding-2016",
+          "locator": "Abstract; Do Differences in the Green Bean Affect the Final Grind?; Methods"
+        }
+      ],
+      "finding": "При одной настройке EK 43 четыре арабики разного происхождения и обработки дали очень похожие распределения частиц. Небольшое различие осталось: граница мелкой фракции 76,4 ± 3,5 мкм у двух образцов и 69,6 ± 3,1 мкм у двух других.",
+      "scope": "Обоснованный отказ: одного происхождения или обработки недостаточно, чтобы менять первый помол. Причинность: прямое лабораторное сравнение, но происхождение, сорт, обработка и обжарка менялись вместе.",
+      "limits": "Нельзя: переносить на тёмную обжарку, другие жернова и кофемолки или считать частицы тождественными всегда. Только четыре образца, один натуральный; заваривание и вкус не измеряли. Помол, температуру и дозу не выбирает.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-TERROIR-03",
+      "topic": "terroir",
+      "evidence": "observational-field",
+      "refs": [
+        {
+          "source": "ribeiro-gxexp-2016",
+          "locator": "Materials and Methods; Results and Discussion, Tables 1-2; Conclusions"
+        }
+      ],
+      "finding": "В выборке Carmo de Minas (Yellow Bourbon и Acaiá, три урожая) высота, обработка и генотип были связаны с итоговой оценкой каппинга; сухая обработка в среднем 85,57 против 84,61 у мокрой. Взаимодействие всех четырёх факторов не было значимым; склон не показал влияния.",
+      "scope": "Корреляция состава зелёного кофе и экспертной оценки SCAA в одном районе Бразилии; образцы оценивали при отсутствии дефектов напитка. Обоснованный отказ: эти признаки не задают настройки первой заварки.",
+      "limits": "Нельзя: выводить вкус чашки или рецепт из сорта, обработки или высоты и переносить разницу баллов на другие регионы. Помол, температуру, дозу и экстракцию не варьировали. Выводы MDS о сочетаниях факторов описательные.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-ROAST-02",
+      "topic": "roast",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "liang-time-2024",
+          "locator": "Methods: Coffees, Coffee brewing; Results: Physical and chemical measures"
+        },
+        {
+          "source": "liang-immersion",
+          "locator": "Abstract: коэффициент K, уровень обжарки, 80-99 °C"
+        }
+      ],
+      "finding": "В полном погружении светлая обжарка одной смеси извлекалась быстрее и давала более высокий TDS, чем тёмная, во всех точках времени; сильнее всего при 4 °C. В отдельной модельной работе равновесный коэффициент K был нечувствителен к обжарке при 80–99 °C.",
+      "scope": "Причинный результат в контролируемых условиях для скорости извлечения именно этой смеси при фиксированном помоле. Основание не обещать одинаковую динамику для разной обжарки.",
+      "limits": "Нельзя: выводить из этого поправку помола, температуры, времени или дозы, переносить на пролив и эспрессо или на любую пару обжарок. Одна смесь из Центральной Америки, две обжарки; более быстрое извлечение не означает лучший вкус.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-TEMP-02",
+      "topic": "extraction",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "batali-immersion-2022",
+          "locator": "Abstract; 2 Materials and Methods; 3 Results; 4 Discussion, limitations"
+        }
+      ],
+      "finding": "В настоях 4, 22 и 92 °C, доведённых до одной крепости и температуры подачи, холодный был более цветочным, а горячий более горьким, кислым и «резиновым». Были сильные взаимодействия температуры с происхождением и обжаркой по ряду дескрипторов.",
+      "scope": "Причинный эффект температуры настаивания в условиях опыта: три образца, три обжарки, полное погружение до равновесия. Показывает, что отклик вкуса на температуру зависел от конкретного кофе.",
+      "limits": "Нельзя: выбирать градусы для горячей первой заварки (сравнивали холод, комнатную и 92 °C) или приписывать эффект стране: в каждой стране один образец со своей обработкой. Помол и дозу не выбирает; дистанционная дегустация.",
       "recipeAuthority": "context-only",
       "ruleIds": [],
       "methods": [
