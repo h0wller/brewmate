@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import type { BrewLog } from '../types'
 import { sourceKey } from './cupDecision'
 import { createBrewLogProvenance } from './provenance'
-import { moccamasterStrengthReview } from './moccamasterStrengthReview'
+import { moccamasterStrengthReview, moccamasterSweetnessDoseReview } from './moccamasterStrengthReview'
 
 const grinder={id:'timemore-c3-esp',label:'Моя кофемолка',profileId:'01234567-1234-4321-8123-456789abcdef'}
 const water={name:'Профиль A',gh:60,alkalinity:30,tds:100}
@@ -66,4 +66,22 @@ it('checks recorded actual-water evidence without promoting a partial profile',(
   const partialB=cup('b',28.5,b.createdAt,{waterSnapshot:{name:'TDS only',tds:20}})
   expect(moccamasterStrengthReview(partialB,[partialA,partialB],read())).toEqual({kind:'unavailable'})
   expect(moccamasterStrengthReview(child,[a,child],read())).toEqual({kind:'unavailable'})
+})
+
+it('sweetness manual dose-only pair requires exact actual water, literal dial and explicit confirmation',()=>{
+  const source=cup('a',30,a.createdAt,{waterSnapshot:water}),child=cup('b',31,b.createdAt,{waterSnapshot:water})
+  const io={...read(),taste:()=>JSON.stringify({improve:'low-sweetness'})}
+  const result=moccamasterSweetnessDoseReview(child,[source,child],io)
+  expect(result).toMatchObject({kind:'confirm',source,actualWaterRecorded:true})
+  expect(moccamasterSweetnessDoseReview(child,[source,child],read())).toMatchObject({kind:'confirm'}) // unknown prior goal is asked, not established
+  expect(moccamasterSweetnessDoseReview(child,[source,child],{...io,taste:()=>JSON.stringify({improve:'too-strong'})})).toBeUndefined()
+  expect(moccamasterSweetnessDoseReview(child,[source,child],{...io,taste:()=>'{broken'})).toEqual({kind:'unavailable'})
+  for(const delta of [{waterSnapshot:undefined},{waterSnapshot:{...water,gh:80}},{waterG:600},{beanId:'different'},{tempC:94}, {grind:{...child.grind!,setting:'примерно 24 клика'}}] as Partial<BrewLog>[]){
+    const changed=cup('b',31,b.createdAt,{waterSnapshot:water,...delta})
+    expect(moccamasterSweetnessDoseReview(changed,[source,changed],io),JSON.stringify(delta)).toEqual({kind:'unavailable'})
+  }
+  expect(moccamasterSweetnessDoseReview(cup('b',31,b.createdAt),[a,cup('b',31,b.createdAt)],io)).toBeUndefined()
+  const aAuto=cup('a',30,a.createdAt,{tempC:0,waterSnapshot:water}),bAuto=cup('b',31,b.createdAt,{tempC:0,waterSnapshot:water})
+  expect(moccamasterSweetnessDoseReview(bAuto,[aAuto,bAuto],io)).toMatchObject({kind:'confirm'}) // machine settings attestation, not a temperature measurement
+  expect(moccamasterStrengthReview(child,[source,child],io)).toBeUndefined() // does not change strength contract
 })

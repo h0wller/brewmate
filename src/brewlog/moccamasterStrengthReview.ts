@@ -10,18 +10,18 @@ import { hasSwitchWaterSelection } from './provenance'
 import { parseActualSetting } from '../grind/setting'
 import { getGrinderScale } from '../grinders/presets'
 
-type IO = {read:(key:string)=>string|null;grinder:()=>Grind['grinder']}
-const defaultIO: IO = {read:key=>localStorage.getItem(key),grinder:()=>loadProfile().grinder}
+type IO = {read:(key:string)=>string|null;grinder:()=>Grind['grinder'];taste?:(key:string)=>string|null}
+const defaultIO: IO = {read:key=>localStorage.getItem(key),grinder:()=>loadProfile().grinder,taste:key=>sessionStorage.getItem(key)}
 const unavailable={kind:'unavailable'} as const
 const plannedFields=['method','doseG','waterG','tempC','grind','steps','beanId','beanRoastDate'] as const
 
 type DoseOnlyMethod='moccamaster'|'hario-switch'
-function exactDoseOnlyStrengthPlan(cup:BrewLog,method:DoseOnlyMethod) {
+function exactDoseOnlyStrengthPlan(cup:BrewLog,method:DoseOnlyMethod,automaticMachine=false) {
   const plan=repeatPlanFromLog(cup)
   if(!plan||cup.method!==method||!cup.recipeId||!cup.id||
     !Number.isFinite(cup.startedAt)||!Number.isFinite(cup.createdAt)||cup.createdAt<=cup.startedAt||
     (cup.updatedAt!==undefined&&cup.updatedAt!==cup.createdAt)||
-    !cup.beanId?.trim()||!validRoastDate(cup.beanRoastDate)||plan.tempC<=0||plan.tempC>100||
+    !cup.beanId?.trim()||!validRoastDate(cup.beanRoastDate)||plan.tempC<0||(!automaticMachine&&plan.tempC===0)||plan.tempC>100||
     !plan.grind?.setting||hasHiddenGrindFieldsInObject(cup.grind)||
     !knownWater(cup.waterPlan)||cup.waterTrialTarget!==undefined||
     stableJson(cup.steps)!==stableJson(plan.steps)||plan.steps.at(-1)?.pourTo!==plan.waterG||
@@ -51,7 +51,7 @@ export function exactSwitchStrengthSetting(cup:BrewLog):boolean{
 // This narrow transient comparison concerns a planned dose-only pair. The
 // A matching plan is not a measured condition, and the previous goal is
 // not part of the link. Legacy unknown water requires explicit attestation.
-function doseOnlyStrengthReview(log:BrewLog, history:BrewLog[], method:DoseOnlyMethod, io:IO) {
+function doseOnlyStrengthReview(log:BrewLog, history:BrewLog[], method:DoseOnlyMethod, io:IO, sweetness=false) {
   if(log.method!==method)return
   try {
     if(!log.recipeId)return log.trial!==undefined||log.reference!==undefined?unavailable:undefined
@@ -63,7 +63,19 @@ function doseOnlyStrengthReview(log:BrewLog, history:BrewLog[], method:DoseOnlyM
     const child=children[0]
     if(children.length!==1||!child||stableJson(migrateGrind(child))!==stableJson(log)||
       source.recipeId===child.recipeId||source.createdAt>=child.startedAt)return unavailable
-    const before=exactDoseOnlyStrengthPlan(source,method),after=exactDoseOnlyStrengthPlan(child,method)
+    let sourceTaste:string|null=null
+    if(sweetness){
+      // A current-session answer may veto a known different goal, never prove
+      // historical intent. Absence still requires an explicit confirmation.
+      sourceTaste=io.taste?.('brewmate.taste-trial.v1.'+JSON.stringify([source.id,source.createdAt]))??null
+      if(sourceTaste!==null){
+        const value:unknown=JSON.parse(sourceTaste)
+        if(!value||typeof value!=='object'||Array.isArray(value))return unavailable
+        const goal=(value as {improve?:unknown}).improve
+        if(goal!==undefined&&goal!=='low-sweetness')return
+      }
+    }
+    const before=exactDoseOnlyStrengthPlan(source,method,sweetness),after=exactDoseOnlyStrengthPlan(child,method,sweetness)
     if(!before||!after||
       !canOpenGuidedTrial(readDecision(source,io.read))||!canOpenGuidedTrial(readDecision(child,io.read)))return unavailable
     if(link===JSON.stringify([source.id,source.createdAt,'repeat']))
@@ -74,13 +86,18 @@ function doseOnlyStrengthReview(log:BrewLog, history:BrewLog[], method:DoseOnlyM
       const a=knownWater(method==='hario-switch'?source.waterSnapshot:actualCupWater(source)),b=knownWater(method==='hario-switch'?child.waterSnapshot:actualCupWater(child))
       if(!a||!b||stableJson(a)!==stableJson(b))return unavailable
     }
-    if(Math.round(source.doseG*0.95*10)/10!==child.doseG||source.doseG<=child.doseG)return
+    if(sweetness){
+      if(source.doseG===child.doseG)return
+      // Never promote unrecorded actual water or ambiguous dial to a matched pair.
+      if(!recorded)return // unknown/unknown is not a comparable sweetness pair
+      if(!exactSwitchStrengthSetting(source)||!exactSwitchStrengthSetting(child))return unavailable
+    }else if(Math.round(source.doseG*0.95*10)/10!==child.doseG||source.doseG<=child.doseG)return
     if(method==='hario-switch'&&switchTrialField(repeatPlanFromLog(source)!,repeatPlanFromLog(child)!)!=='doseOnlyG')return unavailable
     if(stableJson(before)!==stableJson(after)||
       !sameGrinderProfile(source.grind?.grinder,child.grind?.grinder)||
       !sameGrinderProfile(child.grind?.grinder,io.grinder()))return unavailable
     return {kind:'confirm' as const,source,actualWaterRecorded:recorded,witness:stableJson([source,child,link,io.read(GRINDER_KEY),
-      io.read(decisionKey(source)),io.read(decisionKey(child))])}
+      io.read(decisionKey(source)),io.read(decisionKey(child)),...(sweetness?['low-sweetness',sourceTaste]:[])])}
   } catch{return unavailable}
 }
 
@@ -92,4 +109,10 @@ export function moccamasterStrengthReview(log:BrewLog,history:BrewLog[],io:IO=de
 export function switchStrengthReview(log:BrewLog,history:BrewLog[],io:IO=defaultIO){
   const review=doseOnlyStrengthReview(log,history,'hario-switch',io)
   return review?.kind==='confirm'?{...review,durableWaterRecorded:review.actualWaterRecorded&&hasSwitchWaterSelection(review.source)&&hasSwitchWaterSelection(log),exactSettingRecorded:exactSwitchStrengthSetting(review.source)&&exactSwitchStrengthSetting(log)}:review
+}
+
+/** Explicit manual dose comparison for machine sweetness only. No durable
+ * outcome or repeat recommendation is implied by matching recorded plans. */
+export function moccamasterSweetnessDoseReview(log:BrewLog,history:BrewLog[],io:IO=defaultIO){
+  return doseOnlyStrengthReview(log,history,'moccamaster',io,true)
 }
