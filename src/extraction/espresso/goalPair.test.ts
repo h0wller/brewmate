@@ -91,3 +91,18 @@ it('reports only the user answer by the chosen goal, without digits or causality
   const unknownPreserved=goalComparisonCheck(input({goal:'bitter',preserve:'sweetness',preserved:'unknown'}))
   expect(unknownPreserved).toContain('Вывод о паре не делаем')
 })
+
+it('keeps perceived strength as an explicit preservation constraint, not a TDS inference',()=>{
+  for(const [goal] of pairGoals)expect(preserveChoices(goal)).toContain('strength')
+  const strength='strength' as GoalComparisonInput['preserve']
+  expect(goalComparisonCheck(input({preserve:strength,preserved:''}))).toContain('Крепость на вкус')
+  expect(goalComparisonCheck(input({preserve:strength,preserved:'preserved'}))).toContain('Крепость на вкус сохранилась')
+  for(const verdict of ['better','same','worse'] as const){
+    const changed=goalComparisonCheck(input({preserve:strength,preserved:'lost',verdict}))
+    expect(changed).toContain('Крепость на вкус изменилась')
+    expect(changed).not.toContain('Крепость на вкус сохранилась')
+    expect(changed).not.toMatch(/\d/)
+    if(verdict==='better')expect(changed).toContain('нельзя считать подтверждённым успехом')
+  }
+  expect(goalComparisonCheck(input({preserve:strength,preserved:'unknown'}))).toContain('Вывод о паре не делаем')
+})

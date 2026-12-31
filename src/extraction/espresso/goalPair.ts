@@ -5,7 +5,7 @@ import {completeShotContext} from './shotOutcome'
 // Transient comparison of two recorded shots by a chosen goal. This never
 // writes journal/outcome records and never derives recipe values from TDS/EY.
 export type PairGoal = 'bitter'|'dry'|'sweetness'
-export type PreserveChoice = 'none'|'sweetness'|'low-bitterness'|'pleasant'
+export type PreserveChoice = 'none'|'sweetness'|'low-bitterness'|'pleasant'|'strength'
 export type GoalVerdict = ''|'better'|'same'|'worse'|'unknown'
 export type PreservedResult = ''|'preserved'|'lost'|'unknown'
 
@@ -19,10 +19,11 @@ export const preserveLabels:Record<PreserveChoice,string> = {
   sweetness:'Сохранить сладость',
   'low-bitterness':'Сохранить низкую горечь',
   pleasant:'Сохранить приятные свойства',
+  strength:'Сохранить крепость на вкус',
 }
 export function preserveChoices(goal:PairGoal):PreserveChoice[] {
   const excluded = goal==='sweetness'?'sweetness':goal==='bitter'?'low-bitterness':undefined
-  return (['none','sweetness','low-bitterness','pleasant'] as PreserveChoice[])
+  return (['none','sweetness','low-bitterness','pleasant','strength'] as PreserveChoice[])
     .filter(choice=>choice!==excluded)
 }
 
@@ -70,6 +71,7 @@ export function goalComparisonCheck(input:GoalComparisonInput):string {
   if(!input.preserve)return `${pairMessage(input.pair)} Выбери, что сохранить: важное свойство или «Не оценивать сохранение».`
   if(!preserveChoices(input.goal).includes(input.preserve))return 'Это свойство совпадает с целью. Выбери другое свойство для сохранения или «Не оценивать сохранение».'
   if(!input.verdict)return 'Оцени результат по выбранной цели: лучше, так же, хуже или не знаю?'
+  if(input.preserve==='strength'&&!input.preserved)return 'Крепость на вкус сохранилась, изменилась или не знаешь? Оцени её отдельно от показаний TDS.'
   if(input.preserve!=='none'&&!input.preserved)return `Оцени, сохранилось ли свойство «${preserveLabels[input.preserve]}»: сохранилось, ухудшилось или не знаю?`
   if(!input.confirmed)return 'Подтверди одинаковую подготовку, изменение только выхода и сравнение чашек при похожей температуре.'
   if(input.verdict==='unknown')return 'Результат по выбранной цели отмечен как «Не знаю». Вывод о паре не делаем; параметры не меняй.'
@@ -78,14 +80,16 @@ export function goalComparisonCheck(input:GoalComparisonInput):string {
   if(!goal)return 'Выбери цель сравнения.'
   const goalLabel=goal[1]
   const keep=input.preserve==='none'?null:preserveLabels[input.preserve]
+  const lost=input.preserve==='strength'?'Крепость на вкус изменилась.':`Свойство «${keep}» ухудшилось.`
+  const kept=input.preserve==='strength'?'Крепость на вкус сохранилась.':`Свойство «${keep}» не ухудшилось.`
   if(input.verdict==='better'){
-    if(keep&&input.preserved==='lost')return `По цели «${goalLabel}» стало лучше, но свойство «${keep}» ухудшилось. Пару нельзя считать подтверждённым успехом; не меняй параметры по ней.`
-    return `По цели «${goalLabel}» стало лучше.${keep?` Свойство «${keep}» не ухудшилось.`:''} Это наблюдение по одной ручной паре, а не доказательство причины и не рекомендация Enso.`
+    if(keep&&input.preserved==='lost')return `По цели «${goalLabel}» стало лучше. ${lost} Пару нельзя считать подтверждённым успехом; не меняй параметры по ней.`
+    return `По цели «${goalLabel}» стало лучше.${keep?` ${kept}`:''} Это наблюдение по одной ручной паре, а не доказательство причины и не рекомендация Enso.`
   }
   if(input.verdict==='worse'){
-    if(keep&&input.preserved==='lost')return `По цели «${goalLabel}» стало хуже, и свойство «${keep}» ухудшилось. Не повторяй это изменение как рекомендацию; параметры не меняй.`
-    return `По цели «${goalLabel}» стало хуже.${keep&&input.preserved==='preserved'?` Свойство «${keep}» сохранилось, но это не меняет отрицательный результат.`:''} Не повторяй это изменение как рекомендацию; вернись к проверенным условиям, если они нравились больше.`
+    if(keep&&input.preserved==='lost')return `По цели «${goalLabel}» стало хуже. ${lost} Не повторяй это изменение как рекомендацию; параметры не меняй.`
+    return `По цели «${goalLabel}» стало хуже.${keep&&input.preserved==='preserved'?` ${kept} Это не меняет отрицательный результат.`:''} Не повторяй это изменение как рекомендацию; вернись к проверенным условиям, если они нравились больше.`
   }
-  if(keep&&input.preserved==='lost')return `По цели «${goalLabel}» заметной разницы нет, но свойство «${keep}» ухудшилось. Пара не доказывает эффективность изменения; параметры не меняй.`
-  return `По цели «${goalLabel}» заметной разницы нет.${keep?` Свойство «${keep}» не ухудшилось.`:''} Пара не доказывает эффективность изменения выхода; параметры не меняй.`
+  if(keep&&input.preserved==='lost')return `По цели «${goalLabel}» заметной разницы нет. ${lost} Пара не доказывает эффективность изменения; параметры не меняй.`
+  return `По цели «${goalLabel}» заметной разницы нет.${keep?` ${kept}`:''} Пара не доказывает эффективность изменения выхода; параметры не меняй.`
 }

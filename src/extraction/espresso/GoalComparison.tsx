@@ -51,8 +51,8 @@ function GoalAnswers({source,current}:{source:EspressoShotV1|null;current:Espres
     </select></label>
     {preserve&&preserve!=='none'&&<label>Сохранение свойства<select className="select" value={preserved} onChange={e=>setPreserved(e.target.value as PreservedResult)}>
       <option value="">Выбери оценку</option>
-      <option value="preserved">Сохранилось</option>
-      <option value="lost">Ухудшилось</option>
+      <option value="preserved">{preserve==='strength'?'Сохранилась':'Сохранилось'}</option>
+      <option value="lost">{preserve==='strength'?'Изменилась':'Ухудшилось'}</option>
       <option value="unknown">Не знаю</option>
     </select></label>}
     <label>Результат по цели<select className="select" value={verdict} onChange={e=>setVerdict(e.target.value as GoalVerdict)}>
