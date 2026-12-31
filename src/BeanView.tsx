@@ -220,10 +220,10 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
     aria-labelledby={fieldId + '-source-title'} aria-describedby={fieldId + '-source-grind'}>
     {sourceRecipe}
   </div>
-  // Core methods already use the strict lot selector above. A legacy
-  // scaled recipe must not bypass its water, grinder, dose or mode gates.
-  const historicalRecipe = !planWater && lotContext && method !== null &&
-    method !== 'v60' && method !== 'hario-switch' && method !== 'moccamaster' && dose !== null
+  // Core methods already use the strict lot selector above. Neither a
+  // scaled history recipe nor a legacy profile may bypass its context gates.
+  const strictLotMethod = method === 'v60' || method === 'hario-switch' || method === 'moccamaster'
+  const historicalRecipe = !planWater && lotContext && method !== null && !strictLotMethod && dose !== null
     ? recipeFromBestHistoricalBrew(bean, method, dose,
       history.filter(log => log.beanId === bean.id && !['Не повторять', 'Доработать'].includes(readDecision(log) ?? '')),
       { grinderId: profile.grinder?.id, roastDate: bean.roastDate, waterTdsBand: lotContext.waterTdsBand })
@@ -237,7 +237,9 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
       matchWaterTdsBand: true, waterTdsBand: water ? waterTdsBandFromKey(water) : undefined,
     })
     : undefined
-  const applicableDialIn = savedDialIn && savedDialIn.beanId === bean.id && savedDialIn.roastDate === bean.roastDate
+  // The legacy wire has only a grinder model and a TDS category. Preserve its
+  // evidence and source link, but do not turn it into a verified core recipe.
+  const applicableDialIn = !strictLotMethod && savedDialIn && savedDialIn.beanId === bean.id && savedDialIn.roastDate === bean.roastDate
     ? savedDialIn
     : undefined
   const sourceLogId = savedDialIn?.sourceLogId
@@ -768,7 +770,9 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
                 {savedDialIn.grindSize ? ` · ${SIZE_LABEL[savedDialIn.grindSize] ?? savedDialIn.grindSize}` : ''}
                 {savedDialIn.grinderSetting ? ` · ${savedDialIn.grinderSetting}` : ''}
               </div>
-              {applicableDialIn ? (
+              {strictLotMethod ? (
+                <div className="small">Сохранённый профиль — только ориентир. Он не подтверждает конкретную кофемолку, воду чашки и режим заваривания. Для повтора открой сопоставимую чашку в журнале.</div>
+              ) : applicableDialIn ? (
                 <button className="btn" disabled={recipeBlocked} onClick={() => {
                   const scale = doseOk && dose !== null ? dose / applicableDialIn.doseG : 1
                   onMakeRecipe({

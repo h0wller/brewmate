@@ -351,3 +351,99 @@ for(const {method,setting,eligible} of [
     })
   }
 }
+
+{
+  for(const scenario of ['foreign-grinder','mode-dose','deleted-source','v60','switch','unsupported'] as const) {
+    test('saved dial-in profile is reference without exact core context · '+scenario, async({page},info)=>{
+      const {createBrewLogProvenance,updateBrewLogWithProvenance}=await import('../src/brewlog/provenance')
+      const {assessTrialEvidenceConfidence}=await import('../src/beans/dialIn')
+      const {profileFromRepeatableEvidence}=await import('../src/beans/dialInProfile')
+      const home={id:'timemore-c3-esp',label:'Дом',profileId:'11111111-1111-4111-8111-111111111111'}
+      const foreign={...home,label:'Работа',profileId:'22222222-2222-4222-8222-222222222222'}
+      const water={name:'Моя вода QA',gh:60,alkalinity:30,tds:100}
+      const method=scenario==='switch'?'hario-switch':scenario==='v60'?'v60':scenario==='unsupported'?'aero':'moccamaster'
+      const dose=method==='moccamaster'?55:15,waterG=method==='moccamaster'?950:250
+      const grinder=scenario==='foreign-grinder'||scenario==='v60'||scenario==='switch'?foreign:home
+      const steps=methodSteps(method,dose,waterG,{bloom:method==='moccamaster'?35:0,moccamasterMode:'manual-prewet'})
+      const durationS=steps.reduce((n,s)=>n+s.duration,0)
+      const seed={...cup,id:'baseline',recipeId:'baseline-plan',method,doseG:dose,waterG,tempC:93,steps,durationS,
+        startedAt:1,createdAt:1+durationS*1000,waterTdsBand:'medium' as const,
+        grind:{size:'medium' as const,setting:'23 клика',grinder},
+        ...(method==='aero'?{}:{waterPlan:water,waterSnapshot:water})}
+      const baseline=updateBrewLogWithProvenance({...seed,provenance:createBrewLogProvenance(seed,seed.createdAt)},{taste:'sour',rating:3},seed.createdAt+1)
+      const trials=[1,2,3].map(i=>{
+        const startedAt=seed.createdAt+i*1000000,createdAt=startedAt+durationS*1000
+        const trial={...seed,id:'trial-'+i,recipeId:'trial-plan-'+i,startedAt,createdAt,
+          grind:{...seed.grind,setting:'24 клика'},trial:{sourceLogId:baseline.id,variable:'grind' as const,baselineTaste:'sour' as const}}
+        return updateBrewLogWithProvenance({...trial,provenance:createBrewLogProvenance(trial,createdAt)},{taste:'balanced',rating:5},createdAt+1)
+      })
+      const last=trials[2]
+      const confidence=assessTrialEvidenceConfidence(baseline,trials,last)
+      expect(confidence).toMatchObject({status:'repeatable',ratedTrials:3,balancedTrials:3})
+      const saved=profileFromRepeatableEvidence(last,confidence,last.createdAt+2)!
+      expect(saved).toMatchObject({sourceLogId:last.id,grinderId:grinder.id,grinderSetting:'24 клика',positiveTrials:3,totalTrials:3})
+      expect(saved).not.toHaveProperty('waterPlan')
+      expect(saved).not.toHaveProperty('profileId')
+      const logs=scenario==='deleted-source'?[baseline,...trials.slice(0,2)]:[baseline,...trials]
+      await page.setViewportSize({width:390,height:844})
+      await page.addInitScript(({bean,logs,home,water,saved})=>{
+        if(localStorage.getItem('brewmate.beans.v1'))return
+        localStorage.setItem('brewmate.beans.v1',JSON.stringify([bean]))
+        localStorage.setItem('brewmate.logs.v1',JSON.stringify(logs))
+        localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:home,calibration:{medium:'27 кликов',medium_fine:'27 кликов',medium_coarse:'27 кликов'}}))
+        localStorage.setItem('brewmate.water-profiles.v1',JSON.stringify([{...water,id:'qa'}]))
+        localStorage.setItem('brewmate.dial-in-profiles.v1',JSON.stringify([saved]))
+      },{bean,logs,home,water,saved})
+      await page.goto('/#/beans/'+bean.id)
+      const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+      const raw=()=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>['brewmate.recipes.v1','brewmate.logs.v1','brewmate.beans.v1','brewmate.water-profiles.v1','brewmate.grinder.v1','brewmate.dial-in-profiles.v1','brewmate.extraction-records.v1'].includes(k)||k.startsWith('brewmate.decision.v1.')||k.startsWith('brewmate.trial-source.v1.')).sort().map(k=>[k,localStorage.getItem(k)])))
+      const before=await raw()
+      const methodSelect=page.getByRole('combobox',{name:'Метод заваривания',exact:true})
+      if(await methodSelect.isVisible())await methodSelect.selectOption(method)
+      else await page.getByRole('button',{name:method==='moccamaster'?'Moccamaster':method==='hario-switch'?'Hario Switch':method==='v60'?'V60':'Аэропресс',exact:true}).click()
+      await page.getByRole('textbox',{name:'Своя доза, г'}).fill(String(method==='moccamaster'?60:dose))
+      if(method==='moccamaster')await page.getByLabel('Штатный цикл без предсмачивания').check()
+      await openBeanContext(page)
+      await page.getByRole('button',{name:/Средний TDS/}).click()
+      const card=page.getByRole('region',{name:'Рецепт из журнала для этой партии'})
+      const apply=page.getByRole('button',{name:'Использовать этот профиль для рецепта',exact:true})
+      const title=page.getByText('Сохранённый профиль · '+(method==='moccamaster'?'Moccamaster':method==='v60'?'V60':method==='hario-switch'?'Hario Switch':'Аэропресс'),{exact:true})
+      await expect(title).toBeVisible()
+      await expect(card).toHaveCount(0)
+      const sourceLink=page.getByRole('link',{name:'Открыть пробу в журнале'})
+      if(scenario==='deleted-source'){
+        await expect(sourceLink).toHaveCount(0)
+        await expect(page.getByText('Проба, по которой сохранён профиль, недоступна на этом устройстве.')).toBeVisible()
+      }else await expect(sourceLink).toHaveAttribute('href','#/journal/'+last.id)
+      expect(await raw()).toEqual(before)
+      console.log(JSON.stringify({scenario,legacyApply:await apply.count(),strictCount:await card.count(),rawUnchanged:true,profile:saved}))
+      await title.scrollIntoViewIfNeeded()
+      await page.screenshot({path:info.outputPath('profile.png'),fullPage:true})
+      if(scenario==='unsupported'){
+        await expect(apply).toBeVisible()
+        return
+      }
+      await expect(apply).toHaveCount(0)
+      await expect(page.getByText(/Сохранённый профиль — только ориентир/)).toBeVisible()
+      await expect(page.getByRole('button',{name:'Создать рецепт',exact:true})).toBeEnabled()
+      // A matched original trial is still available through the strict path,
+      // with actual named water, the original dose and exact machine mode.
+      if(scenario==='mode-dose'){
+        await page.getByLabel('Плановая вода',{exact:true}).selectOption('profile:qa')
+        await page.getByLabel('С ручным предсмачиванием',{exact:true}).check()
+        const hint=page.getByRole('note',{name:'Другая доза в журнале'})
+        await expect(hint).toContainText('55 г')
+        await expect(hint).toContainText('60 г')
+        await expect(hint.getByRole('button')).toHaveCount(0)
+        await page.getByRole('textbox',{name:'Своя доза, г'}).fill('55')
+        await expect(card).toContainText('950 г воды')
+        await expect(card).toContainText('24 клика')
+        await expect(card.getByRole('link',{name:'Открыть исходную чашку'})).toHaveAttribute('href','#/journal/'+last.id)
+        await expect(apply).toHaveCount(0)
+        expect(await raw()).toEqual(before)
+        await page.screenshot({path:info.outputPath('exact-source.png'),fullPage:true})
+      }
+      expect(await raw()).toEqual(before)
+    })
+  }
+}

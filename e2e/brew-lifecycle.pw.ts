@@ -242,15 +242,23 @@ test('opening a saved profile trial offline focuses its visible heading without 
           await page.goto('/#/beans/trial-bean')
           await page.waitForFunction(() => !!navigator.serviceWorker.controller)
           await dismissOfflineReadyPrompt(page)
-          await page.getByRole('button', { name: 'V60', exact: true }).click()
-          await page.getByRole('button', { name: '15 г', exact: true }).click()
+          const method = page.getByRole('combobox', { name: 'Метод заваривания', exact: true })
+          if (await method.isVisible()) {
+            await method.selectOption('v60')
+            await page.getByRole('textbox', { name: 'Своя доза, г' }).fill('15')
+          } else {
+            await page.getByRole('button', { name: 'V60', exact: true }).click()
+            await page.getByRole('button', { name: '15 г', exact: true }).click()
+          }
 
           await context.setOffline(true)
           expect(await page.evaluate(() => navigator.onLine)).toBe(false)
           const link = page.getByRole('link', { name: 'Открыть пробу в журнале' })
           await link.evaluate(element => element.scrollIntoView({ block: 'center' }))
           expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
-          await page.getByRole('button', { name: 'Использовать этот профиль для рецепта' }).focus()
+          await expect(page.getByRole('button', { name: 'Использовать этот профиль для рецепта' })).toHaveCount(0)
+          await expect(page.getByText(/Сохранённый профиль — только ориентир/)).toBeVisible()
+          await page.getByText('Почему такой план', { exact: true }).focus()
           await page.keyboard.press('Tab')
           await expect(link).toBeFocused()
           await page.keyboard.press('Enter')
@@ -264,6 +272,11 @@ test('opening a saved profile trial offline focuses its visible heading without 
             : 'Исходная чашка: запись недоступна.', { exact: false })).toBeVisible()
 
           const notes = page.getByLabel('Заметка о вкусе или следующей пробе', { exact: true })
+          const revealNotes = async () => {
+            if (!await notes.isVisible()) await page.locator('summary').filter({ hasText: 'Дополнить запись' }).click()
+            await expect(notes).toBeVisible()
+          }
+          await revealNotes()
           await notes.fill('Заметка')
           await expect(notes).toBeFocused()
           await page.keyboard.type(' о пробе')
@@ -281,6 +294,7 @@ test('opening a saved profile trial offline focuses its visible heading without 
           await expect(page).toHaveURL(/#\/journal\/trial%2F3$/)
           await expect(heading).toBeInViewport({ ratio: 1 })
           await expect(heading).toBeFocused()
+          await revealNotes()
           await expect(notes).toHaveValue('Заметка о пробе')
         } finally {
           await context.close()

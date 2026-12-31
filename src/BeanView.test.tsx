@@ -107,6 +107,8 @@ describe('BeanView saved profile source trial', () => {
   const otherTrial = { ...trial, id: 'trial/2' }
   const sourceLink = /<a\b[^>]* href="#\/journal\/trial%2F3"[^>]*>Открыть пробу в журнале<\/a>/
   const missingCopy = 'Проба, по которой сохранён профиль, недоступна на этом устройстве.'
+  const referenceCopy = 'Сохранённый профиль — только ориентир.'
+  const legacyApply = 'Использовать этот профиль для рецепта'
 
   function renderSavedProfile(history: BrewLog[], sourceLogId = trial.id): string {
     const saved: DialInProfile = {
@@ -130,10 +132,15 @@ describe('BeanView saved profile source trial', () => {
     expect(html).not.toContain(missingCopy)
     expect(html).not.toContain('href="#/journal/baseline"')
     expect(html).not.toContain('href="#/journal/trial%2F2"')
+    expect(html).toContain(referenceCopy)
+    expect(html).not.toContain(legacyApply)
   })
 
   it('still links to the source trial when its baseline is missing', () => {
-    expect(renderSavedProfile([trial])).toMatch(sourceLink)
+    const html = renderSavedProfile([trial])
+    expect(html).toMatch(sourceLink)
+    expect(html).toContain(referenceCopy)
+    expect(html).not.toContain(legacyApply)
   })
 
   it.each([
@@ -147,7 +154,8 @@ describe('BeanView saved profile source trial', () => {
     expect(html).toContain(missingCopy)
     expect(html).not.toContain('Открыть пробу в журнале')
     expect(html).not.toContain('href="#/journal/')
-    expect(html).toContain('Использовать этот профиль для рецепта')
+    expect(html).toContain(referenceCopy)
+    expect(html).not.toContain(legacyApply)
   })
 })
 
