@@ -224,3 +224,82 @@ test('two actual QR codes in one local photo keep explicit manual bean to V60 pa
   expect(stored.recipes[0]).toMatchObject({beanId:stored.beans[0].id,method:'v60',title:'Мой проверенный лот · V60'})
   expect(external).toEqual([])
 })
+
+test('pending QR is interrupted on persisted pagehide and same file can be scanned again',async({page,baseURL})=>{
+  await page.setViewportSize({width:320,height:568})
+  const external:string[]=[]
+  let paddleRequests=0
+  await page.route('**/*',route=>{
+    const url=new URL(route.request().url())
+    if(['data:','blob:'].includes(url.protocol)||url.origin===new URL(baseURL!).origin&&route.request().method()==='GET'&&!url.pathname.startsWith('/api/'))return route.continue()
+    external.push(url.href);return route.abort()
+  })
+  await page.route(paddleRuntimeRoute,route=>{
+    paddleRequests++
+    return route.fulfill({contentType:'application/javascript',body:paddleFixture(['Страна: Колумбия'])})
+  })
+  await page.addInitScript(()=>{
+    const bitmap=window.createImageBitmap
+    const pending={started:false,finished:false,release:undefined as (()=>void)|undefined}
+    Object.assign(window,{__testQrLifecycle:pending})
+    let first=true
+    window.createImageBitmap=(async(...args:Parameters<typeof bitmap>)=>{
+      if(!first)return bitmap(...args)
+      first=false;pending.started=true
+      await new Promise<void>(resolve=>{pending.release=resolve})
+      const image=await bitmap(...args)
+      pending.finished=true
+      return image
+    }) as typeof bitmap
+  })
+  await page.goto('/#/')
+  const bag=page.getByRole('region',{name:'Новая пачка кофе'})
+  const input=bag.locator('input[type=file]').last()
+  const name=bag.getByLabel('Название зерна')
+  const result=bag.getByRole('region',{name:'QR с упаковки'})
+  const choices=bag.getByRole('region',{name:'Распознанные данные'})
+  const stop=bag.getByRole('button',{name:'Остановить чтение'})
+  const before=await page.evaluate(()=>JSON.stringify(Object.fromEntries(Object.entries(localStorage).sort())))
+  const photo={name:'same.png',mimeType:'image/png',buffer:encodePng(renderQr('https://same.example/coffee'))}
+  const lifecycle=()=>page.evaluate(()=>{
+    // Synthetic persisted lifecycle, not a claim about a real BFCache navigation.
+    window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))
+    window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))
+  })
+  const state=()=>page.evaluate(()=>{
+    const pending=(window as Window & {__testQrLifecycle?:{started:boolean;finished:boolean}}).__testQrLifecycle
+    return {started:pending?.started,finished:pending?.finished}
+  })
+  await input.setInputFiles(photo)
+  await name.fill('Мой проверенный лот')
+  await bag.getByRole('button',{name:'Прочитать на устройстве'}).click()
+  await expect.poll(state).toEqual({started:true,finished:false})
+  await expect(stop).toBeVisible()
+  await lifecycle()
+  await expect(stop).toHaveCount(0)
+  await expect(bag.getByRole('button',{name:'Повторить на устройстве'})).toBeEnabled()
+  await expect(bag.getByText(/Чтение прервано.*Повтори/)).toBeVisible()
+  await expect(name).toHaveValue('Мой проверенный лот')
+  await page.evaluate(()=>{
+    const pending=(window as Window & {__testQrLifecycle?:{release?:()=>void}}).__testQrLifecycle
+    pending?.release?.()
+  })
+  await expect.poll(state).toEqual({started:true,finished:true})
+  await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
+  await expect(result).toHaveCount(0)
+  await expect(choices).toHaveCount(0)
+  expect(paddleRequests).toBe(0)
+  expect(await page.evaluate(()=>JSON.stringify(Object.fromEntries(Object.entries(localStorage).sort())))).toBe(before)
+  await input.setInputFiles(photo)
+  await bag.getByRole('button',{name:'Прочитать на устройстве'}).click()
+  await expect(choices).toContainText('Колумбия')
+  await result.getByText('Данные QR',{exact:false}).first().click()
+  await expect(result).toContainText('same.example')
+  await lifecycle()
+  await expect(choices).toContainText('Колумбия')
+  await expect(result).toContainText('same.example')
+  await expect(name).toHaveValue('Мой проверенный лот')
+  expect(await page.evaluate(()=>JSON.stringify(Object.fromEntries(Object.entries(localStorage).sort())))).toBe(before)
+  expect(external).toEqual([])
+  expect(page.context().pages()).toHaveLength(1)
+})

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { BEAN_PROCESSES } from './beans/processLabel'
 import { VarietalOptions } from './beans/VarietalOptions'
 import { LabelCropEditor } from './beans/LabelCropEditor'
@@ -70,12 +70,27 @@ export function FirstBagEntry({ onConfirm, onCancel, compactEntry = false }: {
     setFirstBagActivity(owner.current, true)
     setOpen(true)
   }
-  const stopScan = () => {
+  const stopScan = useCallback(() => {
     generation.current++
     run.current?.abort()
     run.current = null
     setBusy(false)
-  }
+  }, [])
+  useEffect(() => {
+    const interrupt = (event: PageTransitionEvent) => {
+      // A frozen page may retain a pending native image decode indefinitely.
+      // Invalidate only the active scan; keep the photo and confirmed fields.
+      if (!event.persisted || !run.current) return
+      stopScan()
+      setStatus(en ? 'Scan interrupted. Retry or enter manually.' : 'Чтение прервано. Повтори или введи данные вручную.')
+    }
+    window.addEventListener('pagehide', interrupt)
+    window.addEventListener('pageshow', interrupt)
+    return () => {
+      window.removeEventListener('pagehide', interrupt)
+      window.removeEventListener('pageshow', interrupt)
+    }
+  }, [en, stopScan])
   const reset = () => {
     stopScan()
     touched.current.clear()
