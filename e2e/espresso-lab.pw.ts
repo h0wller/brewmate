@@ -1,4 +1,4 @@
-import {expect,test,type Page} from '@playwright/test'
+import {expect,test,type Locator,type Page} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
 for(const width of [320,390]) test(`espresso · real measurements and one explicit hypothesis · ${width}`,async({page,context,baseURL},info)=>{
   const origin=new URL(baseURL!).origin,remote:string[]=[]
@@ -199,13 +199,7 @@ for(const width of [320,390]) test(`espresso · explicit linked journal, protect
     await expect(status).toContainText('Импорт завершён')
     expect(await rawShots(dest)).toBe(restored[shotsKey])
     const conflict={...file,espressoShots:JSON.stringify({version:1,shots:[{...rows[0],tdsPercent:9.77},rows[1]]})}
-    const audit=await dest.evaluateHandle(()=>{
-      const writes:string[]=[];const {setItem,removeItem,clear}=Storage.prototype
-      Storage.prototype.setItem=function(k,v){if(this===localStorage)writes.push(k);setItem.call(this,k,v)}
-      Storage.prototype.removeItem=function(k){if(this===localStorage)writes.push(k);removeItem.call(this,k)}
-      Storage.prototype.clear=function(){if(this===localStorage)writes.push('clear');clear.call(this)}
-      return writes
-    })
+    const audit=await auditWrites(dest)
     await input.setInputFiles({name:'conflict.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(conflict))})
     await expect(status).toContainText('уже существует и отличается')
     expect(await audit.jsonValue()).toEqual([])
@@ -236,13 +230,7 @@ test('espresso · two tabs, simultaneous explicit saves cannot lose a shot',asyn
 
 for(const width of [320,390]) test('espresso · snapshot context '+width,async({page},info)=>{
   await page.setViewportSize({width,height:740})
-  await openEspresso(page)
-  await page.evaluate(()=>{
-    localStorage.setItem('brewmate.beans.v1',JSON.stringify([{id:'lot',name:'Кения',roastDate:'2026-10-10',createdAt:1}]))
-    localStorage.setItem('brewmate.water-profiles.v1',JSON.stringify([{id:'w',name:'Своя вода',gh:60,alkalinity:30}]))
-    localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:{id:'custom',label:'Моя ручная'},calibration:{}}))
-  })
-  await page.reload()
+  await seedShot(page,{id:'custom',label:'Моя ручная'})
   const before=await rawAll(page)
   await page.getByText('Условия шота',{exact:true}).click()
   await page.getByLabel('Лот зерна').selectOption('lot')
@@ -309,4 +297,131 @@ test('espresso · invalid source or different machines cannot establish comparab
   await trial.getByLabel('Машина').fill('B')
   await expect(trial.getByLabel('Условия сопоставимы')).toBeDisabled()
   expect(await rawShots(page)).toBe(saved)
+})
+
+async function seedShot(page:Page,grinder:{id:string;label:string;profileId?:string}){
+  await openEspresso(page)
+  await page.evaluate(grinder=>{
+    localStorage.setItem('brewmate.beans.v1',JSON.stringify([{id:'lot',name:'Кения',roastDate:'2026-10-10',createdAt:1}]))
+    localStorage.setItem('brewmate.water-profiles.v1',JSON.stringify([{id:'w',name:'Своя вода',gh:60,alkalinity:30}]))
+    localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder,calibration:{}}))
+  },grinder)
+  await page.reload()
+}
+
+function auditWrites(dest:Page){
+  return dest.evaluateHandle(()=>{
+    const writes:string[]=[];const {setItem,removeItem,clear}=Storage.prototype
+    Storage.prototype.setItem=function(k,v){if(this===localStorage)writes.push(k);setItem.call(this,k,v)}
+    Storage.prototype.removeItem=function(k){if(this===localStorage)writes.push(k);removeItem.call(this,k)}
+    Storage.prototype.clear=function(){if(this===localStorage)writes.push('clear');clear.call(this)}
+    return writes
+  })
+}
+
+for(const width of [320,390]) test('espresso · explicit verdict and V5 transfer '+width,async({page,context,browser,baseURL})=>{
+  test.setTimeout(60_000)
+  await page.setViewportSize({width,height:740})
+  await seedShot(page,{id:'eureka-drogheria',label:'Моя Drogheria',profileId:'01234567-1234-4321-8123-456789abcdef'})
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  const form=(name:string)=>page.getByRole('form',{name})
+  async function conditions(f:Locator){
+    await f.getByText('Условия шота',{exact:true}).click()
+    await f.getByLabel('Лот зерна').selectOption('lot')
+    await f.getByLabel('Профиль воды').selectOption('w')
+    await f.getByRole('checkbox',{name:/Молол на/}).check()
+    for(const [name,value] of Object.entries({'Настройка помола':'6.1','Машина':'M','Корзина':'B','Температура, °C':'93','Давление, бар':'9'}))
+      await f.getByLabel(name).fill(value)
+  }
+  const source=form('Что получилось')
+  await conditions(source)
+  await enterShot(page,'15,5','33,8','9,76','25',true)
+  await button('Сохранить исходную чашку').click()
+  await page.getByText('Исходная чашка сохранена.').waitFor()
+  const first=await rawAll(page)
+  await page.getByText('Сравнить пробную чашку').click()
+  const trial=form('Пробная чашка')
+  await conditions(trial)
+  await trial.getByLabel('Доза второй чашки, г').fill('15,5')
+  await trial.getByLabel('Выход второй чашки, г').fill('35,5')
+  await trial.getByLabel('Время второй чашки, с').fill('25')
+  await trial.getByLabel('TDS второй чашки, %').fill('9,2')
+  const setting=trial.getByLabel('Настройка помола')
+  await setting.fill('6.2')
+  await expect(trial.getByLabel('Условия сопоставимы')).toBeDisabled()
+  await setting.fill('6.1')
+  await trial.getByLabel('Условия сопоставимы').check()
+  await trial.getByRole('radio',{name:'Не знаю'}).first().check()
+  await trial.getByLabel('Сохранились').check()
+  await button('Оценить пробу').click()
+  await page.getByText(/пока неизвестен/).waitFor()
+  expect(await rawAll(page)).toEqual(first)
+  await trial.getByLabel('Меньше',{exact:true}).check()
+  await button('Оценить пробу').click()
+  await page.getByText(/В этой пробе резкость уменьшилась/).waitFor()
+  expect(await rawAll(page)).toEqual(first)
+  await button('Сохранить пробную чашку').click()
+  await page.getByText('Пробная чашка сохранена.').waitFor()
+  const saved=await rawAll(page)
+  await page.getByText('Сравнить пробную чашку').click()
+  expect(await rawAll(page)).toEqual(saved)
+  await page.getByText('Сравнить пробную чашку').click()
+  const pair=saved[shotsKey]!
+  const {version,shots}=JSON.parse(pair)
+  expect(version).toBe(2)
+  expect(shots).toHaveLength(2)
+  const [a,b]=shots
+  expect(b.trialOf).toMatchObject({shotId:a.id,recordedAt:a.recordedAt,expectedOutputG:35.5})
+  expect(b.context).toEqual(a.context)
+  const settings=await context.newPage()
+  const region=await backupRegion(settings)
+  async function download(raw:string){
+    const pending=settings.waitForEvent('download')
+    await region.getByRole('button',{name:'Скачать копию'}).click()
+    const path=await (await pending).path()
+    const file=JSON.parse(await readFile(path,'utf8'))
+    expect(file).toMatchObject({version:5,espressoShots:raw})
+    return {file,path}
+  }
+  const old=await download(pair)
+  const save=button('Сохранить результат сравнения')
+  await expect(save).toBeDisabled()
+  await page.getByLabel(/В исходной чашке/).check()
+  await page.getByLabel(/Подготовка одинакова/).check()
+  await expect(save).toBeDisabled()
+  await page.getByLabel(/Изменил только выход/).check()
+  expect(await rawAll(page)).toEqual(saved)
+  const stale=JSON.stringify({version:2,shots:[{...a,seconds:24},b]})
+  const replace=(value:string)=>settings.evaluate(({key,value})=>localStorage.setItem(key,value),{key:shotsKey,value})
+  await replace(stale)
+  await save.click()
+  await expect(page.getByText(/не соответствует сохранённым чашкам/)).toBeVisible()
+  expect(await rawShots(page)).toBe(stale)
+  await replace(pair)
+  await save.click()
+  await expect(page.getByText('Результат сравнения сохранён.')).toBeVisible()
+  const raw=(await rawShots(page))!
+  const journal=JSON.parse(raw)
+  expect(journal).toMatchObject({version:3,outcomes:[{sharpness:'less',pleasant:'preserved'}]})
+  expect(journal.shots).toEqual(shots)
+  const full=await download(raw)
+  const dest=await browser.newPage({baseURL,viewport:{width,height:740}})
+  try{
+    const backup=await backupRegion(dest)
+    const input=backup.locator('input[type=file]')
+    for(const [path,expected] of [[old.path,pair],[full.path,raw]]){
+      await dest.reload()
+      await input.setInputFiles(path)
+      await expect(backup.getByRole('status')).toContainText('Импорт завершён')
+      expect(JSON.parse((await rawShots(dest))!)).toEqual(JSON.parse(expected))
+    }
+    journal.outcomes[0].pleasant='lost'
+    const prior=await rawAll(dest)
+    const audit=await auditWrites(dest)
+    await input.setInputFiles({name:'conflict.json',mimeType:'application/json',
+      buffer:Buffer.from(JSON.stringify({...full.file,espressoShots:JSON.stringify(journal)}))})
+    await expect(backup.getByRole('status')).toContainText('уже сохранён другой результат')
+    expect(await audit.jsonValue()).toEqual([])
+    expect(await rawAll(dest)).toEqual(prior)
+  }finally{await dest.close()}
 })
