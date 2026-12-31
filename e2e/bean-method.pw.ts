@@ -822,3 +822,9 @@ for(const mode of ['standard','manual-prewet'] as const) for(const editDose of [
  await save.click();await expect(page).toHaveURL(/#\/recipes$/);const [row]=JSON.parse((await stored())!);console.log(JSON.stringify({mode,savedDose:row.doseG,savedWater:row.waterG,targets:row.steps.map((s:{pourTo:number})=>s.pourTo),original:plan.steps.map(s=>s.pourTo)}));await page.getByText(plan.title,{exact:true}).click();await page.screenshot({path:info.outputPath('timer.png'),fullPage:true});await expect(page.getByRole('timer')).toHaveText('0:00');
  expect(row.doseG).toBe(editDose?56:55);expect(row.waterG).toBe(1000);expect(row.steps).toEqual(methodSteps('moccamaster',55,1000,{bloom:35,moccamasterMode:mode}));expect(row.tempC).toBe(94)
 })
+
+for(const width of [320,390]) test('Moccamaster automatic heating on new recipe offer '+width,async({page})=>{
+ await page.setViewportSize({width,height:844});await page.goto('/#/brew/new');const button=(name:string)=>page.getByRole('button',{name,exact:true});if(await button('Понятно').isVisible())await button('Понятно').click()
+ const method=page.getByRole('combobox',{name:'Метод',exact:true});await method.selectOption('moccamaster');const offer=page.locator('.recipe-offer');await expect(offer).toContainText('автонагрев');await expect(offer).not.toContainText('°C');await expect(offer).toContainText('плановый ориентир температуры');await button('Взять настройки').click();await expect(page.getByLabel('Температура, °C',{exact:true})).toHaveValue('94');expect(await page.evaluate(()=>localStorage.getItem('brewmate.recipes.v1'))).toBeNull()
+ await method.selectOption('v60');await expect(offer).toContainText('°C');await expect(offer).not.toContainText('автонагрев')
+})

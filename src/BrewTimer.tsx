@@ -302,7 +302,7 @@ export function BrewTimer({ recipe, onLog, checkGrinder, history, onEditDose, pl
   const timerFacts = <div className="timer-facts">
           <span>{!ensoClock && <Icon name="bean" />}{planValue(recipe, 'doseG', ' г кофе') ?? 'Доза не указана'}</span>
           <span>{!ensoClock && <Icon name="water" />}{planValue(recipe, 'waterG', ' г воды') ?? 'Вода не указана'}</span>
-          <span>{!ensoClock && <Icon name="heat" />}{planValue(recipe, 'tempC', ' °C') ?? 'Температура не указана'}</span>
+          <span>{!ensoClock && <Icon name="heat" />}{planValue(recipe, 'tempC', ' °C') ?? 'Температура не указана'}{recipe.method === 'moccamaster' && planValue(recipe, 'tempC', ' °C') && ' · ориентир'}</span>
         </div>
   const planSection = (
       <section className="pour-plan" aria-label="План рецепта">

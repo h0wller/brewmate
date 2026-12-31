@@ -464,7 +464,7 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
     const starterCard = rec && ready && (
         <StarterPlanSurface title={starterTitle} locale={method === 'v60' ? locale : 'ru'}
           subtitle={english ? 'Starting guide' : 'Базовый план · ориентир'}
-          facts={english && method === 'v60' ? englishPlanFacts(dose, Math.round(dose * rec.ratio), rec.temp) : `${dose} г кофе · ${Math.round(dose * rec.ratio)} г воды · ${rec.temp} °C`}
+          facts={english && method === 'v60' ? englishPlanFacts(dose, Math.round(dose * rec.ratio), rec.temp) : `${dose} г кофе · ${Math.round(dose * rec.ratio)} г воды · ${method === 'moccamaster' ? 'автонагрев' : rec.temp + ' °C'}`}
           grind={<>{english && method === 'v60' ? 'Grind: ' : 'Помол: '}{mySetting && <>{mySetting} · </>}{english && method === 'v60' ? englishGrindSizes[rec.size] : SIZE_LABEL[rec.size]}</>}
           water={planWater ? describeWater(planWater) : undefined}
           mode={method === 'moccamaster' ? (moccamasterMode === 'standard' ? 'Штатный цикл' : 'С ручным предсмачиванием') : undefined}
@@ -492,6 +492,7 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
               ? 'Method, dose, roast level, and sometimes roast date affect the plan. Origin, variety, processing, and elevation describe the lot; they do not automatically set the temperature or grind.'
               : 'Что меняет план: способ, доза, обжарка и, для некоторых методов, её дата. Происхождение, разновидность, обработка и высота описывают лот: по ним не назначаем градусы или помол автоматически.'}</p>
             {rec.tips.map((tip, index) => <p className="small" key={index} lang="ru">{tip}</p>)}
+            {method === 'moccamaster' && <p className="small"><a href="https://us.moccamaster.com/blogs/blog/the-science-behind-the-perfect-cup-of-coffee" target="_blank" rel="noreferrer">Про нагрев воды · Moccamaster USA</a></p>}
             {PRESET_EVIDENCE[method].source && <p className="small"><a href={PRESET_EVIDENCE[method].source?.url} target="_blank" rel="noreferrer">{english && method === 'v60' ? 'Hario UK V60 guide' : PRESET_EVIDENCE[method].source?.label}</a></p>}
           </details>
         </StarterPlanSurface>
@@ -700,7 +701,7 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
                 {!mySetting && rec.nudge ? ` (${nudgeText(rec.nudge)})` : ''}
               </div>
             </div>
-            <div><div className="recVal">{rec.temp}<span className="u">°C</span></div><div className="small">вода</div></div>
+            <div><div className="recVal">{method === 'moccamaster' ? 'Авто' : <>{rec.temp}<span className="u">°C</span></>}</div><div className="small">{method === 'moccamaster' ? 'нагрев воды' : 'вода'}</div></div>
             <div>
               <div className="recVal">{Math.round(dose * rec.ratio)}<span className="u"> г</span></div>
               <div className="small">воды · 1:{rec.ratio}</div>
@@ -907,7 +908,7 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
           <div style={{ marginTop: 10 }}>Рецепт: <b>{aiResult.recipe.title}</b></div>
           {aiResult.recipe.waterPlan && <p className="small">Плановая вода · {describeWater(aiResult.recipe.waterPlan)}</p>}
           <div className="meta">
-            {aiResult.recipe.doseG} г кофе · {aiResult.recipe.waterG} г воды · {aiResult.recipe.tempC}°C
+            {aiResult.recipe.doseG} г кофе · {aiResult.recipe.waterG} г воды · {aiResult.recipe.method === 'moccamaster' ? 'автонагрев' : `${aiResult.recipe.tempC}°C`}
             {aiResult.recipe.grind?.size ? ` · помол: ${SIZE_LABEL[aiResult.recipe.grind.size]}` : ''}
             {aiResult.recipe.grind?.setting ? ` (${aiResult.recipe.grind.setting})` : ''}
             {` · шагов: ${aiResult.recipe.steps.length}`}
