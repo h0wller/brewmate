@@ -458,7 +458,7 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
         ...planContext,
         planOrigin: starterOrigin,
       }
-      if (destination === 'edit') onMakeRecipe({ ...plan, title: `${english ? 'My V60' : 'Мой V60'} · ${bean.name}` })
+      if (destination === 'edit') onMakeRecipe(method === 'v60' ? { ...plan, title: `${english ? 'My V60' : 'Мой V60'} · ${bean.name}` } : plan)
       else onStarterBrew(plan)
     }
     const starterCard = rec && ready && (
@@ -469,7 +469,7 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
           water={planWater ? describeWater(planWater) : undefined}
           mode={method === 'moccamaster' ? (moccamasterMode === 'standard' ? 'Штатный цикл' : 'С ручным предсмачиванием') : undefined}
           primaryDisabled={recipeBlocked} onBrew={() => openStarter('timer')}
-          onEdit={method === 'v60' ? () => openStarter('edit') : undefined}>
+          onEdit={method === 'v60' || method === 'moccamaster' || method === 'hario-switch' ? () => openStarter('edit') : undefined}>
           {grindControls}
           {method === 'moccamaster' && <p className="small">
             Ориентир помола: крупный песок или морская соль · <a href={BREW_KNOWLEDGE.moccamaster.sources[0].url} target="_blank" rel="noreferrer">Moccamaster USA</a>.
