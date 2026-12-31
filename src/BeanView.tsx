@@ -179,6 +179,7 @@ export function BeanView({ bean, profile: personalProfile, history, previousV60,
   const lotContext: SameLotContext | undefined = method && doseOk && dose !== null ? {
     beanId: bean.id, roastDate: bean.roastDate, method, doseG: dose, grinder: profile.grinder,
     waterTdsBand: water ? waterTdsBandFromKey(water) : undefined, ...planContext,
+    ...(method === 'moccamaster' ? { moccamasterMode } : {}),
   } : undefined
   const sameLot = lotContext ? selectSameLotPlan(history, lotContext, readDecision) : undefined
   const otherDose = !sameLot && lotContext ? selectOtherDoseLotPlan(history, lotContext, readDecision) : undefined

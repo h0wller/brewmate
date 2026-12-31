@@ -1,3 +1,6 @@
+import {methodSteps} from '../src/beans/engine'
+import {openBeanContext} from './bean-disclosures'
+import type {Recipe} from '../src/types'
 import { expect, test } from '@playwright/test'
 
 const bean = { id: 'lot-a', name: 'Руанда Киву', roastDate: '2026-12-01', createdAt: 10 }
@@ -239,3 +242,38 @@ for (const width of [320, 390]) test(`journal grind stays with the selected brew
   await expect(page.getByRole('timer')).not.toHaveText('0:00')
   await shot('running')
 })
+
+{
+const bean={id:'dot-qa-lot',name:'QA same lot',roastDate:'2026-12-01',createdAt:1}
+const grinder={id:'timemore-c3-esp',label:'Своя',profileId:'11111111-1111-4111-8111-111111111111'}
+const water={name:'Моя вода QA',gh:60,alkalinity:30,tds:100}
+for(const method of ['v60','moccamaster'] as const) test(`${method} machine exact history: previous successful cup from real timer`,async({page},info)=>{
+ const dose=method==='v60'?15:55,waterG=method==='v60'?243:950
+ const steps=method==='v60'?[{duration:45,pourTo:45},{duration:135,pourTo:waterG}]:methodSteps(method,dose,waterG,{bloom:0,moccamasterMode:'standard'})
+ const plan:Recipe={id:'dot-qa-plan',title:'QA earlier brew',method,doseG:dose,waterG,tempC:93,steps,beanId:bean.id,beanRoastDate:bean.roastDate,grind:{size:'medium',setting:'24 клика',grinder},waterPlan:water,createdAt:1}
+ await page.setViewportSize({width:390,height:844})
+ await page.addInitScript(({bean,plan,grinder,water})=>{if(localStorage.getItem('brewmate.recipes.v1'))return;localStorage.setItem('brewmate.recipes.v1',JSON.stringify([plan]));localStorage.setItem('brewmate.beans.v1',JSON.stringify([bean]));localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder,calibration:{medium:'27 кликов',medium_fine:'27 кликов',medium_coarse:'27 кликов'}}));localStorage.setItem('brewmate.water-profiles.v1',JSON.stringify([{...water,id:'qa'}]))},{bean,plan,grinder,water})
+ await page.goto('/#/recipes');const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+ await page.getByText(plan.title,{exact:true}).click();await page.getByRole('combobox',{name:/Вода для этой чашки/}).selectOption('profile:qa');await page.clock.install();await page.clock.pauseAt((await page.evaluate(()=>Date.now()))+1000)
+ await page.getByRole('button',{name:'Старт',exact:true}).click();await page.clock.fastForward(steps.reduce((a,b)=>a+b.duration,0)*1000)
+ const finish=page.getByRole('button',{name:'Завершить заваривание',exact:true});if(await finish.isVisible())await finish.click();await page.getByRole('button',{name:/Записать в журнал/}).click();await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+ const repeat=page.getByRole('button',{name:'Повторить',exact:true});if(!await repeat.isVisible())await page.getByText('Дополнить запись',{exact:false}).first().click();await repeat.click()
+ const snapshot=()=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>['brewmate.recipes.v1','brewmate.logs.v1','brewmate.beans.v1','brewmate.water-profiles.v1','brewmate.grinder.v1'].includes(k)||k.startsWith('brewmate.decision.v1.')).sort().map(k=>[k,localStorage.getItem(k)])))
+ const before=await snapshot(),[cup]=JSON.parse(before['brewmate.logs.v1']!);expect(cup).toMatchObject({method,doseG:dose,waterG,tempC:93,waterSnapshot:water,waterPlan:water,grind:plan.grind});expect(before['brewmate.decision.v1.'+JSON.stringify([cup.id,cup.createdAt])]).toBe('Повторить')
+ await page.goto('/#/beans/'+bean.id);await page.reload();const methodSelect=page.getByRole('combobox',{name:'Метод заваривания',exact:true});if(await methodSelect.isVisible())await methodSelect.selectOption(method);else await page.getByRole('button',{name:method==='v60'?'V60':'Moccamaster',exact:true}).click();await page.getByRole('textbox',{name:'Своя доза, г'}).fill(String(dose))
+ await openBeanContext(page);await page.getByLabel('Плановая вода',{exact:true}).selectOption('profile:qa');if(method==='moccamaster')await page.getByLabel('Штатный цикл без предсмачивания').check()
+ const card=page.getByRole('region',{name:'Рецепт из журнала для этой партии'});console.log(JSON.stringify({method,cupId:cup.id,dose,sourceWater:cup.waterG,recordedWater:cup.waterSnapshot,cardCount:await card.count(),rawUnchanged:JSON.stringify(await snapshot())===JSON.stringify(before)}));await page.screenshot({path:info.outputPath('same-lot.png'),fullPage:true});expect(await snapshot()).toEqual(before)
+ await expect(card).toContainText(`${waterG} г воды`);await expect(card).toContainText('24 клика')
+ if(method==='moccamaster'){
+  await page.getByLabel('С ручным предсмачиванием',{exact:true}).check();await expect(card).toHaveCount(0)
+  await page.getByLabel('Штатный цикл без предсмачивания').check();await expect(card).toBeVisible()
+  await page.getByLabel('Плановая вода',{exact:true}).selectOption('');await expect(card).toHaveCount(0);await page.getByLabel('Плановая вода',{exact:true}).selectOption('profile:qa');await expect(card).toBeVisible()
+  await page.getByRole('textbox',{name:'Своя доза, г'}).fill('60');await expect(card).toHaveCount(0);await page.getByRole('textbox',{name:'Своя доза, г'}).fill('55');await expect(card).toBeVisible()
+  expect(await snapshot()).toEqual(before)
+ }
+ await card.getByRole('button',{name:'Заварить по плану из журнала'}).click();await expect(page.getByRole('timer')).toHaveText('0:00');await expect(page.getByRole('combobox',{name:/Вода для этой чашки/})).toHaveValue('')
+ const after=await snapshot(),recipes=JSON.parse(after['brewmate.recipes.v1']!);expect(after['brewmate.logs.v1']).toBe(before['brewmate.logs.v1']);expect(recipes).toHaveLength(2);expect(recipes.find((r:Recipe)=>r.id!==plan.id)).toMatchObject({method,doseG:dose,waterG,tempC:93,steps,grind:plan.grind,waterPlan:water});expect(recipes.find((r:Recipe)=>r.id===plan.id)).toEqual(plan)
+
+})
+
+}

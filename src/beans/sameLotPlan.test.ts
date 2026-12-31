@@ -1,3 +1,4 @@
+import {methodSteps} from './engine'
 import { describe, expect, it } from 'vitest'
 import type { BrewLog } from '../types'
 import { createBrewLogProvenance, updateBrewLogWithProvenance } from '../brewlog/provenance'
@@ -93,5 +94,28 @@ describe('other-dose journal reference only', () => {
     expect(selectOtherDoseLotPlan([cup, {...cup,beanId:'other'}], selected, () => 'Повторить')).toBeUndefined()
     expect(selectOtherDoseLotPlan([cup], selected, () => 'Не повторять')).toBeUndefined()
     expect(selectOtherDoseLotPlan([cup], selected, () => 'Доработать')).toBeUndefined()
+  })
+})
+
+describe('named-water Moccamaster saved plan',()=>{
+  const water={name:'Моя вода',gh:60,alkalinity:30,tds:100}
+  const grinder={id:'timemore-c3-esp',label:'Своя',profileId:'11111111-1111-4111-8111-111111111111'}
+  const raw:BrewLog={...cup,recipeId:'machine-plan',method:'moccamaster',doseG:55,waterG:950,tempC:93,steps:methodSteps('moccamaster',55,950,{bloom:0,moccamasterMode:'standard'}),waterPlan:water,waterSnapshot:water,grind:{size:'medium',setting:'24 клика',grinder},startedAt:1,createdAt:300001,durationS:300}
+  const log={...raw,provenance:createBrewLogProvenance(raw,raw.createdAt)}
+  const ctx={...context,method:'moccamaster',doseG:55,waterPlan:water,grinder,moccamasterMode:'standard' as const}
+  it('uses the exact explicitly successful plan instead of regenerating recipe parameters',()=>{
+    expect(selectSameLotPlan([log],ctx,()=> 'Повторить')?.plan).toMatchObject({doseG:55,waterG:950,tempC:93,steps:log.steps,grind:log.grind,waterPlan:water})
+  })
+  it('can repeat the recorded manual-prewet plan only in the same explicitly selected mode',()=>{
+    const steps=methodSteps('moccamaster',55,950,{bloom:35,moccamasterMode:'manual-prewet'})
+    const manual={...log,steps}
+    expect(selectSameLotPlan([manual],{...ctx,moccamasterMode:'manual-prewet'},()=> 'Повторить')?.plan.steps).toEqual(steps.map(({duration,pourTo,note})=>({duration,pourTo,note})))
+    expect(selectSameLotPlan([manual],ctx,()=> 'Повторить')).toBeUndefined()
+  })
+  it('refuses missing, changed, opaque water, other grinder/mode/dose, unknown or ambiguous steps, and negative verdict',()=>{
+    const manual={...log,steps:methodSteps('moccamaster',55,950,{bloom:35,moccamasterMode:'manual-prewet'})}
+    for(const invalid of [{...log,provenance:undefined},{...log,waterSnapshot:undefined},{...log,waterSnapshot:{...water,gh:70}},{...log,waterPlan:undefined},{...log,waterPlan:{...water,future:1}},{...log,waterTrialTarget:water},{...log,grind:undefined},{...log,grind:{...log.grind,future:1}},{...log,grind:{...log.grind,setting:'≈ 24 клика'}},manual,{...log,steps:[{duration:300,pourTo:950}]},{...log,doseG:50}]) expect(selectSameLotPlan([invalid],ctx,()=> 'Повторить')).toBeUndefined()
+    for(const invalid of [{...ctx,waterPlan:undefined},{...ctx,grinder:undefined},{...ctx,moccamasterMode:undefined},{...ctx,moccamasterMode:'manual-prewet' as const},{...ctx,doseG:50}]) expect(selectSameLotPlan([log],invalid,()=> 'Повторить')).toBeUndefined()
+    expect(selectSameLotPlan([log],ctx,()=> 'Не повторять')).toBeUndefined()
   })
 })
