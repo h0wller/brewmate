@@ -233,9 +233,31 @@ for (const width of [320, 390]) test(`espresso · explicit bag use · ${width}`,
   await page.reload()
   const region=page.getByRole('region',{name:'Резервная копия'})
   const input=region.locator('input[type=file]')
+  // Simulate quota exhaustion on the last key only. The source must survive
+  // and retrying this exact file must not rewrite it or duplicate the charge.
+  await page.evaluate(key=>{
+    const set=Storage.prototype.setItem
+    Storage.prototype.setItem=function(k,v){
+      if(this===localStorage&&k===key){
+        Storage.prototype.setItem=set
+        throw new DOMException('Synthetic quota failure','QuotaExceededError')
+      }
+      set.call(this,k,v)
+    }
+  },ledger)
+  await input.setInputFiles(path)
+  const status=region.getByRole('status')
+  await expect(status).toContainText('Импорт частичный')
+  await expect(status).toContainText('история пачек не подтверждена')
+  await expect(status).toContainText('повторите импорт')
+  const partial=await snapshot(page)
+  expect(partial[shots]).toBe(saved[shots])
+  expect(partial[ledger]).toBeUndefined()
+  const retry=await auditWrites(page)
   await input.setInputFiles(path)
   await expect(region.getByRole('status')).toContainText('Импорт завершён')
   const restored=await snapshot(page)
+  expect((await retry.jsonValue()).filter(k=>k===shots||k===ledger)).toEqual([ledger])
   expect(restored).toMatchObject({[shots]:saved[shots],[ledger]:charged[ledger]})
   const audit=await auditWrites(page)
   file.ledger=file.ledger.replace('"initialMg":200000','"initialMg":220000')

@@ -44,9 +44,15 @@ async function wires(){
   const v3=wrapOutcomeBackupJson(JSON.stringify(core),{version:1,active:[{key:prepared.key,raw:storedOutcomeRaw(prepared.raw,'active')}],archived:[],recovery:[]})
   const v4=wrapBagBackup(v3,ledger)
   const v5=wrapEspressoBackup(v4,shots)
-  return [JSON.stringify(core),v1,v2,v3,v4,v5]
+  const shot={...JSON.parse(shots).shots[0],context:{version:1,lot:core.beans[0],machine:'DO_NOT_EXPOSE_MACHINE'}}
+  const [bag]=JSON.parse(ledger)
+  const movement={kind:'espresso',bag:bag.bag,bean:bag.bean,revision:0,shotId:shot.id,
+    recordedAt:shot.recordedAt,lotCreatedAt:core.beans[0].createdAt,actualMg:shot.doseG*1000}
+  const v6=wrapEspressoBackup(v3,JSON.stringify({version:2,shots:[shot]}),JSON.stringify([bag,movement]))
+  return [JSON.stringify(core),v1,v2,v3,v4,v5,v6]
 }
-test('current real V1–V5 writers produce the same bounded filter projection',async()=>{
+test('current real V1–V6 writers produce the same bounded filter projection',async()=>{
+  let reference:unknown
   for(const [index,wire] of (await wires()).entries()){
     assert.ok(parseEspressoBackup(wire).core)
     const snapshot=loadSnapshot(wire)
@@ -57,13 +63,23 @@ test('current real V1–V5 writers produce the same bounded filter projection',a
     assert.deepEqual(list.items.map(x=>x.id),['a','b'])
     assert.equal(snapshot.listBeans(0,20).total,1)
     assert.equal(snapshot.cup('a',0,20).cup.savedContext.tempC,93)
-    const output=JSON.stringify([list,snapshot.listBeans(0,20),snapshot.cup('a',0,20)])
-    for(const secret of ['DO_NOT_EXPOSE_SHOT','DO_NOT_EXPOSE_LEDGER','espressoShots','temperatureOutcomes','brewObservations','trialSources','recordRaw','initialMg']) assert.ok(!output.includes(secret),secret)
+    const projection=[list,snapshot.listBeans(0,20),snapshot.cup('a',0,20)].map(({backupVersion:_version,...data})=>data)
+    reference??=projection
+    assert.deepEqual(projection,reference)
+    const output=JSON.stringify(projection)
+    for(const secret of ['DO_NOT_EXPOSE_SHOT','DO_NOT_EXPOSE_LEDGER','espressoShots','temperatureOutcomes','brewObservations','trialSources','recordRaw','initialMg','actualMg','DO_NOT_EXPOSE_MACHINE']) assert.ok(!output.includes(secret),secret)
   }
 })
 test('new envelopes are validated fail-closed; hidden, duplicate, recovery and altered sections rejected',async()=>{
   const versions=await wires(),v4=versions[4],v5=versions[5]
+  const v6=JSON.parse(versions[6])
+  const [bag,use]=JSON.parse(v6.ledger)
   for(const wire of [
+    JSON.stringify({...v6,version:7}),
+    JSON.stringify({...v6,espressoShots:shots}),
+    JSON.stringify({...v6,ledger:JSON.stringify([bag,{...use,actualMg:1000}])}),
+    JSON.stringify({...v6,ledger:JSON.stringify([bag,use,{...use,revision:1,actualMg:1000}])}),
+    JSON.stringify({...v6,wire:v4}),
     JSON.stringify({app,version:6,wire:v4,espressoShots:shots}),
     v5.replace('"version":5','"version":5,"version":5'),
     JSON.stringify({...JSON.parse(v5),extra:'unknown'}),
@@ -75,13 +91,13 @@ test('new envelopes are validated fail-closed; hidden, duplicate, recovery and a
   ]) assert.throws(()=>loadSnapshot(wire))
 })
 
-test('real SDK subprocess on V5: explicit scope, no new tools or protected private data; bytes unchanged', {timeout:20000}, async()=>{
-  const wire=(await wires())[5]
-  const dir=await mkdtemp(join(tmpdir(),'bm-mcp-v5-'))
-  const file=join(dir,'private synthetic V5.json')
+for(const version of [5,6])test(`real SDK subprocess on V${version}: explicit scope, no new tools or protected private data; bytes unchanged`, {timeout:20000}, async()=>{
+  const wire=(await wires())[version]
+  const dir=await mkdtemp(join(tmpdir(),'bm-mcp-'))
+  const file=join(dir,'private synthetic.json')
   await writeFile(file,wire)
   const root=fileURLToPath(new URL('.',import.meta.url))
-  const client=new Client({name:'bm-mcp-v5-smoke',version:'1.0.0'})
+  const client=new Client({name:'bm-mcp-smoke',version:'1.0.0'})
   const transport=new StdioClientTransport({command:process.execPath,args:['--import',pathToFileURL(join(root,'node_modules/tsx/dist/loader.mjs')).href,join(root,'server.ts'),file]})
   try{
     await client.connect(transport)
@@ -93,10 +109,10 @@ test('real SDK subprocess on V5: explicit scope, no new tools or protected priva
     const payload=result.content?.[0]
     assert.equal(payload?.type,'text')
     const decoded=JSON.parse(payload.text)
-    assert.equal(decoded.backupVersion,5)
+    assert.equal(decoded.backupVersion,version)
     assert.equal(decoded.projectionScope,'beans_and_brew_logs_only')
     assert.deepEqual(decoded.items.map((row:{id:string})=>row.id),['a','b'])
-    assert.ok(!payload.text.includes('DO_NOT_EXPOSE'))
+    assert.ok(!JSON.stringify(result).includes('DO_NOT_EXPOSE'))
     assert.equal((await client.callTool({name:'get_cup',arguments:{cupId:'a',path:'another-private-file'}})).isError,true)
     assert.equal(await readFile(file,'utf8'),wire)
   }finally{await client.close();await rm(dir,{recursive:true,force:true})}
