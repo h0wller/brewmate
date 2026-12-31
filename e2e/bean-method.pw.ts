@@ -1,3 +1,5 @@
+import {methodSteps} from '../src/beans/engine'
+import type {Recipe} from '../src/types'
 import { calibrationField, openSection } from './grinder-helpers'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
@@ -811,3 +813,12 @@ for (const width of [320, 390]) for (const colorScheme of ['light','dark'] as co
     expect(await raw()).toEqual(edited)
   })
 }
+
+for(const mode of ['standard','manual-prewet'] as const) test(`Moccamaster independent water edit preserves dose and phase ${mode}`,async({page},info)=>{
+ const plan:Recipe={id:'machine-water',title:'Moccamaster QA',method:'moccamaster',doseG:55,waterG:919,tempC:94,createdAt:1,steps:methodSteps('moccamaster',55,919,{bloom:35,moccamasterMode:mode})}
+ await page.setViewportSize({width:390,height:844});await page.addInitScript(plan=>{if(!localStorage.getItem('brewmate.recipes.v1'))localStorage.setItem('brewmate.recipes.v1',JSON.stringify([plan]))},plan)
+ await page.goto('/#/brew/machine-water/edit');const water=page.getByRole('textbox',{name:'Вода, г',exact:true});const dose=page.getByRole('textbox',{name:'Кофе, г',exact:true});const save=page.getByRole('button',{name:'Сохранить',exact:true});const stored=()=>page.evaluate(()=>localStorage.getItem('brewmate.recipes.v1'))
+ const before=await stored();await page.getByRole('button',{name:/связаны/}).click();await water.fill(mode==='manual-prewet'?'100':'0');await save.click();await expect(page.getByText('Проверь объём воды и шаги Moccamaster.',{exact:false})).toBeVisible();expect(await stored()).toBe(before);await water.fill('1000');await expect(water).toHaveValue('1000');await expect(dose).toHaveValue('55');expect(await stored()).toBe(before)
+ await save.click();await expect(page).toHaveURL(/#\/recipes$/);const [row]=JSON.parse((await stored())!);console.log(JSON.stringify({mode,savedDose:row.doseG,savedWater:row.waterG,targets:row.steps.map((s:{pourTo:number})=>s.pourTo),original:plan.steps.map(s=>s.pourTo)}));await page.getByText(plan.title,{exact:true}).click();await page.screenshot({path:info.outputPath('timer.png'),fullPage:true});await expect(page.getByRole('timer')).toHaveText('0:00');
+ expect(row.doseG).toBe(55);expect(row.waterG).toBe(1000);expect(row.steps).toEqual(methodSteps('moccamaster',55,1000,{bloom:35,moccamasterMode:mode}));expect(row.tempC).toBe(94)
+})
