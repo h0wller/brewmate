@@ -27,27 +27,49 @@ function loadDecoder():Promise<QrDecoder | undefined> {
   return loading.finally(()=>{loading=undefined})
 }
 
+type ImageHeader = {width:number;height:number}
+
+function readPixels(image:CanvasImageSource,width:number,height:number,header:ImageHeader,signal:AbortSignal):ImageData|undefined {
+  if(signal.aborted || !width || !height || !((width===header.width&&height===header.height)||(height===header.width&&width===header.height)))return
+  const scale=Math.min(1,1600/Math.max(width,height))
+  const canvas=document.createElement('canvas')
+  canvas.width=Math.max(1,Math.round(width*scale))
+  canvas.height=Math.max(1,Math.round(height*scale))
+  try {
+    const ctx=canvas.getContext('2d',{willReadFrequently:true})
+    if(!ctx)return
+    ctx.drawImage(image,0,0,canvas.width,canvas.height)
+    return ctx.getImageData(0,0,canvas.width,canvas.height)
+  } finally { canvas.width=0;canvas.height=0 }
+}
+
+async function photoPixels(file:File,header:ImageHeader,signal:AbortSignal):Promise<ImageData|undefined> {
+  let bitmap:ImageBitmap
+  try { bitmap=await createImageBitmap(file) }
+  catch {
+    // Match the existing local label-image fallback. Only decode the admitted
+    // File via its own object URL; no network, no second image admission.
+    if(signal.aborted)return
+    const url=URL.createObjectURL(file)
+    try {
+      const image=new Image()
+      image.src=url
+      await image.decode()
+      return readPixels(image,image.naturalWidth,image.naturalHeight,header,signal)
+    } finally { URL.revokeObjectURL(url) }
+  }
+  try { return readPixels(bitmap,bitmap.width,bitmap.height,header,signal) }
+  finally { bitmap.close() }
+}
+
 /** Photo has already passed inspectExperimentalImage in FirstBagEntry.
  * Bounded local-only read of the original; no links are fetched or followed. */
-export async function readLabelQr(file: File, header: {width:number;height:number}, signal: AbortSignal): Promise<QrClassification[]> {
+export async function readLabelQr(file: File, header: ImageHeader, signal: AbortSignal): Promise<QrClassification[]> {
   const decoder = await loadDecoder()
   if(signal.aborted)return []
   if(typeof decoder !== 'function')throw new Error('Local QR decoder unavailable')
-  const bitmap=await createImageBitmap(file)
-  let pixels: ImageData
-  try {
-    if(signal.aborted || !bitmap.width || !bitmap.height || !((bitmap.width===header.width&&bitmap.height===header.height)||(bitmap.height===header.width&&bitmap.width===header.height)))return []
-    const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height))
-    const canvas=document.createElement('canvas')
-    canvas.width=Math.max(1,Math.round(bitmap.width*scale))
-    canvas.height=Math.max(1,Math.round(bitmap.height*scale))
-    const ctx=canvas.getContext('2d',{willReadFrequently:true})
-    if(!ctx)return []
-    ctx.drawImage(bitmap,0,0,canvas.width,canvas.height)
-    pixels=ctx.getImageData(0,0,canvas.width,canvas.height)
-    canvas.width=0;canvas.height=0
-  } finally { bitmap.close() }
-  if(signal.aborted)return []
+  const pixels=await photoPixels(file,header,signal)
+  if(signal.aborted||!pixels)return []
   const hits=decodeAllQr(pixels,withTileFallback(decoder),3)
   return Promise.all(hits.map(hit=>classifyQrText(hit.text)))
 }
