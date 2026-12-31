@@ -578,7 +578,7 @@ export function RecipeEditor({
           <div className="recipe-offer">
             <div aria-live="polite">
               <strong>{source}</strong>
-              <p>{METHODS[method].label} · {plan.doseG} г / {plan.waterG} г · {planValue({ ...plan, method }, 'tempC', ' °C') ?? 'Температура не указана'}</p>
+              <p>{METHODS[method].label} · {plan.doseG} г / {plan.waterG} г · {method === 'moccamaster' ? 'автонагрев' : planValue({ ...plan, method }, 'tempC', ' °C') ?? 'Температура не указана'}</p>
               {offeredGrind && <p>Помол · {formatGrind(offeredGrind, { withGrinder: true })}</p>}
               {offerCalibration && (offerCalibration.offer
                 ? <p className="small">Настройка из твоего профиля кофемолки{offerCalibration.grinderLabel ? ` (${offerCalibration.grinderLabel})` : ''}: {offerCalibration.offer}.</p>
@@ -593,7 +593,7 @@ export function RecipeEditor({
               <summary>Шаги · {plan.steps.length} · {plan.steps.reduce((total, step) => total + step.duration, 0)} с</summary>
               <ol>{plan.steps.map((step, i) => <li key={i}>{step.duration} с · до {step.pourTo} г · {step.note}</li>)}</ol>
             </details>
-            <p className="small">Заменит дозу, воду, температуру, помол и шаги.{!plan.grind && ' Помол будет очищен.'}</p>
+            <p className="small">Заменит дозу, воду, {method === 'moccamaster' ? 'плановый ориентир температуры' : 'температуру'}, помол и шаги.{!plan.grind && ' Помол будет очищен.'}</p>
             {offerError && <p className="small" role="alert">{offerError}</p>}
             <button type="button" className="btn" onClick={takeSettings}>Взять настройки</button>
             {switching && <button type="button" className="btn secondary" onClick={() => setMethod(r.method as BrewMethod)}>
@@ -649,6 +649,7 @@ export function RecipeEditor({
           <label>
             <span>{study ? 'Температура' : 'Темп.'}, °C {!study && <HelpTip termId="temp" />}</span>
             <NumField value={r.tempC} onValue={n => set({ tempC: n ?? 0 })} label="Температура, °C" />
+            {r.method === 'moccamaster' && <span className="small">Плановый ориентир, не настройка автоматики.</span>}
           </label>
         </div>
 

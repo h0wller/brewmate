@@ -71,7 +71,8 @@ describe('buildAIResult', () => {
   it('Moccamaster: AI и локальный режим дают одинаковый расчёт и предсмачивание', () => {
     const { recipe } = buildAIResult(OUT, { ...ctx, method: 'moccamaster' })
     expect(recipe.method).toBe('moccamaster')
-    expect(recipe.tempC).toBe(96)
+    // The automatic heater's reference is not adjusted for a label's roast.
+    expect(recipe.tempC).toBe(94)
     expect(recipe.waterG).toBe(251)
     expect(recipe.steps).toHaveLength(4)
     expect(recipe.steps[1].pourTo).toBe(38)
