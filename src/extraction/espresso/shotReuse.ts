@@ -1,6 +1,7 @@
 import {stableJson} from '../../sync/merge'
 import {contextConflict,type ShotContext} from './shotContext'
-import {readJournal} from './shotJournal'
+import {sameGrinderProfile} from '../../grinders/grind'
+import {readJournal,type EspressoShotV1} from './shotJournal'
 import {pairWitness} from './shotOutcome'
 import type {EspressoReview} from './review'
 
@@ -9,9 +10,9 @@ export type ReuseSelection={kind:'none'}|{kind:'blocked';message:string}|
   {kind:'candidate'; pair:string;sourceG:number;targetG:number;action:'hold'|'repeat'}
 export const reuseBlocked=(message:string):ReuseSelection=>({kind:'blocked',message})
 const control='Повтори контрольную чашку без изменения параметров.'
-/** Read-only selection over a validated immutable journal. Only sharp-goal
- * numerical trials reach this function; the V1 numerical contract is unchanged. */
-export function selectShotReuse(raw:string|null,trial:NumericalTrial,context:ShotContext|undefined,now:number):ReuseSelection{
+/** Read-only selection over a validated immutable journal. The same sharpness goal applies
+ * to lab trials and an explicit request to start from a journal entry. */
+export function selectShotReuse(raw:string|null,trial:Pick<NumericalTrial,'doseG'|'baselineG'>,context:ShotContext|undefined,now:number):ReuseSelection{
   try {
     const {shots,outcomes}=readJournal(raw)
     const byId=new Map(shots.map(shot=>[shot.id,shot]))
@@ -38,4 +39,14 @@ export function selectShotReuse(raw:string|null,trial:NumericalTrial,context:Sho
   } catch {
     return reuseBlocked('Журнал эспрессо недоступен или несовместим. '+control)
   }
+}
+
+// Start from the specific tasted child, never from the offered output.
+// The caller must separately confirm the goal, equipment and preparation.
+export function repeatStart(raw:string|null,shot:EspressoShotV1,pair:string,current:ShotContext,now:number){
+  if(!sameGrinderProfile(shot.context?.grind?.grinder,current.grind?.grinder)||
+     stableJson(current)!==stableJson(shot.context))return null
+  const choice=selectShotReuse(raw,{doseG:shot.doseG,baselineG:shot.beverageG},current,now)
+  if(choice.kind!=='candidate'||choice.action!=='hold'||choice.pair!==pair)return null
+  return {doseG:shot.doseG,outputG:choice.targetG}
 }

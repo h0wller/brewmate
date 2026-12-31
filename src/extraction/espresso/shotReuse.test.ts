@@ -1,9 +1,12 @@
+import {parseEspressoBackup,wrapEspressoBackup} from './shotBackup'
+import {sweetnessPair} from './sweetness'
+import {stableJson} from '../../sync/merge'
 import {describe,expect,it} from 'vitest'
-import {appendOutcome,appendShot,type EspressoShotV1} from './shotJournal'
+import {readJournal,appendOutcome,appendShot,type EspressoShotV1} from './shotJournal'
 import {pairWitness,type ShotOutcome} from './shotOutcome'
 import {type ShotContext} from './shotContext'
 import {reviewEspresso} from './review'
-import {selectShotReuse} from './shotReuse'
+import {repeatStart,selectShotReuse} from './shotReuse'
 const context:ShotContext={version:1,lot:{id:'lot',name:'Кения',createdAt:1,roastDate:'2026-10-10'},
   water:{id:'w',name:'Своя вода',gh:60,alkalinity:30},
   grind:{grinder:{id:'eureka-drogheria',label:'Моя Drogheria',profileId:'01234567-1234-4321-8123-456789abcdef'},setting:'6.1'},
@@ -60,4 +63,44 @@ describe('espresso personal historical selection is fail closed',()=>{
     expect(select(JSON.stringify(original)).kind).toBe('blocked')
     expect(select('broken').kind).toBe('blocked')
   })
+})
+
+it.each(['-10','24 мкм','24 клика','C40 24 клика','не знаю','примерно 6.1','≈6.1','~ 6.1','6.1?'])('retains legacy facts but never learns from %s',setting=>{
+  const c={...context,grind:{...context.grind!,setting}}
+  const a={...source,context:c},b={...child,context:c}
+  const legacy={...outcome(source,child),pair:stableJson([a,b])}
+  const raw=JSON.stringify({version:3,shots:[a,b],outcomes:[legacy]})
+  expect(readJournal(raw).outcomes).toEqual([legacy])
+  const wire=JSON.stringify({app:'brewmate',version:1,logs:[],recipes:[],beans:[],sessions:[],deleted:{}})
+  expect(parseEspressoBackup(wrapEspressoBackup(wire,raw)).espressoShots).toBe(raw)
+  expect(sweetnessPair(a,{...a,id:'repeat',recordedAt:300})).not.toBe('ready')
+  expect(pairWitness(a,b)).toBeNull()
+  expect(select(raw,b.beverageG,c).kind).toBe('blocked')
+  expect(()=>appendOutcome(appendShot(appendShot(null,a),b),legacy)).toThrow()
+})
+
+it.each([
+  ['eureka-drogheria','0',true],['eureka-drogheria','6,1 дел.',true],
+  ['eureka-drogheria','6.1 деления',true],['eureka-drogheria','6.1–7',false],
+  ['timemore-c3-esp','24 клика',true],['timemore-c3-esp','-10 кликов',false],
+  ['timemore-c3-esp','24 мкм',false],['timemore-c3-esp','Comandante 24 клика',false],
+] as const)('requires own exact setting %s %s',(id,setting,valid)=>{
+  const c={...context,grind:{grinder:{...context.grind!.grinder,id},setting}}
+  const a={...source,context:c}
+  expect(!!pairWitness(a,{...child,context:c})).toBe(valid)
+  expect(sweetnessPair(a,{...a,id:'repeat',recordedAt:300})==='ready').toBe(valid)
+})
+
+it('starts only from the selected unambiguous positive pair with the same personal setup',()=>{
+  const raw=positive(),pair=pairWitness(source,child)!
+  const start=(current:ShotContext,wire=raw)=>repeatStart(wire,child,pair,current,400)
+  expect(start(context)).toEqual({doseG:child.doseG,outputG:child.beverageG})
+  expect(start({version:1})).toBeNull()
+  for(const delta of [{lot:{...context.lot!,id:'different'}},{water:{...context.water!,gh:75}},
+    {grind:{...context.grind!,setting:'6.2'}},{grind:{...context.grind!,grinder:{...context.grind!.grinder,profileId:'01234567-1234-4321-8123-456789abcdee'}}},
+    {machine:'other'},{basket:'other'},{pressureBar:8},{temperatureC:90}])
+    expect(start({...context,...delta})).toBeNull()
+  for(const wire of ['broken',withPair(null,source,child,'same'),withPair(null,source,child,'less','lost'),
+    withPair(raw,source,{...child,id:'other'}),withPair(null,source,{...child,seconds:30})])
+    expect(start(context,wire)).toBeNull()
 })
