@@ -1,3 +1,4 @@
+import {ShotRepeat} from './ShotRepeat'
 import {grinderLabel} from '../../grinders/grind'
 import {useId,useState} from 'react'
 import {downloadText} from '../../download'
@@ -55,6 +56,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
         {verdict&&<p>Цель — меньше резкости. Резкость {{less:'уменьшилась',same:'не изменилась',more:'усилилась'}[verdict.sharpness]}, приятные свойства {verdict.pleasant==='preserved'?'сохранились':'стали хуже'}.</p>}
         {source&&<p className="small">Проба исходной чашки {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Предложенный выход {format(shot.trialOf!.expectedOutputG)} г. Связь не подтверждает одинаковые условия.</p>}
         {verdict&&source&&pair&&<TrialCheck key={JSON.stringify(verdict)} verdict={verdict} from={source.beverageG} to={shot.beverageG}/>}
+        {pair&&verdict?.sharpness==='less'&&verdict.pleasant==='preserved'&&<ShotRepeat key={pair} shot={shot} pair={pair}/>}
         {source&&!pair&&<p className="small">Для сравнения нужны точная настройка помола, полные одинаковые условия и выход в пределах пробы.</p>}
         {!verdict&&pair&&source&&<JournalTrial key={pair} pair={pair} childId={shot.id} refresh={state.refresh}/>}
         <p className="small">Введено пользователем · время записи, не время заваривания.</p>

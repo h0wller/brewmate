@@ -6,7 +6,7 @@ import {readJournal,appendOutcome,appendShot,type EspressoShotV1} from './shotJo
 import {pairWitness,type ShotOutcome} from './shotOutcome'
 import {type ShotContext} from './shotContext'
 import {reviewEspresso} from './review'
-import {selectShotReuse} from './shotReuse'
+import {repeatStart,selectShotReuse} from './shotReuse'
 const context:ShotContext={version:1,lot:{id:'lot',name:'Кения',createdAt:1,roastDate:'2026-10-10'},
   water:{id:'w',name:'Своя вода',gh:60,alkalinity:30},
   grind:{grinder:{id:'eureka-drogheria',label:'Моя Drogheria',profileId:'01234567-1234-4321-8123-456789abcdef'},setting:'6.1'},
@@ -89,4 +89,18 @@ it.each([
   const a={...source,context:c}
   expect(!!pairWitness(a,{...child,context:c})).toBe(valid)
   expect(sweetnessPair(a,{...a,id:'repeat',recordedAt:300})==='ready').toBe(valid)
+})
+
+it('starts only from the selected unambiguous positive pair with the same personal setup',()=>{
+  const raw=positive(),pair=pairWitness(source,child)!
+  const start=(current:ShotContext,wire=raw)=>repeatStart(wire,child,pair,current,400)
+  expect(start(context)).toEqual({doseG:child.doseG,outputG:child.beverageG})
+  expect(start({version:1})).toBeNull()
+  for(const delta of [{lot:{...context.lot!,id:'different'}},{water:{...context.water!,gh:75}},
+    {grind:{...context.grind!,setting:'6.2'}},{grind:{...context.grind!,grinder:{...context.grind!.grinder,profileId:'01234567-1234-4321-8123-456789abcdee'}}},
+    {machine:'other'},{basket:'other'},{pressureBar:8},{temperatureC:90}])
+    expect(start({...context,...delta})).toBeNull()
+  for(const wire of ['broken',withPair(null,source,child,'same'),withPair(null,source,child,'less','lost'),
+    withPair(raw,source,{...child,id:'other'}),withPair(null,source,{...child,seconds:30})])
+    expect(start(context,wire)).toBeNull()
 })
