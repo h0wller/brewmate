@@ -439,3 +439,107 @@ for (const width of [320, 390]) test(`study saved cup measurement is a direct vi
   expect(errors).toEqual([])
   await page.screenshot({ path: info.outputPath(`study-measure-${width}.png`), fullPage: true })
 })
+
+{
+const grinder = { id: 'timemore-c3-esp', label: 'Моя кофемолка', profileId: '01234567-1234-4321-8123-456789abcdef' }
+const plan = { id: 'mocca-tds-plan', title: 'Moccamaster · TDS', method: 'moccamaster', doseG: 55, waterG: 950, tempC: 93,
+  grind: { size: 'medium_coarse', grinder, setting: '24 клика' }, steps: [{ duration: 360, pourTo: 950 }], createdAt: 1 }
+
+const panelOf = (page: Page) => page.getByRole('region', { name: 'Быстрая оценка' })
+const offer = (page: Page) => panelOf(page).getByText('Проверить прямо сейчас · если чашка ещё есть', { exact: true })
+const snapshot = (page: Page) => page.evaluate(() => Object.fromEntries(Object.keys(localStorage).sort().map(k => [k, localStorage.getItem(k)])))
+
+async function measure(page: Page, tds: string) {
+  await page.getByLabel('TDS напитка, %').fill(tds)
+  const masses = page.locator('details.extraction-masses')
+  if (!(await masses.getAttribute('open') !== null)) await masses.locator('summary').click()
+  await page.locator('input[name=dryDose]').fill('55')
+  await page.locator('input[name=beverageMass]').fill('900')
+  await page.locator('form button[type=submit]').click()
+}
+const records = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.extraction-records.v1') ?? '[]').length)
+
+async function brew(page: Page, readings: string[]) {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(({ plan, grinder }) => {
+    if (localStorage.getItem('brewmate.recipes.v1')) return
+    localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder, calibration: {} }))
+    localStorage.setItem('brewmate.recipes.v1', JSON.stringify([plan]))
+  }, { plan, grinder })
+  await page.goto('/#/recipes')
+  const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await notice.isVisible()) await notice.click()
+  await page.getByText(plan.title, { exact: true }).click()
+  await page.clock.install()
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000)
+  await page.getByRole('button', { name: 'Старт', exact: true }).click()
+  await page.clock.fastForward(360_000)
+  await expect(page.getByRole('timer')).toHaveText('6:00')
+  const finish = page.getByRole('button', { name: 'Завершить заваривание', exact: true })
+  if (await finish.isVisible()) await finish.click()
+  await page.getByRole('button', { name: /Записать в журнал/ }).click()
+  await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+  if (readings.length) {
+    const disclosure=page.getByText('Измерения TDS и EY', { exact: true });if(await disclosure.isVisible())await disclosure.click()
+    for (const [i, tds] of readings.entries()) {
+      const add=page.getByRole('button',{name:'Добавить замер',exact:true});if(await add.isVisible())await add.click()
+      await measure(page, tds)
+      await expect.poll(() => records(page)).toBe(i + 1)
+    }
+    if (readings[0] === '1,73') await expect(page.locator('body')).toContainText('28,31')
+  }
+  await panelOf(page).getByRole('button', { name: 'Да', exact: true }).click()
+}
+async function pick(page: Page, goal: string) {
+  const button = panelOf(page).getByRole('button', { name: goal, exact: true })
+  if (!(await button.isVisible())) await panelOf(page).locator('.guided-goal-choice > summary').click()
+  await button.click()
+}
+
+test('Moccamaster dryness · baseline: dryness stays dryness, grind trial, dose and water untouched', async ({ page }) => {
+  await brew(page, ['1,73'])
+  await pick(page, 'Меньше сухости')
+  await expect(panelOf(page)).toContainText('Цель: Меньше сухости')
+  await expect(panelOf(page)).toContainText('Попробуй помол чуть крупнее')
+  await expect(panelOf(page)).toContainText('доза 55 г · вода 950 г')
+})
+
+test('Moccamaster dryness · baseline: the in-cup surface exists for «Меньше крепости»', async ({ page }) => {
+  await brew(page, ['1,73'])
+  await pick(page, 'Меньше крепости')
+  await expect(offer(page)).toBeVisible()
+})
+
+for (const [name, readings] of [['TDS 1,73', ['1,73']], ['no measurement', []], ['conflicting readings', ['1,73', '1,20']]] as const) {
+  test('Moccamaster dryness · contract: voluntary dilution for dryness · ' + name, async ({ page }) => {
+    await brew(page, [...readings])
+    await pick(page, 'Меньше сухости')
+    await expect(panelOf(page)).toContainText('Попробуй помол чуть крупнее')
+    const before = await snapshot(page)
+    await expect(offer(page)).toBeVisible()
+    const dilution=panelOf(page).getByText(/100 г готового напитка.*15 г той же воды/);await expect(dilution).toBeHidden()
+    await offer(page).click();await expect(dilution).toBeVisible()
+    await expect(panelOf(page)).toContainText(/готового напитка[^]*той же воды/)
+    await expect(panelOf(page)).toContainText('похожей температуре')
+    await expect(dilution).toContainText('сухость и крепость')
+    await expect(panelOf(page)).toContainText('Уже состоявшаяся экстракция не меняется')
+    const prediction=panelOf(page).getByText(/Записанный TDS.*после разбавления примерно/)
+    if(readings.length===1){await expect(prediction).toContainText('1,73%');await expect(prediction).toContainText('1,50%');await expect(prediction).toContainText('не замер')}
+    else{await expect(prediction).toHaveCount(0);await expect(panelOf(page)).toContainText('TDS разбавленной порции не рассчитываю')}
+    const why=panelOf(page).getByText('Почему так?',{exact:true});await why.click();await expect(panelOf(page).getByRole('link',{name:/Batali/})).toBeVisible()
+    expect(await snapshot(page)).toEqual(before)
+    const likedSummary=panelOf(page).locator('details.taste-liked > summary');if(!await likedSummary.isVisible())await panelOf(page).locator('.guided-goal-choice > summary').click();if(!await panelOf(page).getByRole('button',{name:'Крепость',exact:true}).isVisible())await likedSummary.click();await panelOf(page).getByRole('button',{name:'Крепость',exact:true}).click();await expect(offer(page)).toHaveCount(0);expect(await snapshot(page)).toEqual(before)
+  })
+}
+
+test('Moccamaster dryness · control: liked strength, no dilution offer', async ({ page }) => {
+  await brew(page, ['1,73'])
+  await panelOf(page).getByText(/Что понравилось/).click()
+  await panelOf(page).getByRole('button', { name: 'Крепость', exact: true }).click()
+  await pick(page, 'Меньше сухости')
+  await expect(panelOf(page)).toContainText('Цель: Меньше сухости')
+  await expect(offer(page)).toHaveCount(0)
+})
+
+
+}

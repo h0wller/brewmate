@@ -1,3 +1,4 @@
+import { evidenceForContextClaim } from '../experiments/enso-knowledge/knowledgeCore'
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
 import type { BrewLog, Recipe } from './types'
 import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
@@ -21,7 +22,7 @@ import { freshStrengthOutcome } from './brewlog/strengthOutcome'
 import { triedCups, triedWitness } from './brewlog/triedTrials'
 import { fmtDate } from './brewlog/format'
 import { fmt } from './useBrewTimer'
-import { analyzeBrewEvidence, type BrewOperatorObservation } from './brewlog/brewEvidence'
+import { analyzeBrewEvidence, type BrewOperatorObservation, type BrewMeasurementEvidence } from './brewlog/brewEvidence'
 import { BREW_OBSERVATION_PREFIX, brewObservationKey, readBrewObservation, saveBrewObservation } from './brewlog/brewObservation'
 import { canUseJournalMutation, withJournalMutation } from './journalMutation'
 import { captureTemperatureMemory, readTemperatureMemory, temperatureMemoryStillCurrent, verifyTemperatureMemory, type TemperatureMemory } from './brewlog/temperatureOutcomeMemory'
@@ -83,19 +84,28 @@ function liveCups(rows: BrewLog[]) {
 
 // A separate, optional tasting experiment. Opening the conditional
 // disclosure acknowledges a finished cup is available; all answers are local.
-function InCupTasteOption({ answers }: { answers: TasteAnswers }) {
+function InCupTasteOption({ answers, method, measurement }: { answers: TasteAnswers; method: string; measurement?: BrewMeasurementEvidence }) {
   const [intense, setIntense] = useState(false)
   const [cupAvailable, setCupAvailable] = useState(false)
-  const proposal = proposeInCupTasteTrial(answers, intense, cupAvailable)
+  const proposal = proposeInCupTasteTrial(answers, intense, cupAvailable, method)
   if (!proposal) return null
-  const asksIntensity = proposeInCupTasteTrial(answers)?.kind === 'confirm-intensity'
+  const asksIntensity = proposeInCupTasteTrial(answers, undefined, undefined, method)?.kind === 'confirm-intensity'
+  const machineDry = method === 'moccamaster' && answers.improve === 'astringent'
+  const dryEvidence = machineDry ? evidenceForContextClaim('EC-TDS-01', 'moccamaster') : null
   return <div>
     {asksIntensity && <button type="button" className={'chip' + (intense ? ' on' : '')}
       aria-pressed={intense} onClick={() => { setIntense(!intense); setCupAvailable(false) }}>Вся чашка слишком интенсивная</button>}
     {proposal.kind !== 'confirm-intensity' && <details className="compact-explainer" onToggle={event => setCupAvailable(event.currentTarget.open)}>
       <summary>Проверить прямо сейчас · если чашка ещё есть</summary>
-      {proposal.kind === 'in-cup' && <p className="small"><b>Enso:</b> {proposal.beverageG} г готового напитка + {proposal.addedWaterG} г той же воды.
-        Сравни {proposal.compare} с неразбавленной порцией при похожей температуре. Рецепт и замеры не меняются.</p>}
+      {proposal.kind === 'in-cup' && <><p className="small"><b>Enso:</b> {proposal.beverageG} г готового напитка + {proposal.addedWaterG} г той же воды.
+        Сравни {proposal.compare} с неразбавленной порцией при похожей температуре. Рецепт и замеры не меняются.</p>
+        {machineDry && <><p className="small">Это проба концентрации, не диагноз сухости. Уже состоявшаяся экстракция не меняется.</p>
+          {measurement?.status === 'recorded' ? <p className="small">Записанный TDS {measurement.tdsPercent.toLocaleString('ru-RU',{maximumFractionDigits:2})}% · после разбавления примерно {(measurement.tdsPercent*proposal.beverageG/(proposal.beverageG+proposal.addedWaterG)).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})}% (расчёт без учёта минералов воды, не замер).</p>
+            : <p className="small">{measurement?.status === 'choose-record' ? 'Несколько замеров: не выбираю автоматически.' : 'Нет единственного подтверждённого замера.'} TDS разбавленной порции не рассчитываю.</p>}
+          {dryEvidence && <details className="compact-explainer"><summary>Почему так?</summary><p className="small">{dryEvidence.claim.finding} {dryEvidence.claim.limits} 15 г воды — отдельная проба BrewMate, не установленная исследованием дозировка.</p>{Object.values(dryEvidence.sources).map(source=><p key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer">{source.authors} · {source.title}</a></p>)}</details>}
+        </>}
+      </>}
+
     </details>}
   </div>
 }
@@ -1564,7 +1574,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         {experimentValid && <>{triedNote(experimentTried,experiment.field,experiment.value)}{experimentDuplicate ? <button type="button" className="btn" onClick={()=>resumeExact(experimentDuplicate.id,true)}>Продолжить пробу · {trialLabel(experimentDuplicate)}</button> : <button type="button" className="btn" onClick={()=>startTrial({field:experiment.field,value:experiment.value,seen:triedWitness(experimentTried)})}>{experimentTried.length?'Всё равно повторить':'Создать выбранную пробу'}</button>}</>}
         {experiment && <button type="button" className="btn secondary" onClick={()=>setExperimentPick(undefined)}>Отменить выбор</button>}
       </details>}
-      {guidedFirst && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && !experiment && !moccaUnconfirmed && !bodyConflict && !slowSharpAcid && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}`} answers={tasteAnswers} />}
+      {guidedFirst && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && !experiment && !moccaUnconfirmed && !bodyConflict && !slowSharpAcid && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}:${plan.method === 'moccamaster' && effectiveImprove === 'astringent' && liked.includes('strength')}`} answers={tasteAnswers} method={plan.method} measurement={evidenceInputs.measurementError ? undefined : evidence.measurement} />}
     </div>}
     {study && guidedFirst && <LivingEnsoCue anchor={timingClarification ? evidenceAnchor : memoryCue ? memoryCueAnchor : bodyCue ? bodyCueAnchor : proposalAnchor} stay
       enabled={!!timingClarification || memoryCue || bodyCue || proposalCue}

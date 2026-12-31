@@ -319,7 +319,14 @@ export type InCupTasteProposal =
   | { kind: 'in-cup'; beverageG: number; addedWaterG: number; compare: string }
 
 export function proposeInCupTasteTrial(answers: TasteAnswers, explicitlyIntense?: boolean,
-  cupAvailable?: boolean): InCupTasteProposal | undefined {
+  cupAvailable?: boolean, method?: string): InCupTasteProposal | undefined {
+  // Moccamaster: a voluntary A/B of the finished cup tests concentration,
+  // not extraction. Liked strength is a constraint, not permission to dilute.
+  if (method === 'moccamaster' && answers.improve === 'astringent') {
+    if (answers.liked.includes('strength')) return
+    if (cupAvailable !== true) return { kind: 'confirm-cup' }
+    return { kind: 'in-cup', beverageG: 100, addedWaterG: 15, compare: answers.liked.length ? 'сухость, крепость и понравившиеся свойства' : 'сухость и крепость' }
+  }
   if (answers.improve !== 'too-strong') {
     const canClarify = (answers.improve === 'sour' && answers.clarify === 'sharp') ||
       answers.improve === 'low-sweetness' || (answers.improve === 'bitter' && answers.clarify !== 'dry')
