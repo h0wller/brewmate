@@ -24,7 +24,7 @@ export function parseBagBackup(text:string){
   const root=JSON.parse(text)
   if(root?.app===app&&root.version===4){
     if(Object.keys(root).sort().join(',')!=='app,ledger,version,wire'||typeof root.ledger!=='string')throw invalid()
-    history(root.ledger)
+    if(history(root.ledger).some(a=>a.kind==='espresso'))throw invalid()
     const inner=checked(root.wire)
     if(reserved(inner)||reserved(inner?.data))throw invalid()
     if(inner?.app===app){
@@ -51,6 +51,7 @@ export async function readBagBackupFile(file:Pick<File,'size'|'arrayBuffer'>){
 
 export function wrapBagBackup(wire:string,ledger:string){
   // Recovery-only sections remain exportable even when ordinary import is forbidden.
+  if(history(ledger).some(a=>a.kind==='espresso'))throw invalid()
   const inner=checked(wire)
   const core=inner?.app===app?inner.data:inner
   if(!Array.isArray(core?.logs))throw invalid()

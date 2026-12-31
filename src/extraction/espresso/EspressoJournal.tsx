@@ -1,3 +1,4 @@
+import {BagEntry} from '../../BagEntry'
 import {formatReported as format,formatTrialTarget} from './format'
 import {ShotRepeat} from './ShotRepeat'
 import {grinderLabel} from '../../grinders/grind'
@@ -52,6 +53,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
           <div>Машина · {c.machine??'—'} · Корзина · {c.basket??'—'}</div>
           <div>Температура · {c.temperatureC?c.temperatureC+' °C':'—'} · Давление · {c.pressureBar?c.pressureBar+' бар':'—'}</div>
         </div>}
+        {c?.lot&&<ShotBag key={JSON.stringify(shot)} shot={shot} beanName={c.lot.name}/>}
         {!shot.trialOf&&<SweetnessComparison current={shot} shots={ordered} label={shotLabel}/>}
         {verdict&&<p>Цель — меньше резкости. Резкость {{less:'уменьшилась',same:'не изменилась',more:'усилилась'}[verdict.sharpness]}, приятные свойства {verdict.pleasant==='preserved'?'сохранились':'стали хуже'}.</p>}
         {source&&<p className="small">Проба исходной чашки {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Предложенный выход {formatTrialTarget(shot.trialOf!.expectedOutputG)} г. Связь не подтверждает одинаковые условия.</p>}
@@ -72,5 +74,13 @@ function TrialCheck({verdict,from,to}:{verdict:ShotOutcome;from:number;to:number
     <button type="button" className="btn secondary" aria-expanded={open} aria-controls={id}
       onClick={()=>setOpen(!open)}>Как проверить результат?</button>
     <p id={id} role="status" hidden={!open}>{open&&<>Enso · Фактический выход {format(from)} → {format(to)} г. {trialCheck(verdict)}</>}</p>
+  </>
+}
+
+function ShotBag({shot,beanName}:{shot:EspressoShotV1;beanName:string}){
+  const [open,setOpen]=useState(false)
+  return <>
+    <button type="button" className="btn secondary" aria-expanded={open} onClick={()=>setOpen(!open)}>Пачка кофе</button>
+    {open&&<BagEntry shot={shot} beanName={beanName}/>}
   </>
 }
