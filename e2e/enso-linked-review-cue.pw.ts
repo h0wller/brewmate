@@ -3,7 +3,7 @@ import {writeFile} from 'node:fs/promises'
 import type {BrewLog,Recipe} from '../src/types'
 
 // Proposed visual acceptance only. Real timer/save/linked review; no seeded
-// outcomes or forced actor transform. Strength has Save; sweetness is transient.
+// outcomes or forced actor transform. Durable strength/sweetness have explicit Save; incomplete sweetness remains transient.
 const grinder={id:'timemore-c3-esp',label:'Своя',profileId:'11111111-1111-4111-8111-111111111111'}
 const water={name:'Своя',gh:60,alkalinity:30,tds:100}
 const lot={id:'review-cue-lot',name:'Кения',origin:'Кения',roastDate:'2026-10-10',notes:'',createdAt:1}
@@ -17,7 +17,8 @@ const nav=(page:Page)=>page.getByRole('navigation',{name:'Основная на�
 const prefix='brewmate.temperature-outcome.v3.'
 type Goal='strength'|'sweetness'
 async function notice(page:Page){const a=page.getByRole('button',{name:'Понятно',exact:true});if(await a.isVisible())await a.click()}
-async function pair(page:Page,goal:Goal,width:number){
+async function pair(page:Page,goal:Goal,width:number,ambiguousGrind=false){
+  const activePlan=ambiguousGrind?{...plan,grind:{...plan.grind!,setting:'примерно 24 клика'}}:plan
   await page.setViewportSize({width,height:width===320?568:844})
   await page.addInitScript(({plan,lot,water})=>{
     localStorage.setItem('brewmate.skillLevel.v1','enthusiast')
@@ -26,7 +27,7 @@ async function pair(page:Page,goal:Goal,width:number){
     localStorage.setItem('brewmate.water-profiles.v1',JSON.stringify([{...water,id:'a'}]))
     localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:plan.grind?.grinder,calibration:{}}))
     localStorage.setItem('brewmate.recipes.v1',JSON.stringify([plan]))
-  },{plan,lot,water})
+  },{plan:activePlan,lot,water})
   await page.goto('/#/recipes');await notice(page);await page.getByText(plan.title,{exact:true}).click()
   await page.clock.install();await page.clock.pauseAt((await page.evaluate(()=>Date.now()))+1000)
   async function brew(){
@@ -138,8 +139,21 @@ for(const [goal,width] of [['strength',320],['sweetness',390]] as const)for(cons
   await button(page,'Сравнить снова').click();await button(page,'Подтверждаю условия').click()
   await review.getByRole('button',{name:'Не знаю',exact:true}).click()
   if(goal==='sweetness'){
-    await expect(button(page,'Сохранить результат')).toHaveCount(0);await neutral(page,review,before)
-    await page.screenshot({path:info.outputPath('sweetness-transient-viewport.png')});return
+    // Unknown remains a neutral visual cue. Two exact, explicitly selected
+    // timer water/grind records now permit an opt-in V6 Save, not auto-write.
+    for(const row of [s,c]){
+      expect(row.waterSnapshot).toEqual(water);expect(row.grind?.setting).toBe('24 клика')
+      expect(row.provenance?.fields?.waterSnapshot).toEqual({kind:'user_selected',context:'brew_context',capturedAtMs:row.createdAt})
+    }
+    await expect(button(page,'Сохранить результат')).toBeVisible();await neutral(page,review,before)
+    await page.screenshot({path:info.outputPath('sweetness-durable-unknown-viewport.png')})
+    const key='brewmate.temperature-outcome.v6.'+JSON.stringify([[s.id,s.createdAt,s.startedAt],[c.id,c.createdAt,c.startedAt],'v60','tempC','low-sweetness'])
+    await button(page,'Сохранить результат').click()
+    const history=panel(page).getByRole('region',{name:'Сохранённый результат сравнения сладости V60'})
+    await expect(history).toContainText('Сладость не удалось сравнить');await expect(history.locator('[data-enso-target]')).toHaveCount(0)
+    const after=await snapshot(page),raw=after[key];expect(after).toEqual({...before,[key]:raw})
+    expect(JSON.parse(JSON.parse(raw).recordRaw)).toMatchObject({version:6,result:'unknown',source:'user_reported',pair:{method:'v60',axis:'tempC',goal:'low-sweetness'}})
+    await noProposal(page);await expect(actor(page)).toHaveCount(1);await expect(nav(page)).toHaveCount(4);return
   }
   await expect(button(page,'Сохранить результат')).toBeVisible()
   await observeActive(page,review,review.getByRole('heading'),'strength-save-ready',info,before)
@@ -154,6 +168,19 @@ for(const [goal,width] of [['strength',320],['sweetness',390]] as const)for(cons
   const after=await snapshot(page),raw=after[key];expect(after).toEqual({...before,[key]:raw})
   expect(JSON.parse(JSON.parse(raw).recordRaw)).toMatchObject({version:3,result:'unknown',source:'user_reported'})
   await noProposal(page);await expect(actor(page)).toHaveCount(1);await expect(nav(page)).toHaveCount(4)
+})
+
+// The original transient/no-Save contract still applies to an ambiguous
+// real grinder setting, despite equal strings and explicit water selection.
+test('linked sweetness ambiguous grinder stays neutral and transient',async({page},info)=>{
+  test.skip(process.env.VITE_BM_RECIPE_STUDY!=='1','Living Enso belongs to Study ON; OFF is not a failure')
+  await page.emulateMedia({reducedMotion:'reduce'})
+  const {before,c,s}=await pair(page,'sweetness',390,true),review=panel(page).locator('.dryness-review')
+  for(const row of [s,c])expect(row.grind?.setting).toBe('примерно 24 клика')
+  await button(page,'Подтверждаю условия').click();await review.getByRole('button',{name:'Не знаю',exact:true}).click()
+  await expect(button(page,'Сохранить результат')).toHaveCount(0);await expect(review).toContainText('Оценка временная, не записана.')
+  await neutral(page,review,before)
+  await page.screenshot({path:info.outputPath('sweetness-transient-viewport.png')})
 })
 
 // The V3 memory engine is separately accepted. This witness only verifies

@@ -76,8 +76,8 @@ async function pair(page:Page,scenario:Scenario,width:number){
     await button(page,'Доработать').click()
     const selected=await snapshot(page);expect(selected).toEqual({...before,['brewmate.decision.v1.'+JSON.stringify([c.id,c.createdAt])]:'Доработать'});before=selected
   }
-  if(scenario==='matched'&&study){
-    await button(page,'Да').click()
+  if(scenario==='matched'){
+    if(study)await button(page,'Да').click()
     const likedSummary=panel(page).locator('details.taste-liked > summary')
     await expect(likedSummary).toBeVisible()
     const aroma=panel(page).getByRole('group',{name:'Что понравилось'}).getByRole('button',{name:'Аромат',exact:true})
@@ -88,7 +88,7 @@ async function pair(page:Page,scenario:Scenario,width:number){
   }
   await chooseGoal(page,scenario==='changed goal'?'Меньше крепости':'Больше сладости')
   expect(await snapshot(page)).toEqual(before)
-  return {s,c,before,study,sourceFlow:'explicit user choice in current UI; not persisted',currentFlow:flowLabel,currentLiked:scenario==='matched'&&study?'Aroma (transient current preference)':null}
+  return {s,c,before,study,sourceFlow:'explicit user choice in current UI; not persisted',currentFlow:flowLabel,currentLiked:scenario==='matched'?'Aroma (transient current preference)':null}
 }
 async function noNewPlan(page:Page){
   await expect(panel(page).locator('.guided-values')).toHaveCount(0)
@@ -114,7 +114,7 @@ for(const width of [320,390])test('sweetness distinct linked review, decline/ski
     const b=verdict(page).getByRole('button',{name:answer,exact:true});await b.click()
     await expect(b).toHaveAttribute('aria-pressed','true');await expect(verdict(page).getByRole('button',{pressed:true})).toHaveCount(1)
     // The linked review may unmount the initial preference disclosure.
-    // If still mounted, verify the current preference; never fake a click.
+    // If still mounted, verify the explicitly selected current-session preference in either mode; this is not durable aroma history.
     const aroma=panel(page).getByRole('button',{name:'Аромат',exact:true,includeHidden:true})
     if(await aroma.count())await expect(aroma).toHaveAttribute('aria-pressed','true')
     // A sweetness comparison cannot report aroma as preserved, unchanged,
@@ -128,6 +128,8 @@ for(const width of [320,390])test('sweetness distinct linked review, decline/ski
   await button(page,'Сравнить снова').click();await expect(verdict(page)).toHaveCount(0)
   await button(page,'Подтверждаю условия').click();await expect(verdict(page)).toBeVisible()
   await expect(verdict(page).getByRole('button',{pressed:true})).toHaveCount(0)
+  const aromaAfterSkip=panel(page).getByRole('button',{name:'Аромат',exact:true,includeHidden:true})
+  if(await aromaAfterSkip.count())await expect(aromaAfterSkip).toHaveAttribute('aria-pressed','true') // same screen/session only
   await noNewPlan(page);expect(await snapshot(page)).toEqual(before)
 })
 for(const scenario of ['changed water','unrelated','changed goal'] as const)test('no sweetness comparison for '+scenario,async({page})=>{
