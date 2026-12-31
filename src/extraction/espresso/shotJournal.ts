@@ -115,6 +115,12 @@ export function appendOutcome(raw:string|null,entry:ShotOutcome){
   const next=combine(outcomes,validateOutcomes(shots,[entry]))
   return next.length===outcomes.length?raw!:encode(shots,next,goalObservations)
 }
+/** First explicit goal save upgrades the journal. No migration on read/skip. */
+export function appendGoalObservation(raw:string|null,entry:GoalObservation):string{
+  const {shots,outcomes,goalObservations}=readJournal(raw)
+  const next=combineGoalObservations(goalObservations,validateGoalObservations(shots,[entry]))
+  return next.length===goalObservations.length?raw!:encode(shots,outcomes,next)
+}
 const equal=(a:EspressoShotV1,b:EspressoShotV1)=>JSON.stringify(a)===JSON.stringify(b)
 /** Exact immutable retry is a no-op, divergent reuse is refused. */
 export function appendShot(raw:string|null,entry:EspressoShotV1):string{

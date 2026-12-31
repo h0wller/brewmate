@@ -60,7 +60,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
         {c?.lot&&<ShotBag key={JSON.stringify(shot)} shot={shot} beanName={c.lot.name}/>}
         {!shot.trialOf&&<SweetnessComparison current={shot} shots={ordered} label={shotLabel}/>}
         <SavedGoalObservations entries={state.goalObservations.filter(o=>o.childId===shot.id)} shots={ordered}/>
-        <GoalComparison current={shot} shots={ordered} label={shotLabel}/>
+        <GoalComparison current={shot} shots={ordered} label={shotLabel} refresh={state.refresh}/>
         <CoolingComparison/>
         {verdict&&<p>Цель — меньше резкости. Резкость {{less:'уменьшилась',same:'не изменилась',more:'усилилась'}[verdict.sharpness]}, приятные свойства {verdict.pleasant==='preserved'?'сохранились':'стали хуже'}.</p>}
         {source&&<p className="small">Проба исходной чашки {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Предложенный выход {formatTrialTarget(shot.trialOf!.expectedOutputG)} г. Связь не подтверждает одинаковые условия.</p>}

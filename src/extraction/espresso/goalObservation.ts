@@ -1,5 +1,5 @@
 import {stableJson} from '../../sync/merge'
-import {recordedPairState,preserveChoices,type PairGoal,type PreserveChoice,type GoalVerdict,type PreservedResult} from './goalPair'
+import {recordedPairState,preserveChoices,type PairGoal,type PreserveChoice,type GoalVerdict,type PreservedResult,type GoalComparisonInput} from './goalPair'
 import type {EspressoShotV1} from './shotJournal'
 
 export type GoalObservation = {
@@ -43,4 +43,13 @@ export function combineGoalObservations(local:GoalObservation[],incoming:GoalObs
   }
   if(all.size>cap)throw invalid()
   return [...all.values()]
+}
+
+/** The form supplies explicit choices and confirmation; no TDS-derived taste. */
+export function goalObservationDraft(source:EspressoShotV1|null,child:EspressoShotV1,input:Omit<GoalComparisonInput,'pair'>):GoalObservation|null{
+  const {goal,preserve,preserved,verdict,confirmed}=input
+  if(!source||!confirmed||recordedPairState(source,child).kind!=='ready'||!goal||!preserve||!verdict||
+    !preserveChoices(goal).includes(preserve)||(preserve!=='none'&&!preserved))return null
+  return {version:1,sourceId:source.id,childId:child.id,pair:stableJson([source,child]),goal,preserve,verdict,
+    preserved:preserve==='none'?null:preserved as Exclude<PreservedResult,''>,preparationAndTastingConfirmed:true,onlyOutputChanged:true}
 }

@@ -29,5 +29,5 @@ Run the actual compatibility tests:
 npx vitest run src/extraction/espresso/goalObservation.test.ts
 ```
 
-The reader compatibility checkpoint decodes V4, displays saved observations, preserves them in legacy mutations, and validates V5/V6 import/export. The next checkpoint enables explicit writing. Roll back to the reader checkpoint or a later compatible version, never to a pre-V4 reader. The pre-V4 decoder refuses incompatible records; its raw recovery download remains available. Independent review, hosted CI and physical tasting remain separate. R6 recommendation reuse is separate: the result
+The reader compatibility checkpoint decodes V4, displays saved observations, preserves them in legacy mutations, and validates V5/V6 import/export. The writer enables explicit writing only after the user confirms the pair. Reader rollback floor: `5b3cb2ab5849df9593e7539a7c9ec3c99f3a9957`. No automatic migration or downgrade; retain a protected full copy before any deployment. Roll back to the reader checkpoint or a later compatible version, never to a pre-V4 reader. The pre-V4 decoder refuses incompatible records; its raw recovery download remains available. Independent review, hosted CI and physical tasting remain separate. R6 recommendation reuse is separate: the result
 of one manual pair is descriptive, not causal proof or automatic recipe change.

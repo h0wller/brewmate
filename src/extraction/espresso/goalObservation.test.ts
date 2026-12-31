@@ -1,9 +1,10 @@
 import {describe,expect,it,vi} from 'vitest'
 import {stableJson} from '../../sync/merge'
-import {appendShot,appendOutcome,readJournal,mergeShotJournals,type EspressoShotV1} from './shotJournal'
+import {appendShot,appendOutcome,appendGoalObservation,readJournal,mergeShotJournals,type EspressoShotV1} from './shotJournal'
 import {pairWitness,type ShotOutcome} from './shotOutcome'
 import {parseEspressoBackup,wrapEspressoBackup} from './shotBackup'
 import {planEspressoRestore} from './shotJournalStorage'
+import {goalObservationDraft} from './goalObservation'
 const context={version:1 as const,lot:{id:'lot',name:'Тест',createdAt:1,roastDate:'2026-10-10'},water:{id:'w',name:'Вода',gh:60},grind:{grinder:{id:'eureka-drogheria',profileId:'01234567-1234-4321-8123-456789abcdef'},setting:'6.1'},machine:'M',basket:'B',temperatureC:93,pressureBar:6}
 const a:EspressoShotV1={id:'a',recordedAt:100,source:'user_reported',doseG:15.5,beverageG:36.2,seconds:26,tdsPercent:8.97,context}
 const b:EspressoShotV1={...a,id:'b',recordedAt:200,beverageG:33.8,seconds:25,tdsPercent:9.76}
@@ -82,5 +83,26 @@ describe('V4 compatible journal reader (no new observations written by this stag
     expect(planEspressoRestore(wire(),null,storage)).toBeNull()
     expect(planEspressoRestore(wire(),old,storage)).toBeNull()
     expect(storage.setItem).not.toHaveBeenCalled();expect(storage.removeItem).not.toHaveBeenCalled()
+  })
+})
+
+
+describe('V4 explicit goal save',()=>{
+  it('only a complete confirmed pair produces a draft; unknown is explicit rather than inferred',()=>{
+    const input={goal:'sweetness',preserve:'strength',verdict:'better',preserved:'preserved',confirmed:true} as const
+    expect(goalObservationDraft(a,b,input)).toEqual(entry)
+    for(const patch of [{goal:''},{preserve:''},{preserve:'sweetness'},{verdict:''},{preserved:''},{confirmed:false}] as const)expect(goalObservationDraft(a,b,{...input,...patch})).toBeNull()
+    expect(goalObservationDraft(null,b,input)).toBeNull()
+    expect(goalObservationDraft(a,{...b,context:{...context,pressureBar:9}},input)).toBeNull()
+    expect(goalObservationDraft(a,b,{...input,verdict:'unknown',preserved:'unknown'})).toMatchObject({verdict:'unknown',preserved:'unknown'})
+    expect(goalObservationDraft(a,b,{...input,preserve:'none',preserved:''})).toMatchObject({preserve:'none',preserved:null})
+  })
+  it('first write creates V4 exactly; old sharp outcomes intact; no replay or overwrite',()=>{
+    const next=appendGoalObservation(old,entry)
+    expect(next).toBe(wire())
+    expect(appendGoalObservation(next,entry)).toBe(next)
+    expect(()=>appendGoalObservation(next,{...entry,verdict:'worse'})).toThrow()
+    expect(()=>appendGoalObservation(appendShot(appendShot(null,{...a,seconds:23}),b),entry)).toThrow()
+    expect(readJournal(appendGoalObservation(next,{...entry,goal:'dry',verdict:'unknown',preserved:'unknown'})).goalObservations).toHaveLength(2)
   })
 })

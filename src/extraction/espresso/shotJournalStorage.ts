@@ -1,6 +1,7 @@
+import type {GoalObservation} from './goalObservation'
 import type {ShotOutcome} from './shotOutcome'
 import {assertJournalMutationHeld,withJournalMutation} from '../../journalMutation'
-import {appendOutcome,appendShot,mergeShotJournals,parseShotJournal,type EspressoShotV1} from './shotJournal'
+import {appendGoalObservation,appendOutcome,appendShot,mergeShotJournals,parseShotJournal,type EspressoShotV1} from './shotJournal'
 
 export const ESPRESSO_SHOTS_KEY='brewmate.espresso-shots.v1'
 const changed=()=>new Error('Журнал эспрессо изменился. Повторите действие; исходные данные сохранены.')
@@ -64,5 +65,15 @@ export function saveOutcome(entry:ShotOutcome){
     const before=localStorage.getItem(ESPRESSO_SHOTS_KEY)
     const next=appendOutcome(before,entry)
     if(!commit(before,next,localStorage))throw Error('Запись результата не подтверждена.')
+  }))
+}
+
+/** Fresh validation under both write gates; stale pair or competing result
+ * fails before any write, while an unrelated new shot is safe to retain. */
+export function saveGoalObservation(entry:GoalObservation){
+  return withEspressoShotGate(()=>withJournalMutation(()=>{
+    const before=localStorage.getItem(ESPRESSO_SHOTS_KEY)
+    const next=appendGoalObservation(before,entry)
+    if(!commit(before,next,localStorage))throw Error('Запись оценки не подтверждена. Повторите действие.')
   }))
 }
