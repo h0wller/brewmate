@@ -19,9 +19,10 @@ it('never offers an input above the immutable v1 bound at any supported precisio
     const target=espressoOutputTrialV1(40,source)
     if(target===null)continue
     const displayed=displayTrialLimit(target)
-    expect(displayed).toBeGreaterThan(source)
-    expect(displayed).toBeLessThanOrEqual(target)
-    expect(target-displayed).toBeLessThanOrEqual(.0010000001)
-    expect(Number(displayed.toFixed(3))).toBe(displayed)
+    // Keep every grid point and predicate, without allocating four matchers per point.
+    if(!(displayed>source))throw new Error(`displayed > source failed: source=${source}, target=${target}, displayed=${displayed}`)
+    if(!(displayed<=target))throw new Error(`displayed <= target failed: source=${source}, target=${target}, displayed=${displayed}`)
+    if(!(target-displayed<=.0010000001))throw new Error(`target - displayed <= .0010000001 failed: source=${source}, target=${target}, displayed=${displayed}`)
+    if(!Object.is(Number(displayed.toFixed(3)),displayed))throw new Error(`three-decimal round-trip failed: source=${source}, target=${target}, displayed=${displayed}`)
   }
 })
