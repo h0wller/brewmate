@@ -205,3 +205,31 @@ test('mixed verdicts show no preferred plan and EY identifies unconfirmed planne
   await page.getByLabel('Фактическая доза, г (необязательно)',{exact:true}).fill('14')
   await expect(page.getByText('Рассчитать EY · фактическая доза 14 г',{exact:true})).toBeVisible()
 })
+
+test('linked V60 series groups equivalent division spellings without writing history', async ({page}) => {
+  const profile={...grind.grinder,id:'eureka-drogheria'}
+  const cups=['6.1','6,10','6.2','6.20'].map((setting,index)=>cup(index+1,'Чашка '+index,{grind:{...grind,grinder:profile,setting}}))
+  await page.setViewportSize({width:390,height:844})
+  await page.addInitScript(({cups,bean,profile})=>{
+    localStorage.setItem('brewmate.beans.v1',JSON.stringify([bean]))
+    localStorage.setItem('brewmate.logs.v1',JSON.stringify(cups))
+    localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:profile,calibration:{}}))
+    for (const [i,row] of cups.entries()) {
+      localStorage.setItem('brewmate.decision.v1.'+JSON.stringify([row.id,row.createdAt]),i===0?'Доработать':'Повторить')
+      if(i) localStorage.setItem('brewmate.trial-source.v1.'+row.recipeId,JSON.stringify([cups[0].id,cups[0].createdAt]))
+    }
+  },{cups,bean,profile})
+  await page.goto('/#/journal/'+cups[0].id)
+  const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+  const summary=page.locator('summary').filter({hasText:'Серия V60'})
+  await expect(summary).toContainText('Сравнимы 4 из 4')
+  const before=await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage)))
+  await summary.click()
+  const series=summary.locator('..')
+  await expect(series.getByText('6.1',{exact:true}).locator('..')).toContainText('1 из 2')
+  await expect(series.getByText('6.2',{exact:true}).locator('..')).toContainText('2 из 2')
+  await expect(series.getByText('6,10',{exact:true})).toHaveCount(0)
+  await expect(series.getByText('6.20',{exact:true})).toHaveCount(0)
+  await expect(series.getByRole('list',{name:'Сравнимые чашки'}).getByRole('listitem')).toHaveCount(4)
+  expect(await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage)))).toEqual(before)
+})

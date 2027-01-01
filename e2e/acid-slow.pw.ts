@@ -158,3 +158,22 @@ for(const width of [320,390])for(const same of [true,false])test('V60 · grinder
     expect(recipe.grind?.setting).not.toBe('6.1')
   }
 })
+
+test('V60 · equivalent number is not another grind trial',async({page})=>{
+  const device={...grinder,id:'eureka-drogheria'}
+  const log:BrewLog={id:'equiv',recipeId:'v',title:'V60',method:'v60',doseG:15,waterG:250,tempC:93,steps:plan.steps,grind:{size:'medium',grinder:device,setting:'6.1'},createdAt:1760000000000,startedAt:1759999820000,durationS:180}
+  log.provenance=createBrewLogProvenance(log,log.createdAt)
+  await page.addInitScript(({log,device})=>{localStorage.setItem('brewmate.logs.v1',JSON.stringify([log]));localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:device,calibration:{}}))},{log,device})
+  await page.goto('/#/journal/equiv')
+  const panel=page.getByRole('region',{name:'Быстрая оценка'})
+  for(const name of ['Да','Меньше горечи','Медленнее'])await panel.getByRole('button',{name,exact:true}).click()
+  const before=await snapshot(page),input=panel.getByLabel('Настройка для пробного помола'),send=panel.locator('button.taste-grind-submit')
+  for (const equivalent of ['6,10', '6.10', '6.1 деления']) {
+    await input.fill(equivalent)
+    expect(await snapshot(page)).toEqual(before)
+    await expect(send).toBeDisabled({timeout:1500})
+  }
+  await input.fill('6.2')
+  await expect(send).toBeEnabled()
+  expect(await snapshot(page)).toEqual(before)
+})
