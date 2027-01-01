@@ -224,7 +224,7 @@ for(const scenario of ['same pair','automatic temp','changed water','changed goa
   await verdict.getByRole('button',{name:'Больше',exact:true}).click();await expect(aroma).toBeVisible()
   await aroma.getByRole('button',{name:'Стал слабее',exact:true}).click();await expect(panel).toContainText('Не считаю пару безусловным улучшением.')
   await aroma.getByRole('button',{name:'Не знаю',exact:true}).click();await expect(aroma.getByRole('button',{pressed:true})).toHaveText('Не знаю')
-  await expect(panel).toContainText('Оценка временная');await expect(panel).toContainText('Сохранение аромата не подтверждено.');await expect(button('Сохранить результат')).toHaveCount(0);expect(await snapshot()).toEqual(before)
+  await expect(panel).toContainText('Результат пока не сохранён');await expect(panel).toContainText('Сохранение аромата не подтверждено.');await expect(button('Сохранить результат')).toBeVisible();expect(await snapshot()).toEqual(before)
   await panel.screenshot({path:info.outputPath('sweetness-comparison.png')})
   await button('Не сравнивать сейчас').click();await expect(verdict).toHaveCount(0);await expect(aroma).toHaveCount(0);await expect(button('Сравнить снова')).toBeVisible();expect(await snapshot()).toEqual(before)
 })
