@@ -3,7 +3,7 @@ import {stableJson} from '../../sync/merge'
 import {parseBagBackup} from '../../bagBackup'
 import {appendGoalObservation,appendOutcome,appendShot,mergeShotJournals,readJournal,type EspressoShotV1} from './shotJournal'
 import {parseEspressoBackup,wrapEspressoBackup} from './shotBackup'
-import {planEspressoRestore} from './shotJournalStorage'
+import {saveGrindObservation,planEspressoRestore} from './shotJournalStorage'
 import {withJournalMutation} from '../../journalMutation'
 
 const grinder={id:'eureka-drogheria',label:'Моя',profileId:'01234567-1234-4321-8123-456789abcdef'}
@@ -27,7 +27,7 @@ const core=JSON.stringify({app:'brewmate',version:1,logs:[],recipes:[],beans:[],
 const app='brewmate-measurements-backup'
 const ledger=JSON.stringify([{kind:'open',bag:'A',bean:'lot',initialMg:20000},{kind:'espresso',bag:'A',revision:0,shotId:'source',recordedAt:100,bean:'lot',lotCreatedAt:1,actualMg:18000}])
 
-describe('V5 grind comparison reader (no writer in this checkpoint)',()=>{
+describe('V5 grind comparison reader',()=>{
   it('accepts V5 and keeps legacy shots, sharp outcomes and V4 goal observations exact',()=>{
     const raw=wire([grindEntry],[source,child,other,trial],{goals:[goalEntry],outcomes:[sharp]})
     const result=readJournal(raw)
@@ -254,3 +254,44 @@ describe('V5 grind comparison reader (no writer in this checkpoint)',()=>{
 function recordedGrind(raw:string){
   return readJournal(raw).grindObservations.length===1
 }
+
+it('writes one validated grind verdict under both gates, retains exact retries and fails closed',async()=>{
+  let raw=v4([goalEntry],[source,child,other]),busy=false,quota=false
+  const setItem=vi.fn((_key:string,value:string)=>{if(quota)throw Error('quota');raw=value})
+  vi.stubGlobal('localStorage',{getItem:()=>raw,setItem})
+  vi.stubGlobal('navigator',{locks:{request:async(_name:string,_opts:unknown,run:(lock:unknown)=>unknown)=>run(busy?null:{})}})
+  try{
+    const save=()=>saveGrindObservation(grindEntry,()=>true)
+    busy=true
+    await expect(save()).rejects.toThrow()
+    busy=false
+    await expect(saveGrindObservation(grindEntry,()=>false)).rejects.toThrow()
+    for(const index of [0,1]){
+      const rows=[source,child];rows[index]={...rows[index],seconds:31}
+      raw=JSON.stringify({version:2,shots:rows})
+      await expect(save()).rejects.toThrow()
+    }
+    expect(setItem).not.toHaveBeenCalled()
+    raw=v4([goalEntry],[source,child,other]);quota=true
+    await expect(save()).rejects.toThrow()
+    expect(raw).toBe(v4([goalEntry],[source,child,other]))
+    quota=false;setItem.mockClear()
+    await save()
+    const saved=raw
+    await save()
+    await expect(saveGrindObservation({...grindEntry,verdict:'worse'},()=>true)).rejects.toThrow()
+    expect(setItem).toHaveBeenCalledTimes(1)
+    expect(raw).toBe(saved)
+    for(const bags of [undefined,ledger]){
+      const file=wrapEspressoBackup(core,saved,bags)
+      const parsed=parseEspressoBackup(file)
+      expect(parsed.espressoShots).toBe(saved)
+      expect(wrapEspressoBackup(core,mergeShotJournals(null,parsed.espressoShots)!,bags)).toBe(file)
+    }
+    for(const verdict of ['same','unknown','worse','better'] as const){
+      raw=v4([goalEntry],[source,child,other])
+      await saveGrindObservation({...grindEntry,verdict,preserved:'lost'},()=>true)
+      expect(readJournal(raw).grindObservations[0]).toEqual({...grindEntry,verdict,preserved:'lost'})
+    }
+  }finally{vi.unstubAllGlobals()}
+})

@@ -157,3 +157,9 @@ export function mergeShotJournals(localRaw:string|null,incomingRaw:string|null):
   if(localRaw===null)return incomingRaw
   return encode(validateShots([...local,...added]),merged,mergedGoals,mergedGrind)
 }
+
+export function appendGrindObservation(raw:string|null,entry:GrindObservation):string{
+  const {shots,outcomes,goalObservations,grindObservations}=readJournal(raw)
+  const next=combineGrindObservations(grindObservations,validateGrindObservations(shots,[entry]))
+  return next.length===grindObservations.length?raw!:encode(shots,outcomes,goalObservations,next)
+}

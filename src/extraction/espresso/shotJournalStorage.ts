@@ -1,7 +1,8 @@
+import type {GrindObservation} from './grindObservation'
 import type {GoalObservation} from './goalObservation'
 import type {ShotOutcome} from './shotOutcome'
 import {assertJournalMutationHeld,withJournalMutation} from '../../journalMutation'
-import {appendGoalObservation,appendOutcome,appendShot,mergeShotJournals,parseShotJournal,type EspressoShotV1} from './shotJournal'
+import {appendGrindObservation,appendGoalObservation,appendOutcome,appendShot,mergeShotJournals,parseShotJournal,type EspressoShotV1} from './shotJournal'
 
 export const ESPRESSO_SHOTS_KEY='brewmate.espresso-shots.v1'
 const changed=()=>new Error('Журнал эспрессо изменился. Повторите действие; исходные данные сохранены.')
@@ -74,6 +75,15 @@ export function saveGoalObservation(entry:GoalObservation){
   return withEspressoShotGate(()=>withJournalMutation(()=>{
     const before=localStorage.getItem(ESPRESSO_SHOTS_KEY)
     const next=appendGoalObservation(before,entry)
+    if(!commit(before,next,localStorage))throw Error('Запись оценки не подтверждена. Повторите действие.')
+  }))
+}
+
+export function saveGrindObservation(entry:GrindObservation,stillCurrent:()=>boolean){
+  return withEspressoShotGate(()=>withJournalMutation(()=>{
+    const before=localStorage.getItem(ESPRESSO_SHOTS_KEY)
+    const next=appendGrindObservation(before,entry)
+    if(!stillCurrent())throw changed()
     if(!commit(before,next,localStorage))throw Error('Запись оценки не подтверждена. Повторите действие.')
   }))
 }
