@@ -125,6 +125,29 @@ function InCupTasteOption({ answers, method, measurement }: { answers: TasteAnsw
   </div>
 }
 
+// An optional observation of the same drink, not a comparison of recipes.
+// Closing or changing the cup/goal discards the temporary answer.
+function DryCoolingCheck({preserveStrength}:{preserveStrength:boolean}) {
+  const [answer,setAnswer]=useState('')
+  const choiceId=useId()
+  const finding=answer==='less'?'Сухость ощущается меньше.':answer==='more'?'Сухость ощущается сильнее.':
+    answer==='same'?'Заметной разницы нет.':answer==='different'?'Это разные чашки; влияние остывания отдельно не подтверждено.':'Сравнение не подтверждено.'
+  return <details className="compact-explainer">
+    <summary onClick={()=>setAnswer('')}>Сравнить сухость при остывании</summary>
+    <p className="small">Попробуй одну и ту же чашку тёплой и после остывания, без добавления воды. {preserveStrength?'Крепость понравилась — оставь её как есть.':''} Это проба без записи.</p>
+    <label htmlFor={choiceId}>Сухость в той же чашке после остывания</label>
+    <select id={choiceId} className="select" value={answer} onChange={event=>setAnswer(event.target.value)}>
+      <option value="">Не сравнено</option>
+      <option value="less">Стала меньше</option>
+      <option value="same">Так же</option>
+      <option value="more">Стала сильнее</option>
+      <option value="unknown">Не знаю</option>
+      <option value="different">Это разные чашки</option>
+    </select>
+    <p className="small" role="status">{answer&&<>{finding} {answer!=='unknown'&&answer!=='different'?'Восприятие может меняться при остывании; это не доказывает причину сухости. ':''}Не меняй рецепт по одному этому наблюдению. Если нужна новая проба, сравни две чашки при похожей температуре.</>}</p>
+  </details>
+}
+
 export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave, onDecisionChange, resumeTrial, doseTrialIntent = false, feedback }: {
   log: BrewLog
   history: BrewLog[]
@@ -1821,6 +1844,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         {experiment && <button type="button" className="btn secondary" onClick={()=>setExperimentPick(undefined)}>Отменить выбор</button>}
       </details>}
       </>}
+      {guidedFirst && !sourceChanged && effectiveImprove==='astringent' && <DryCoolingCheck key={observationWitness} preserveStrength={liked.includes('strength')} />}
       {guidedFirst && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && !experiment && !moccaUnconfirmed && !bodyConflict && !slowSharpAcid && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}:${plan.method === 'moccamaster' && effectiveImprove === 'astringent' && liked.includes('strength')}`} answers={tasteAnswers} method={plan.method} measurement={evidenceInputs.measurementError ? undefined : evidence.measurement} />}
     </div>}
     {study && guidedFirst && !doseMismatch && <LivingEnsoCue anchor={timingClarification ? evidenceAnchor : memoryCue ? memoryCueAnchor : bodyCue ? bodyCueAnchor : proposalAnchor} stay
