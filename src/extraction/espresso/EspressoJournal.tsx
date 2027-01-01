@@ -9,6 +9,7 @@ import {pairWitness,trialCheck,type ShotOutcome} from './shotOutcome'
 import {SweetnessComparison} from './SweetnessComparison'
 import {CoolingComparison} from './CoolingComparison'
 import {GoalComparison} from './GoalComparison'
+import {GrindComparison} from './GrindComparison'
 import {goalObservationKey,type GoalObservation} from './goalObservation'
 import {goalRepeatIndex} from './goalRepeat'
 import {pairGoals,preserveLabels} from './goalPair'
@@ -63,6 +64,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
         {!shot.trialOf&&<SweetnessComparison current={shot} shots={ordered} label={shotLabel}/>}
         <SavedGoalObservations entries={state.goalObservations.filter(o=>o.childId===shot.id)} shots={ordered} repeats={goalRepeats}/>
         <GoalComparison current={shot} shots={ordered} label={shotLabel} refresh={state.refresh}/>
+        <GrindComparison current={shot} shots={ordered} label={shotLabel}/>
         <CoolingComparison/>
         {verdict&&<p>Цель — меньше резкости. Резкость {{less:'уменьшилась',same:'не изменилась',more:'усилилась'}[verdict.sharpness]}, приятные свойства {verdict.pleasant==='preserved'?'сохранились':'стали хуже'}.</p>}
         {source&&<p className="small">Проба исходной чашки {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Предложенный выход {formatTrialTarget(shot.trialOf!.expectedOutputG)} г. Связь не подтверждает одинаковые условия.</p>}
