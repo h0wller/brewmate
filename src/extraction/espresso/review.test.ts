@@ -16,6 +16,17 @@ describe('espresso review: actual measurements, not filter plans',()=>{
     expect(reviewEspresso({...sample,strength:'preserve'})).toMatchObject({kind:'control'})
     expect(reviewEspresso({...sample,strength:'unknown'})).toMatchObject({kind:'control'})
   })
+  it('offers a bounded manual preparation check when preserving liked strength',()=>{
+    const result=reviewEspresso({...sample,dose:'18',beverage:'36',seconds:'28',tds:'9',strength:'preserve'})
+    expect(result.kind).toBe('control')
+    expect(result).not.toHaveProperty('targetG')
+    expect(result.message).toMatch(/только распределение кофе/)
+    expect(result.message).toMatch(/дозу, выход, помол/)
+    expect(result.message).toMatch(/при похожей температуре/)
+    expect(result.message).toMatch(/крепость изменилась/)
+    expect(reviewEspresso({...sample,strength:'unknown'}).message).not.toContain('распределение')
+    expect(reviewEspresso({...sample,strength:'preserve',conditions:false}).message).not.toContain('распределение')
+  })
   it('does not equate pleasant acidity or liked taste with failure',()=>{
     for(const goal of ['pleasant','keep'] as const)expect(reviewEspresso({...sample,goal})).toMatchObject({kind:'keep'})
     expect(reviewEspresso({...sample,goal:'both',conditions:false,strength:'unknown'})).toMatchObject({kind:'control'})
