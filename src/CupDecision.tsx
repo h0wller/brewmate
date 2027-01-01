@@ -37,6 +37,7 @@ import { EXTRACTION_RECORDS_KEY, readStoredExtractionSnapshot } from './extracti
 import { EXTRACTION_HISTORY_CHANGED } from './extraction/history'
 import { matchesExtractionRecordCup } from './extraction/records'
 import { readExtractionMeasurement } from './extraction/measurement'
+import { repeatDoseContext, type RepeatDoseContext } from './brewlog/repeatDose'
 import { navigate } from './useRoute'
 import { SwitchTrialPreview } from './SwitchTrialPreview'
 import { hasUserReportedBrewLogField } from './brewlog/provenance'
@@ -142,6 +143,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const [draft, setDraft] = useState('')
   const [waterProfiles, setWaterProfiles] = useState<ReturnType<typeof loadWaterProfiles> | null>(null)
   const waterSelectId = useId()
+  const doseControlLabel = useId()
   const sourceWater = log.method === 'moccamaster' ? actualCupWater(log) : waterSnapshot(log.waterSnapshot)
   const [error, setError] = useState('')
   const tasteKey = 'brewmate.taste-trial.v1.' + JSON.stringify([log.id, log.createdAt])
@@ -325,9 +327,11 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     try { const entries=readJournalForBackup().entries; if(entries) { evidenceHistory=liveCups(entries);historyReadable=true } } catch { /* do not infer missing history */ }
     try {
       const snapshot=readStoredExtractionSnapshot()
-      return { history:evidenceHistory, historyReadable, records:(snapshot.records ?? []).filter(record=>!snapshot.staged.has(record.id)), measurementError:false }
-    } catch { return {history:evidenceHistory,historyReadable,records:[],measurementError:true} }
+      return { history:evidenceHistory, historyReadable, records:(snapshot.records ?? []).filter(record=>!snapshot.staged.has(record.id)), doseContext:repeatDoseContext(log,snapshot), measurementError:false }
+    } catch { return {history:evidenceHistory,historyReadable,records:[],doseContext:{kind:'none'} as RepeatDoseContext,measurementError:true} }
   },[history,log,measurementRevision])
+  const doseContext = evidenceInputs.doseContext
+  const doseMismatch = doseContext.kind !== 'none'
   const actualSource = evidenceInputs.history.filter(row=>row.id === log.id && row.createdAt === log.createdAt && row.startedAt === log.startedAt)
   const sourceChanged = evidenceInputs.historyReadable && (actualSource.length !== 1 || triedWitness(actualSource.map(migrateGrind)) !== observationWitness)
   useEffect(()=>{if(sourceChanged)setBodyStrengthPick(undefined)},[sourceChanged])
@@ -532,19 +536,19 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   // In this narrow outcome path repeat the child plan, not the older plan.
   const reviewTimingPriority = !!review && (timing.kind !== 'ordinary' || flow === 'timer-left-running')
   const currentOutcomeWitness=useRef<string|undefined>(undefined)
-  currentOutcomeWitness.current=effectiveImprove==='bitter'&&!pourCountMismatch&&!reviewTimingPriority&&review?.kind==='confirm'&&storedObservation?.kind!=='unavailable'&&!staleObservationDraft?review.witness:undefined
+  currentOutcomeWitness.current=!doseMismatch&&effectiveImprove==='bitter'&&!pourCountMismatch&&!reviewTimingPriority&&review?.kind==='confirm'&&storedObservation?.kind!=='unavailable'&&!staleObservationDraft?review.witness:undefined
   const currentStrengthWitness=useRef<string|undefined>(undefined)
-  currentStrengthWitness.current=strengthScope&&!pourCountMismatch&&!reviewTimingPriority&&strengthReview?.kind==='confirm'&&
+  currentStrengthWitness.current=!doseMismatch&&strengthScope&&!pourCountMismatch&&!reviewTimingPriority&&strengthReview?.kind==='confirm'&&
     storedObservation?.kind!=='unavailable'&&!staleObservationDraft&&!drySavedConflict?strengthReview.witness:undefined
   const currentMoccaWitness=useRef<string|undefined>(undefined)
-  currentMoccaWitness.current=moccaStrengthScope&&!sourceChanged&&!reviewTimingPriority&&moccaReview?.kind==='confirm'&&moccaReview.actualWaterRecorded?moccaReview.witness:undefined
+  currentMoccaWitness.current=!doseMismatch&&moccaStrengthScope&&!sourceChanged&&!reviewTimingPriority&&moccaReview?.kind==='confirm'&&moccaReview.actualWaterRecorded?moccaReview.witness:undefined
   const currentSwitchWitness=useRef<string|undefined>(undefined)
-  currentSwitchWitness.current=switchStrengthScope&&!sourceChanged&&!reviewTimingPriority&&switchReview?.kind==='confirm'&&switchReview.durableWaterRecorded&&switchReview.exactSettingRecorded?switchReview.witness:undefined
+  currentSwitchWitness.current=!doseMismatch&&switchStrengthScope&&!sourceChanged&&!reviewTimingPriority&&switchReview?.kind==='confirm'&&switchReview.durableWaterRecorded&&switchReview.exactSettingRecorded?switchReview.witness:undefined
   const durableSweetness=log.method==='v60'&&sweetnessReview?.kind==='confirm'&&!!exactSweetnessPlan(sweetnessReview.source)&&!!exactSweetnessPlan(log)
   const currentSweetnessWitness=useRef<string|undefined>(undefined)
-  currentSweetnessWitness.current=sweetnessScope&&!sourceChanged&&!pourCountMismatch&&!reviewTimingPriority&&durableSweetness&&sweetnessReview?.kind==='confirm'?sweetnessReview.witness:undefined
+  currentSweetnessWitness.current=!doseMismatch&&sweetnessScope&&!sourceChanged&&!pourCountMismatch&&!reviewTimingPriority&&durableSweetness&&sweetnessReview?.kind==='confirm'?sweetnessReview.witness:undefined
   const currentDryWitness=useRef<string|undefined>(undefined)
-  currentDryWitness.current=effectiveImprove==='astringent'&&!pourCountMismatch&&!reviewTimingPriority&&review?.kind==='confirm'&&storedObservation?.kind!=='unavailable'&&!staleObservationDraft&&!drySavedConflict?review.witness:undefined
+  currentDryWitness.current=!doseMismatch&&effectiveImprove==='astringent'&&!pourCountMismatch&&!reviewTimingPriority&&review?.kind==='confirm'&&storedObservation?.kind!=='unavailable'&&!staleObservationDraft&&!drySavedConflict?review.witness:undefined
   // New independently logged repeat only. A remembered result never restores
   // the old confirmation or automatically chooses a temperature.
   const memoryRead = useMemo<{revision:number;goalIntent:typeof improve;value:TemperatureMemory}>(()=>{
@@ -666,10 +670,23 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     setError('')
   }
 
+  function currentDoseIsComparable() {
+    if (!guidedFirst) return true
+    try { return repeatDoseContext(log, readStoredExtractionSnapshot()).kind === 'none' }
+    catch { return false }
+  }
+  function currentDoseSupportsTrial() {
+    if (currentDoseIsComparable()) return true
+    setMeasurementRevision(previous=>previous+1)
+    setError('Проверь фактическую дозу перед новой пробой. Рецепт не создан.')
+    return false
+  }
+
   // `seen` lists the earlier cups Enso showed next to its proposal; the manual editor has no override.
   function startTrial(override?: { field: TrialField; value: typeof value; seen: string }) {
     if (preflight()) {if(override)invalidateBodyOnReject();return}
     if (sourceChanged) {if(override)invalidateBodyOnReject(true);setError(staleTrialError);return}
+    if (!currentDoseSupportsTrial()) return
     if (override && (pourCountMismatch || !observationStillCurrent() || (bodyConflict&&bodyGate?.kind!=='allow'))) return
     // A guided action displayed before a linked comparison was recognized
     // cannot create a new numerical trial from a changed/opaque link.
@@ -944,6 +961,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
 
   function resumeExact(id: string, guided = false) {
     if(preflight()){if(guided)invalidateBodyOnReject();return}
+    if (guided && !currentDoseSupportsTrial()) return
     if (guided && (pourCountMismatch || !observationStillCurrent() || (bodyConflict&&bodyGate?.kind!=='allow'))) return
     const current = readDecision(log)
     if (!mayResume(current)) {
@@ -985,6 +1003,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   }
 
   function validateDryComparison(confirmation:string):boolean {
+    if(!currentDoseSupportsTrial())return false
     if(effectiveImprove==='astringent'&&review?.kind==='confirm'&&review.witness===confirmation&&!pourCountMismatch&&!reviewTimingPriority&&
        storedObservation?.kind!=='unavailable'&&!staleObservationDraft&&!drySavedConflict&&!preflight()&&observationStillCurrent()&&
        dryComparisonMatches(review.source,log,observation,confirmation)){
@@ -996,6 +1015,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   }
 
   function validateMoccaStrengthComparison(confirmation:string):boolean {
+    if(!currentDoseSupportsTrial())return false
     if(moccaStrengthScope&&moccaReview?.kind==='confirm'&&moccaReview.witness===confirmation&&!preflight()){
       try{
         const entries=readJournalForBackup().entries
@@ -1010,6 +1030,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   }
 
   function validateSwitchStrengthComparison(confirmation:string):boolean {
+    if(!currentDoseSupportsTrial())return false
     if(switchStrengthScope&&switchReview?.kind==='confirm'&&switchReview.witness===confirmation&&!preflight()){
       try{
         const entries=readJournalForBackup().entries
@@ -1027,7 +1048,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     if(moccaReview?.kind!=='confirm'||!moccaReview.actualWaterRecorded||currentMoccaWitness.current!==confirmation||!stillSelected()||!validateMoccaStrengthComparison(confirmation))return 'stale'
     const status=await saveMoccaStrengthOutcome({pair:{source:outcomeAnchor(moccaReview.source),child:outcomeAnchor(log),method:'moccamaster',axis:'doseG',goal:'too-strong'},
       attestation:{sourceGoalConfirmed:true,samePreparationConfirmed:true},result,confirmation,
-      stillCurrent:()=>stillSelected()&&currentMoccaWitness.current===confirmation})
+      stillCurrent:()=>stillSelected()&&currentDoseIsComparable()&&currentMoccaWitness.current===confirmation})
     if(status==='saved'){setError('');setOutcomeRevision(old=>old+1);return 'saved'}
     if(status==='conflict'){setError('Для этой пары уже сохранён другой результат. Не меняю его.');return 'conflict'}
     if(status==='uncertain'){setError('Не удалось подтвердить запись результата. Проверь сохранённую историю.');return 'uncertain'}
@@ -1040,7 +1061,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     if(switchReview?.kind!=='confirm'||!switchReview.durableWaterRecorded||!switchReview.exactSettingRecorded||currentSwitchWitness.current!==confirmation||!stillSelected()||!validateSwitchStrengthComparison(confirmation))return 'stale'
     const status=await saveSwitchStrengthOutcome({pair:{source:outcomeAnchor(switchReview.source),child:outcomeAnchor(log),method:'hario-switch',axis:'doseOnlyG',goal:'too-strong'},
       attestation:{sourceGoalConfirmed:true,samePreparationConfirmed:true},result,confirmation,
-      stillCurrent:()=>stillSelected()&&currentSwitchWitness.current===confirmation})
+      stillCurrent:()=>stillSelected()&&currentDoseIsComparable()&&currentSwitchWitness.current===confirmation})
     if(status==='saved'){setError('');setOutcomeRevision(old=>old+1);return 'saved'}
     if(status==='conflict'){setError('Для этой пары уже сохранён другой результат. Не меняю его.');return 'conflict'}
     if(status==='uncertain'){setError('Не удалось подтвердить запись результата. Проверь сохранённую историю.');return 'uncertain'}
@@ -1050,6 +1071,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   }
 
   function validateStrengthComparison(confirmation:string):boolean {
+    if(!currentDoseSupportsTrial())return false
     if(strengthScope&&strengthReview?.kind==='confirm'&&strengthReview.witness===confirmation&&!pourCountMismatch&&!reviewTimingPriority&&
        storedObservation?.kind!=='unavailable'&&!staleObservationDraft&&!drySavedConflict&&!preflight()&&observationStillCurrent()){
       try {
@@ -1072,7 +1094,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     if(!validateStrengthComparison(confirmation))return 'stale'
     const status=await saveStrengthOutcome({pair:{source:outcomeAnchor(strengthReview.source),child:outcomeAnchor(log),axis:'doseG',goal:'too-strong'},
       answers:{flow:'normal',finish:observation.finish??null,pourCount:observation.pourCount??null,pouringDurationS:observation.pouringDurationS??null},result,confirmation,
-      stillCurrent:()=>stillSelected()&&currentStrengthWitness.current===confirmation})
+      stillCurrent:()=>stillSelected()&&currentDoseIsComparable()&&currentStrengthWitness.current===confirmation})
     if(status==='saved'){setError('');setOutcomeRevision(old=>old+1);return 'saved'}
     if(status==='conflict'){setError('Для этой пары уже сохранён другой результат. Не меняю его.');return 'conflict'}
     if(status==='uncertain'){setError('Не удалось подтвердить запись результата. Проверь сохранённую историю.');return 'uncertain'}
@@ -1082,6 +1104,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   }
 
   function validateSweetnessComparison(confirmation:string):boolean {
+    if(!currentDoseSupportsTrial())return false
     if(sweetnessScope&&sweetnessReview?.kind==='confirm'&&sweetnessReview.witness===confirmation&&!pourCountMismatch&&!reviewTimingPriority&&
        storedObservation?.kind!=='unavailable'&&!staleObservationDraft&&!drySavedConflict&&!preflight()&&observationStillCurrent()){
       try {
@@ -1101,7 +1124,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     if(sweetnessReview?.kind!=='confirm'||!durableSweetness||currentSweetnessWitness.current!==confirmation||!stillSelected()||observation.flow!=='normal'||(observation.finish&&observation.finish!=='with-timer')||!validateSweetnessComparison(confirmation))return 'stale'
     const status=await saveSweetnessOutcome({pair:{source:outcomeAnchor(sweetnessReview.source),child:outcomeAnchor(log),method:'v60',axis:'tempC',goal:'low-sweetness'},
       answers:{sourceGoalConfirmed:true,samePreparationConfirmed:true,flow:'normal',finish:observation.finish??null,pourCount:observation.pourCount??null,pouringDurationS:observation.pouringDurationS??null},result,confirmation,
-      stillCurrent:()=>stillSelected()&&currentSweetnessWitness.current===confirmation})
+      stillCurrent:()=>stillSelected()&&currentDoseIsComparable()&&currentSweetnessWitness.current===confirmation})
     if(status==='saved'){setError('');setOutcomeRevision(old=>old+1);return 'saved'}
     if(status==='conflict'){setError('Для этой пары уже сохранён другой результат. Не меняю его.');return 'conflict'}
     if(status==='uncertain'){setError('Не удалось подтвердить запись результата. Проверь сохранённую историю.');return 'uncertain'}
@@ -1115,7 +1138,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     if(!validateDryComparison(confirmation))return 'stale'
     const status=await saveDryTemperatureOutcome({pair:{source:outcomeAnchor(review.source),child:outcomeAnchor(log),goal:'astringent'},
       answers:{flow:'normal',finish:observation.finish??null,pourCount:observation.pourCount??null,pouringDurationS:observation.pouringDurationS??null},result,confirmation,
-      stillCurrent:()=>stillSelected()&&currentDryWitness.current===confirmation})
+      stillCurrent:()=>stillSelected()&&currentDoseIsComparable()&&currentDryWitness.current===confirmation})
     if(status==='saved'){setError('');setOutcomeRevision(old=>old+1);return 'saved'}
     if(status==='conflict'){setError('Для этой пары уже сохранён другой результат. Не меняю его.');return 'conflict'}
     if(status==='uncertain'){setError('Не удалось подтвердить запись результата. Проверь сохранённую историю.');return 'uncertain'}
@@ -1125,13 +1148,14 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   }
 
   async function recordReviewedOutcome(result:TemperatureOutcome['result'], confirmation:string, stillSelected:()=>boolean){
+    if(!currentDoseSupportsTrial())return false
     if(review?.kind!=='confirm'||effectiveImprove!=='bitter'||observation.flow!=='normal'||(observation.finish&&observation.finish!=='with-timer')||
        preflight()||!observationStillCurrent()||currentOutcomeWitness.current!==confirmation){
       setError('Сравнение изменилось. Результат не сохранён.');return false
     }
     const saved=await saveTemperatureOutcome({pair:{source:outcomeAnchor(review.source),child:outcomeAnchor(log),goal:'bitter'},
       answers:{flow:'normal',finish:observation.finish??null,pourCount:observation.pourCount??null,pouringDurationS:observation.pouringDurationS??null},result,confirmation,
-      stillCurrent:()=>stillSelected()&&currentOutcomeWitness.current===confirmation})
+      stillCurrent:()=>stillSelected()&&currentDoseIsComparable()&&currentOutcomeWitness.current===confirmation})
     if(saved!=='saved'){
       setError(saved==='uncertain'?'Не удалось подтвердить запись результата. Проверь сохранённую историю.':'Сравнение изменилось или результат не сохранён.');return false
     }
@@ -1139,6 +1163,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   }
 
   function repeatReviewedPlan(result: 'better' | 'worse', confirmation: string) {
+    if(!currentDoseSupportsTrial())return
     if (pourCountMismatch || review?.kind !== 'confirm' || confirmation !== review.witness || !effectiveImprove || preflight() ||
         storedObservation?.kind === 'unavailable' || staleObservationDraft || !observationStillCurrent()) return
     let target: BrewLog
@@ -1163,7 +1188,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   async function actOnTemperatureMemory(apply:boolean){
     const candidate=memoryReady
     if(!candidate||((candidate.record.version===7||candidate.record.version===8)&&(candidate.record.result!=='better'||candidate.record.aroma!=='preserved'))||(candidate.record.version===6&&candidate.record.result!=='better')||(candidate.record.result!=='better'&&candidate.record.result!=='worse')||memoryPending.current||(apply&&memoryConfirmed!==candidate))return
-    if(preflight()||!observationStillCurrent())return
+    if(preflight()||!observationStillCurrent()||!currentDoseSupportsTrial())return
     memoryPending.current=true;setMemoryBusy(true)
     let attempted=false
     try{
@@ -1187,6 +1212,17 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     finally{memoryPending.current=false;setMemoryBusy(false)}
   }
 
+  function beginDoseControl() {
+    try {
+      const fresh = repeatDoseContext(log, readStoredExtractionSnapshot())
+      if (doseContext.kind === 'none' || fresh.kind === 'none' || fresh.witness !== doseContext.witness) throw Error()
+    } catch {
+      setMeasurementRevision(previous=>previous+1)
+      setError('Замеры дозы изменились. Проверь чашку перед повтором.')
+      return
+    }
+    repeatTimingPlan()
+  }
   function repeatTimingPlan() {
     if(preflight()){invalidateBodyOnReject();return}
     if (!observationStillCurrent()) return
@@ -1463,6 +1499,12 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         </div>
       </details>
       </GoalFrame>
+      {doseMismatch && !sourceChanged ? <div className="taste-trial" role="group" aria-labelledby={doseControlLabel}>
+        <h3 id={doseControlLabel}>{doseContext.kind==='different'?'Фактическая доза отличается от плана':'Фактическая доза неоднозначна'}</h3>
+        <p>План: {plan.doseG} г. {doseContext.kind==='different'?`Ты записал ${doseContext.actual} г сухого кофе.`:`В замерах разные дозы: ${doseContext.doses.join(' / ')} г.`}</p>
+        <p className="small">Не предлагаю изменение от неверной исходной дозы. Сначала выбери дозу для контрольной чашки; остальные параметры оставь по плану и сравни вкус.</p>
+        <div className="guided-proposal-actions"><button type="button" className="btn" onClick={beginDoseControl}>Выбрать дозу для контрольной чашки</button>{declineAction}</div>
+      </div> : <>
       {!sourceChanged && effectiveImprove && guidedFirst && !preferExistingProposal && (v60Evidence || timing.kind !== 'ordinary') &&
         <div className="taste-evidence" role="group" aria-label="Что известно о чашке">
           {moccaUnconfirmed ? <p className="small"><b>В записи {fmt(moccaUnconfirmed.rawS)} · план {fmt(moccaUnconfirmed.planS)}.</b> Фактическое время не подтверждено.</p> : timing.kind === 'overrun' || timing.kind === 'early' ? <p className="small"><b>Таймер {fmt(timing.timerS)} · план {fmt(timing.planS)} · {timing.kind === 'overrun' ? 'сверх плана +' + fmt(timing.timerS - timing.planS) : 'раньше плана −' + fmt(timing.planS - timing.timerS)}.</b> Время таймера не доказывает длительность контакта кофе с водой.</p>
@@ -1751,14 +1793,15 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         {experimentValid && <>{triedNote(experimentTried,experiment.field,experiment.value)}{experimentDuplicate ? <button type="button" className="btn" onClick={()=>resumeExact(experimentDuplicate.id,true)}>Продолжить пробу · {trialLabel(experimentDuplicate)}</button> : <button type="button" className="btn" onClick={()=>startTrial({field:experiment.field,value:experiment.value,seen:triedWitness(experimentTried)})}>{experimentTried.length?'Всё равно повторить':'Создать выбранную пробу'}</button>}</>}
         {experiment && <button type="button" className="btn secondary" onClick={()=>setExperimentPick(undefined)}>Отменить выбор</button>}
       </details>}
+      </>}
       {guidedFirst && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && !experiment && !moccaUnconfirmed && !bodyConflict && !slowSharpAcid && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}:${plan.method === 'moccamaster' && effectiveImprove === 'astringent' && liked.includes('strength')}`} answers={tasteAnswers} method={plan.method} measurement={evidenceInputs.measurementError ? undefined : evidence.measurement} />}
     </div>}
-    {study && guidedFirst && <LivingEnsoCue anchor={timingClarification ? evidenceAnchor : memoryCue ? memoryCueAnchor : bodyCue ? bodyCueAnchor : proposalAnchor} stay
+    {study && guidedFirst && !doseMismatch && <LivingEnsoCue anchor={timingClarification ? evidenceAnchor : memoryCue ? memoryCueAnchor : bodyCue ? bodyCueAnchor : proposalAnchor} stay
       enabled={!!timingClarification || memoryCue || bodyCue || proposalCue}
       scene={timingClarification ? `proposal:timing-clarify:${timing.kind}:${timingClarification}` : memoryCue ? `proposal:memory:${effectiveImprove}:${memoryConfirmed===memoryReady?'action':'confirm'}` : bodyCue ? 'proposal:body-clarification' : proposalCue ? `proposal:${effectiveImprove}:${clarify ?? ''}` : ''} />}
     <ActionFrame {...(combinedRecord ? {className:"study-cup-actions"} : {})}>
       {combinedRecord && !guidedOpen && saveRecipe}
-      {showTrial && <details className="taste-manual">
+      {showTrial && !doseMismatch && <details className="taste-manual">
         <summary>Настроить вручную</summary>
         {manualTrial}
         {manualPendingOnly && pendingPicker}
