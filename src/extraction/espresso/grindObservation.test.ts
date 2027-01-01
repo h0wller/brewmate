@@ -1,5 +1,6 @@
 import {describe,expect,it,vi} from 'vitest'
 import {stableJson} from '../../sync/merge'
+import {parseBagBackup} from '../../bagBackup'
 import {appendGoalObservation,appendOutcome,appendShot,mergeShotJournals,readJournal,type EspressoShotV1} from './shotJournal'
 import {parseEspressoBackup,wrapEspressoBackup} from './shotBackup'
 import {planEspressoRestore} from './shotJournalStorage'
@@ -48,8 +49,16 @@ describe('V5 grind comparison reader (no writer in this checkpoint)',()=>{
       expect(mergeShotJournals(raw,raw)).toBe(raw)
     }
     const saved=wire()
-    expect(mergeShotJournals(saved,v4())).toBe(saved)
-    expect(mergeShotJournals(v4(),saved)).toBe(wire())
+    expect(mergeShotJournals(saved,v4())).not.toBe(saved)
+    const merged=mergeShotJournals(saved,v4())!
+    expect(JSON.parse(merged).version).toBe(5)
+    expect(readJournal(merged)).toMatchObject({grindObservations:[grindEntry],goalObservations:[goalEntry]})
+    expect(readJournal(merged).shots.map(s=>s.id)).toEqual(['source','child','other'])
+    const reverse=mergeShotJournals(v4(),saved)!
+    expect(readJournal(reverse)).toMatchObject({grindObservations:[grindEntry],goalObservations:[goalEntry]})
+    expect(readJournal(reverse).shots.map(s=>s.id)).toEqual(['source','other','child'])
+    const legacySameShots=JSON.stringify({version:2,shots:[source,child]})
+    expect(mergeShotJournals(saved,legacySameShots)).toBe(saved)
     expect(mergeShotJournals(saved,null)).toBe(saved)
   })
 
@@ -148,30 +157,78 @@ describe('V5 grind comparison reader (no writer in this checkpoint)',()=>{
     expect(()=>mergeShotJournals(saved,wire([{...grindEntry,verdict:'worse'}]))).toThrow(/уже сохранён другой результат/)
     const together=mergeShotJournals(saved,wire([{...grindEntry,goal:'dry',preserve:'sweetness',verdict:'same',preserved:'unknown'}]))
     expect(readJournal(together).grindObservations).toHaveLength(2)
-    const storage={getItem:vi.fn(()=>saved),setItem:vi.fn(),removeItem:vi.fn()}
-    for(const incoming of [null,saved,v4(),wire([{...grindEntry,verdict:'worse'}]),wire([{...grindEntry,changed:'output'}])]){
-      try{expect(planEspressoRestore(saved,incoming,storage)).toBeNull()}catch{/* rejected before write */}
-    }
-    expect(storage.setItem).not.toHaveBeenCalled();expect(storage.removeItem).not.toHaveBeenCalled()
   })
 
-  it('validates V5/V6 backups and keeps the ledger anchor and exact journal bytes',()=>{
+  it('restore planning rejects conflicts/invalid data and preserves bytes on write refusal',()=>{
     const saved=wire()
-    for(const file of [
+    let raw=saved
+    const storage={getItem:vi.fn(()=>raw),setItem:vi.fn((_key:string,value:string)=>{raw=value}),removeItem:vi.fn(()=>{raw=null})}
+    expect(planEspressoRestore(saved,null,storage)).toBeNull()
+    expect(planEspressoRestore(saved,saved,storage)).toBeNull()
+    expect(planEspressoRestore(saved,JSON.stringify({version:2,shots:[source,child]}),storage)).toBeNull()
+    for(const incoming of [
+      JSON.stringify({version:2,shots:[source,{...child,seconds:24}]}),
+      wire([{...grindEntry,verdict:'worse'}]),
+      wire([{...grindEntry,changed:'output'}]),
+    ])expect(()=>planEspressoRestore(saved,incoming,storage)).toThrow()
+    expect(raw).toBe(saved)
+    expect(storage.setItem).not.toHaveBeenCalled()
+    expect(storage.removeItem).not.toHaveBeenCalled()
+
+    const extra=wire([grindEntry,{...grindEntry,goal:'dry',preserve:'sweetness',verdict:'same',preserved:'unknown'}])
+    const failing={getItem:vi.fn(()=>raw),setItem:vi.fn(()=>{throw Error('synthetic quota')}),removeItem:vi.fn()}
+    const commit=planEspressoRestore(saved,extra,failing)
+    expect(typeof commit).toBe('function')
+    expect(commit?.()).toBe(false)
+    expect(raw).toBe(saved)
+    expect(failing.removeItem).not.toHaveBeenCalled()
+  })
+
+  it('stores V5 journals only in new strict V7/V8 envelopes and rejects them in legacy V5/V6',()=>{
+    const saved=wire()
+    const legacyJournal=v4()
+    for(const outer of [
       JSON.stringify({app,version:5,wire:core,espressoShots:saved}),
       JSON.stringify({app,version:6,wire:core,ledger,espressoShots:saved}),
-    ])expect(parseEspressoBackup(file).espressoShots).toBe(saved)
-    expect(parseEspressoBackup(JSON.stringify({app,version:6,wire:core,ledger,espressoShots:saved})).ledger).toBe(ledger)
-    const v5=wrapEspressoBackup(core,saved),v6=wrapEspressoBackup(core,saved,ledger)
-    expect(JSON.parse(v5)).toMatchObject({version:5,espressoShots:saved})
-    expect(JSON.parse(v6)).toMatchObject({version:6,espressoShots:saved,ledger})
-    expect(parseEspressoBackup(v5).espressoShots).toBe(saved)
-    expect(parseEspressoBackup(v6).espressoShots).toBe(saved)
-    expect(()=>parseEspressoBackup(JSON.stringify({app,version:6,wire:core,ledger:ledger.replace('18000','17900'),espressoShots:saved}))).toThrow()
-    expect(()=>parseEspressoBackup(v5.replace('"version":5','"version":5,"version":5'))).toThrow()
-    expect(()=>parseEspressoBackup(JSON.stringify({app,version:5,wire:core,espressoShots:wire([{...grindEntry,changed:'output'}])}))).toThrow()
-    expect(()=>wrapEspressoBackup(core,wire([{...grindEntry,changed:'output'}]))).toThrow()
+    ])expect(()=>parseEspressoBackup(outer)).toThrow()
+    const v7=wrapEspressoBackup(core,saved),v8=wrapEspressoBackup(core,saved,ledger)
+    expect(JSON.parse(v7)).toMatchObject({version:7,espressoShots:saved})
+    expect(JSON.parse(v8)).toMatchObject({version:8,espressoShots:saved,ledger})
+    expect(parseEspressoBackup(v7).espressoShots).toBe(saved)
+    expect(parseEspressoBackup(v8).espressoShots).toBe(saved)
+    expect(parseEspressoBackup(v8).ledger).toBe(ledger)
+    for(const invalid of [
+      JSON.stringify({app,version:7,wire:core,espressoShots:saved,ledger}),
+      JSON.stringify({app,version:8,wire:core,espressoShots:saved}),
+      JSON.stringify({app,version:7,wire:core,espressoShots:legacyJournal}),
+      JSON.stringify({app,version:8,wire:core,ledger,espressoShots:legacyJournal}),
+      JSON.stringify({app,version:8,wire:core,ledger:ledger.replace('18000','17900'),espressoShots:saved}),
+      v7.replace('"version":7','"version":7,"version":7'),
+      v8.replace('"version":8','"version":8,"version":8'),
+    ])expect(()=>parseEspressoBackup(invalid)).toThrow()
+    expect(()=>wrapEspressoBackup(core,saved,ledger.replace('18000','17900'))).toThrow()
+    // Legacy V5/V6 envelopes keep legacy journals exact, and the old fallback
+    // parser rejects the new V7/V8 envelopes through their reserved wire keys.
+    const oldV5=wrapEspressoBackup(core,legacyJournal),oldV6=wrapEspressoBackup(core,legacyJournal,ledger)
+    expect(JSON.parse(oldV5)).toMatchObject({version:5,espressoShots:legacyJournal})
+    expect(JSON.parse(oldV6)).toMatchObject({version:6,espressoShots:legacyJournal,ledger})
+    expect(parseEspressoBackup(oldV5).espressoShots).toBe(legacyJournal)
+    expect(parseEspressoBackup(oldV6).espressoShots).toBe(legacyJournal)
+    expect(()=>parseBagBackup(v7)).toThrow()
+    expect(()=>parseBagBackup(v8)).toThrow()
     expect(parseEspressoBackup(core).espressoShots).toBeNull()
+  })
+
+  it('validates V7/V8 backups and keeps the ledger anchor and exact journal bytes',()=>{
+    const saved=wire()
+    for(const file of [
+      JSON.stringify({app,version:7,wire:core,espressoShots:saved}),
+      JSON.stringify({app,version:8,wire:core,ledger,espressoShots:saved}),
+    ])expect(parseEspressoBackup(file).espressoShots).toBe(saved)
+    expect(parseEspressoBackup(JSON.stringify({app,version:8,wire:core,ledger,espressoShots:saved})).ledger).toBe(ledger)
+    expect(()=>parseEspressoBackup(JSON.stringify({app,version:8,wire:core,ledger:ledger.replace('18000','17900'),espressoShots:saved}))).toThrow()
+    expect(()=>parseEspressoBackup(JSON.stringify({app,version:7,wire:core,espressoShots:wire([{...grindEntry,changed:'output'}])}))).toThrow()
+    expect(()=>wrapEspressoBackup(core,wire([{...grindEntry,changed:'output'}]))).toThrow()
   })
 })
 
