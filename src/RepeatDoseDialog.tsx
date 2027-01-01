@@ -28,6 +28,7 @@ export function RepeatDoseDialog({ planned, context, onChoose, onDismiss }: {
   return <dialog ref={ref} className="repeat-water-dialog" aria-labelledby={titleId} aria-busy={busy} onClose={onDismiss} onCancel={event=>{if(selecting.current)event.preventDefault()}}>
     <h1 id={titleId}>Какую дозу взять для повтора?</h1>
     <p>{context.kind==='different'?'Фактическая доза из замера отличается от сохранённого плана.':'В замерах чашки записаны разные фактические дозы: '+context.doses.map(grams).join(', ')+'. Не выбираю одну автоматически.'} Выбор изменит только план нового рецепта. Остальные условия не подтверждены этим замером.</p>
+    <p className="small">Фактическая доза — масса сухого кофе после подготовки, попавшего в заварочное устройство, а не расход из пачки.</p>
     {context.kind==='different'&&<button type="button" className="btn secondary" disabled={busy} onClick={()=>void choose(context.actual)}>Фактическая доза: {grams(context.actual)}</button>}
     <button type="button" className="btn secondary" disabled={busy} onClick={()=>void choose(planned)}>Доза по плану: {grams(planned)}</button>
     <button type="button" className="btn secondary" disabled={busy} ref={node=>{node?.setAttribute('autofocus','')}} onClick={()=>ref.current?.close()}>Отмена</button>
