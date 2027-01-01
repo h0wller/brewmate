@@ -37,6 +37,8 @@ import { MixInstruction } from './water/MixInstruction'
 import { describeWater, waterSnapshot, type WaterSnapshot } from './water/profiles'
 import { repeatWaterContext } from './brewlog/repeatWater'
 import { RepeatWaterDialog } from './RepeatWaterDialog'
+import { RepeatDoseDialog } from './RepeatDoseDialog'
+import { readRepeatDoseContext, doseChoiceStillCurrent, type RepeatDoseContext, type RepeatDoseChoice } from './brewlog/repeatDose'
 import { CuppingList } from './CuppingList'
 import { CuppingSessionView } from './CuppingSession'
 import { BeansList } from './BeansList'
@@ -74,7 +76,7 @@ import { activeBrewSessionKey, clearActiveBrewSession, getActiveBrewSessionStatu
 import { createBrewLogProvenance } from './brewlog/provenance'
 import { savedDraftMatches } from './brewlog/savedDraftMatch'
 import { carryLogGrindSource } from './brewlog/grindSource'
-import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
+import { planValue, repeatPlanFromLog, repeatPlanWithDose, type RepeatPlan } from './brewlog/repeatPlan'
 import { hasHiddenGrindFields, recipeSaveFailure, type RecipeListSnapshot, type RecipeSaveIntent, type RecipeSaveFailure } from './recipeListStorage'
 import { reportStorageError } from './storageError'
 import { useConfirmedSection } from './useConfirmedSection'
@@ -105,8 +107,9 @@ type SameLotRepeatGuard = { bean: BeanProfile; context: SameLotContext; displaye
 type RepeatWaterChoiceRequest = {
   log: BrewLog; plan: RepeatPlan; seriesFrom?: BrewLog; sameLot?: SameLotRepeatGuard
   routeKey: string; originHash: string
-  planned: WaterSnapshot; actual: WaterSnapshot; target: boolean
+  planned: WaterSnapshot; actual: WaterSnapshot; target: boolean; doseChoice?: RepeatDoseChoice
 }
+type RepeatDoseChoiceRequest = { log: BrewLog; plan: RepeatPlan; seriesFrom?: BrewLog; sameLot?: SameLotRepeatGuard; routeKey: string; originHash: string; context: Exclude<RepeatDoseContext,{kind:'none'}> }
 
 export default function App() {
   const [settingsOperation] = useState(createSettingsOperationOwner)
@@ -154,7 +157,9 @@ export default function App() {
   const [repeatWaterChoice, setRepeatWaterChoice] = useState<RepeatWaterChoiceRequest>()
   const repeatWaterRequest = useRef<RepeatWaterChoiceRequest | undefined>(undefined)
   // Discard the pending choice only when leaving its originating route.
-  useEffect(() => () => { repeatWaterRequest.current = undefined; setRepeatWaterChoice(undefined) }, [routeKey])
+  const [repeatDoseChoice,setRepeatDoseChoice]=useState<RepeatDoseChoiceRequest>()
+  const repeatDoseRequest=useRef<RepeatDoseChoiceRequest | undefined>(undefined)
+  useEffect(() => () => { repeatWaterRequest.current = undefined; setRepeatWaterChoice(undefined);repeatDoseRequest.current=undefined;setRepeatDoseChoice(undefined) }, [routeKey])
   const prebrewDestination = useRef<string | null>(null)
   // Persist local changes before publishing the next projection. A rejected
   // stale snapshot must not navigate away or publish deletion intent.
@@ -291,18 +296,28 @@ export default function App() {
   }
   const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, seriesFrom?: BrewLog, sameLot?: SameLotRepeatGuard): string | undefined => {
     if (cupPreflight.current?.()) return
-    if (repeatDestination.current || repeatWaterRequest.current) return
+    if (repeatDestination.current || repeatWaterRequest.current || repeatDoseRequest.current) return
+    const dose=readRepeatDoseContext(log)
+    if(dose.kind!=='none'){
+      if(!canRepeatStoredPlan(log))return 'Исходная чашка изменилась. Откройте её заново перед повтором.'
+      const request={log,plan,seriesFrom,sameLot,routeKey,originHash:window.location.hash,context:dose}
+      repeatDoseRequest.current=request;setRepeatDoseChoice(request)
+      return
+    }
+    return continueRepeatedRecipe(log,plan,seriesFrom,sameLot)
+  }
+  const continueRepeatedRecipe=(log:BrewLog,plan:RepeatPlan,seriesFrom?:BrewLog,sameLot?:SameLotRepeatGuard,doseChoice?:RepeatDoseChoice):string|undefined=>{
     const water = repeatWaterContext(log)
     if (water.kind === 'different') {
       if (!canRepeatStoredPlan(log)) return 'Исходная чашка изменилась. Откройте её заново перед повтором.'
-      const request = { log, plan, seriesFrom, sameLot, routeKey, originHash: window.location.hash, planned: water.planned, actual: water.actual, target: water.target }
+      const request = { log, plan, seriesFrom, sameLot, routeKey, originHash: window.location.hash, planned: water.planned, actual: water.actual, target: water.target, doseChoice }
       repeatWaterRequest.current = request
       setRepeatWaterChoice(request)
       return
     }
-    return commitRepeatedRecipe(log, plan, water.planned ?? water.actual, seriesFrom)
+    return commitRepeatedRecipe(log, plan, water.planned ?? water.actual, seriesFrom,doseChoice)
   }
-  const commitRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, waterPlan: WaterSnapshot | undefined, seriesFrom?: BrewLog): string | undefined => {
+  const commitRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, waterPlan: WaterSnapshot | undefined, seriesFrom?: BrewLog,doseChoice?:RepeatDoseChoice): string | undefined => {
     // The water choice may have outlived the initial check.
     const blocked = cupPreflight.current?.()
     if (blocked) return blocked
@@ -327,6 +342,7 @@ export default function App() {
     // A selection may have stayed open while another tab changed the original.
     // Refuse before creating a link; the writer also rechecks persisted source.
     if (!canRepeatStoredPlan(log)) return 'Не удалось подтвердить сохранённый помол или план записи. Обновите экран перед повтором.'
+    if(!doseChoiceStillCurrent(log,readRepeatDoseContext(log),doseChoice)||doseChoice&&plan.doseG!==doseChoice.chosen)return 'Замеры дозы изменились. Откройте чашку заново перед повтором.'
     // A repeat is a new plan, not a trial or confirmation of today's actual water.
     const effectivePlan = { ...plan, waterPlan }
     const recipe = stamp({ ...effectivePlan, id: uid(), createdAt: Date.now() })
@@ -638,6 +654,22 @@ export default function App() {
       if (window.location.hash === originHash) setBeanCommandError(error instanceof Error ? error.message : String(error))
     } finally { beanRecipeWritePending.current = false }
   }
+  const dismissRepeatDose=(request:RepeatDoseChoiceRequest)=>{
+    if(repeatDoseRequest.current!==request)return
+    repeatDoseRequest.current=undefined;setRepeatDoseChoice(undefined)
+  }
+  const chooseRepeatDose=(request:RepeatDoseChoiceRequest,dose:number)=>{
+    const stillCurrent=()=>repeatDoseRequest.current===request&&window.location.hash===request.originHash
+    if(!stillCurrent())return 'Экран изменился. Откройте чашку заново.'
+    const choice={planned:request.plan.doseG,chosen:dose,witness:request.context.witness}
+    const proceed=(log:BrewLog,plan:RepeatPlan)=>{
+      if(!stillCurrent()||!canRepeatStoredPlan(log)||!doseChoiceStillCurrent(log,readRepeatDoseContext(log),choice))return 'Исходная чашка или замеры дозы изменились. Откройте чашку заново перед повтором.'
+      return continueRepeatedRecipe(log,repeatPlanWithDose(plan,dose),request.seriesFrom,request.sameLot,choice)
+    }
+    if(!request.sameLot)return proceed(request.log,request.plan)
+    const guard=request.sameLot
+    return withBeanRecipeCreation(()=>{const selected=verifySameLot(guard);return proceed(selected.log,selected.plan)}).catch(error=>error instanceof Error?error.message:String(error))
+  }
   const dismissRepeatWater = (request: RepeatWaterChoiceRequest) => {
     if (repeatWaterRequest.current !== request) return
     repeatWaterRequest.current = undefined
@@ -646,7 +678,7 @@ export default function App() {
   const chooseRepeatWater = (request: RepeatWaterChoiceRequest, water: WaterSnapshot) => {
     const stillCurrent = () => repeatWaterRequest.current === request && window.location.hash === request.originHash
     if (!stillCurrent()) return 'Экран изменился. Откройте чашку заново.'
-    if (!request.sameLot) return commitRepeatedRecipe(request.log, request.plan, water, request.seriesFrom)
+    if (!request.sameLot) return commitRepeatedRecipe(request.log, request.plan, water, request.seriesFrom,request.doseChoice)
     const guard = request.sameLot
     // The first same-lot lock was deliberately released while the picker was open.
     // Reacquire both existing gates and validate the same bean, grinder, verdict and source.
@@ -654,7 +686,7 @@ export default function App() {
       if (!stillCurrent()) return 'Экран изменился. Откройте чашку заново.'
       const selected = verifySameLot(guard)
       if (!canRepeatStoredPlan(request.log)) return 'Исходная чашка изменилась. Откройте её заново перед повтором.'
-      return commitRepeatedRecipe(selected.log, selected.plan, water)
+      return commitRepeatedRecipe(selected.log, request.doseChoice?repeatPlanWithDose(selected.plan,request.doseChoice.chosen):selected.plan, water,undefined,request.doseChoice)
     }).catch(error => error instanceof Error ? error.message : String(error))
   }
   const openRoasterRecipe = (bean: BeanProfile, context: SameLotContext, shown: RoasterPlan) => {
@@ -1149,7 +1181,7 @@ export default function App() {
     ? beanRecipeSelection
     : undefined
   const readEnsoHint = (measurementSurface = false) => {
-    if (repeatWaterChoice?.routeKey === routeKey || window.location.hash !== formatRoute(route)) return null
+    if (repeatDoseChoice?.routeKey===routeKey||repeatWaterChoice?.routeKey === routeKey || window.location.hash !== formatRoute(route)) return null
     try {
       if (route.name === 'bean' && activeBeanSelection) {
         const bean = beans.find(item => item.id === route.id)
@@ -1199,6 +1231,7 @@ export default function App() {
         }}}>
           {content()}
         </RepeatNavigation.Provider>
+        {repeatDoseChoice && repeatDoseChoice.routeKey===routeKey && <RepeatDoseDialog planned={repeatDoseChoice.plan.doseG} context={repeatDoseChoice.context} onChoose={dose=>chooseRepeatDose(repeatDoseChoice,dose)} onDismiss={()=>dismissRepeatDose(repeatDoseChoice)}/>}
         {repeatWaterChoice && repeatWaterChoice.routeKey === routeKey && <RepeatWaterDialog
           planned={repeatWaterChoice.planned} actual={repeatWaterChoice.actual} target={repeatWaterChoice.target}
           onDismiss={() => dismissRepeatWater(repeatWaterChoice)}

@@ -18,6 +18,17 @@ export function hasReadableSteps(steps: unknown): steps is BrewStep[] {
   return true
 }
 
+function starterTitleForDose(title:string,method:string,doseG:number) {
+  return method === 'v60' && doseG !== 15 &&
+    /^(?:(?:Проба|Повтор|Повтор для проверки) · )*Стартовый V60 · 15 г$/u.test(title)
+    ? title.slice(0, -' · 15 г'.length)
+    : title
+}
+
+export function repeatPlanWithDose(plan:RepeatPlan,doseG:number):RepeatPlan {
+  return {...plan,doseG,title:starterTitleForDose(plan.title,plan.method,doseG)}
+}
+
 export function repeatPlanFromLog(log: BrewLog | Recipe): RepeatPlan | undefined {
   const { title, method, doseG, waterG, tempC, steps, grind, beanId, beanRoastDate, waterTdsBand } = log
   const snapshotGrind = readSnapshotGrind(grind)
@@ -40,10 +51,7 @@ export function repeatPlanFromLog(log: BrewLog | Recipe): RepeatPlan | undefined
 
   // The starter template put its original dose in the name. A later trial
   // can change the plan without changing that name; do not rewrite custom names.
-  const sourceTitle = method === 'v60' && doseG !== 15 &&
-    /^(?:(?:Проба|Повтор|Повтор для проверки) · )*Стартовый V60 · 15 г$/u.test(title)
-    ? title.slice(0, -' · 15 г'.length)
-    : title
+  const sourceTitle = starterTitleForDose(title,method,doseG)
   return {
     title: `Повтор · ${sourceTitle}`, method, doseG, waterG, tempC, beanId, beanRoastDate, waterTdsBand,
     waterPlan: supportsWaterPlan(method) ? waterSnapshot(log.waterPlan) : undefined,

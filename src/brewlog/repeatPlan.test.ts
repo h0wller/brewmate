@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BrewLog } from '../types'
-import { repeatPlanFromLog } from './repeatPlan'
+import { repeatPlanFromLog, repeatPlanWithDose } from './repeatPlan'
 
 const log: BrewLog = {
   id: 'cup', recipeId: 'old-recipe', title: 'V60', method: 'v60',
@@ -35,6 +35,13 @@ describe('repeatPlanFromLog', () => {
     expect(source.title).toBe('Проба · Стартовый V60 · 15 г')
   })
 
+  it('removes a stale generated starter suffix after explicitly choosing the actual dose',()=>{
+    const planned=repeatPlanFromLog({...log,title:'Стартовый V60 · 15 г'})!
+    expect(repeatPlanWithDose(planned,14)).toMatchObject({title:'Повтор · Стартовый V60',doseG:14})
+    expect(repeatPlanWithDose(planned,15)).toMatchObject({title:'Повтор · Стартовый V60 · 15 г',doseG:15})
+    expect(repeatPlanWithDose({...planned,title:'Моя чашка · 15 г'},14).title).toBe('Моя чашка · 15 г')
+    expect(planned.doseG).toBe(15)
+  })
   it('preserves custom names and an unchanged starter name', () => {
     const custom = 'Кения · Стартовый V60 · 15 г'
     expect(repeatPlanFromLog({ ...log, title: custom, doseG: 15.8 })?.title).toBe('Повтор · ' + custom)

@@ -207,7 +207,7 @@ export function canRepeatStoredPlan(log: BrewLog, confirmedDeleted?: Tombstones)
       ...(cup.method === 'moccamaster' ? { waterSource: cup.provenance?.fields?.waterSnapshot, selectedWater: actualCupWater(cup) } : {}),
     })
     return !!actual && JSON.stringify(actual) === JSON.stringify(displayed) &&
-      (!supportsWaterPlan(log.method) || (current.createdAt === log.createdAt && waterWitness(current) === waterWitness(log)))
+      (!supportsWaterPlan(log.method) || (current.createdAt === log.createdAt && current.startedAt === log.startedAt && waterWitness(current) === waterWitness(log)))
   } catch { return false }
 }
 

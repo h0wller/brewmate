@@ -17,6 +17,8 @@ describe('recorded water for an explicit repeated plan', () => {
       let raw = JSON.stringify([displayed])
       vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'brewmate.logs.v1' ? raw : null })
       expect(canRepeatStoredPlan(displayed)).toBe(true)
+      raw=JSON.stringify([{...displayed,startedAt:displayed.startedAt+1}])
+      expect(canRepeatStoredPlan(displayed)).toBe(false)
       raw = JSON.stringify([{ ...displayed, waterSnapshot: { ...opaque, future: { schema: 2, value: 'changed' } } }])
       expect(canRepeatStoredPlan(displayed)).toBe(false)
       raw = JSON.stringify([{ ...displayed, createdAt: displayed.createdAt + 1 }])
