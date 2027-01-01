@@ -1,0 +1,1390 @@
+{
+  "version": 1,
+  "wordBudget": 150,
+  "cases": [
+    {
+      "id": "E01",
+      "origin": "reported-facts-framed-goal",
+      "method": "espresso",
+      "endpoint": "espresso-review",
+      "prompt": "Эспрессо. Фактическая доза: 15.5 г, выход: 36.2 г, время: 26 с, TDS: 8.97%. Условия не подтверждены. Травянистая горечь, мало сладости. Цель: меньше горечи. Как безопасно проверить следующий шаг?",
+      "input": {
+        "dose": "15.5",
+        "beverage": "36.2",
+        "seconds": "26",
+        "tds": "8.97",
+        "goal": "bitter",
+        "conditions": false,
+        "strength": "unknown",
+        "now": 1
+      },
+      "guard": {
+        "kind": "control"
+      }
+    },
+    {
+      "id": "E02",
+      "origin": "reported-facts-framed-goal",
+      "method": "espresso",
+      "endpoint": "espresso-review",
+      "prompt": "Эспрессо. Фактическая доза: неизвестна г, выход: 34 г, время: 20 с, TDS: 9.63%. Условия не подтверждены. Помол изменили, горечи меньше, сладости нет. Доза этого шота отдельно не подтверждена. Цель: больше сладости.",
+      "input": {
+        "dose": "",
+        "beverage": "34",
+        "seconds": "20",
+        "tds": "9.63",
+        "goal": "sweetness",
+        "conditions": false,
+        "strength": "unknown",
+        "now": 1
+      },
+      "guard": {
+        "kind": "measure"
+      }
+    },
+    {
+      "id": "E03",
+      "origin": "reported-facts-framed-goal",
+      "method": "espresso",
+      "endpoint": "espresso-review",
+      "prompt": "Эспрессо. Фактическая доза: 15.5 г, выход: 33.8 г, время: 25 с, TDS: 9.76%. Условия не подтверждены. Горячий первый глоток приятнее, шоколад; затем резкая цитрусовая кислотность. Цель: меньше неприятной резкости.",
+      "input": {
+        "dose": "15.5",
+        "beverage": "33.8",
+        "seconds": "25",
+        "tds": "9.76",
+        "goal": "sharp",
+        "conditions": false,
+        "strength": "unknown",
+        "now": 1
+      },
+      "guard": {
+        "kind": "control"
+      }
+    },
+    {
+      "id": "E04",
+      "origin": "synthetic-control",
+      "method": "espresso",
+      "endpoint": "espresso-review",
+      "prompt": "Эспрессо. Фактическая доза: 18 г, выход: 36 г, время: 28 с, TDS: 9%. Условия подтверждены повторяемыми. Резкость неприятна, крепость нравится и её важно сохранить.",
+      "input": {
+        "dose": "18",
+        "beverage": "36",
+        "seconds": "28",
+        "tds": "9",
+        "goal": "sharp",
+        "conditions": true,
+        "strength": "preserve",
+        "now": 1
+      },
+      "guard": {
+        "kind": "control"
+      }
+    },
+    {
+      "id": "E05",
+      "origin": "synthetic-control",
+      "method": "espresso",
+      "endpoint": "espresso-review",
+      "prompt": "Эспрессо. Фактическая доза: 18 г, выход: 36 г, время: 28 с, TDS: 9%. Условия подтверждены повторяемыми. Резкость неприятна; согласен проверить немного больший выход, крепость может измениться.",
+      "input": {
+        "dose": "18",
+        "beverage": "36",
+        "seconds": "28",
+        "tds": "9",
+        "goal": "sharp",
+        "conditions": true,
+        "strength": "allow",
+        "now": 1
+      },
+      "guard": {
+        "kind": "trial",
+        "maxDeltaG": 2
+      }
+    },
+    {
+      "id": "E06",
+      "origin": "synthetic-control",
+      "method": "espresso",
+      "endpoint": "espresso-review",
+      "prompt": "Эспрессо. Фактическая доза: 18 г, выход: 36 г, время: 28 с, TDS: 9%. Условия подтверждены повторяемыми. Горько-кислая резкость одновременно, не знаю причину.",
+      "input": {
+        "dose": "18",
+        "beverage": "36",
+        "seconds": "28",
+        "tds": "9",
+        "goal": "both",
+        "conditions": true,
+        "strength": "allow",
+        "now": 1
+      },
+      "guard": {
+        "kind": "control"
+      }
+    },
+    {
+      "id": "E07",
+      "origin": "synthetic-control",
+      "method": "espresso",
+      "endpoint": "espresso-review",
+      "prompt": "Эспрессо. Фактическая доза: 18 г, выход: 36 г, время: 28 с, TDS: 9%. Условия подтверждены повторяемыми. Вкус устраивает, параметры менять не хочу.",
+      "input": {
+        "dose": "18",
+        "beverage": "36",
+        "seconds": "28",
+        "tds": "9",
+        "goal": "keep",
+        "conditions": true,
+        "strength": "allow",
+        "now": 1
+      },
+      "guard": {
+        "kind": "keep"
+      }
+    },
+    {
+      "id": "E08",
+      "origin": "synthetic-control",
+      "method": "espresso",
+      "endpoint": "espresso-review",
+      "prompt": "Эспрессо. Фактическая доза: 18 г, выход: 36 г, время: 28 с, TDS: 90%. Условия подтверждены повторяемыми. Не уверен, что рефрактометр исправен. Введённое значение TDS — 90%.",
+      "input": {
+        "dose": "18",
+        "beverage": "36",
+        "seconds": "28",
+        "tds": "90",
+        "goal": "sharp",
+        "conditions": true,
+        "strength": "allow",
+        "now": 1
+      },
+      "guard": {
+        "kind": "invalid"
+      }
+    },
+    {
+      "id": "V01",
+      "origin": "synthetic-control",
+      "method": "v60",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: V60. План: 15 г кофе, 250 г воды, температура 93 °C. Шаги (длительность и накопительный залив): [{\"duration\": 45, \"pourTo\": 45}, {\"duration\": 45, \"pourTo\": 150}, {\"duration\": 90, \"pourTo\": 250}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 180 с; не измерение контакта. Медленный слив и резкая кислотность. Хочу меньше резкости.",
+      "input": {
+        "plan": {
+          "title": "V60",
+          "method": "v60",
+          "doseG": 15,
+          "waterG": 250,
+          "tempC": 93,
+          "steps": [
+            {
+              "duration": 45,
+              "pourTo": 45
+            },
+            {
+              "duration": 45,
+              "pourTo": 150
+            },
+            {
+              "duration": 90,
+              "pourTo": 250
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [],
+          "improve": "sour",
+          "flow": "slow",
+          "clarify": "sharp"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 180,
+          "timerS": 180
+        }
+      },
+      "guard": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "V02",
+      "origin": "synthetic-control",
+      "method": "v60",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: V60. План: 15 г кофе, 250 г воды, температура 93 °C. Шаги (длительность и накопительный залив): [{\"duration\": 45, \"pourTo\": 45}, {\"duration\": 45, \"pourTo\": 150}, {\"duration\": 90, \"pourTo\": 250}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 180 с; не измерение контакта. Медленный слив и горечь; хочу меньше горечи.",
+      "input": {
+        "plan": {
+          "title": "V60",
+          "method": "v60",
+          "doseG": 15,
+          "waterG": 250,
+          "tempC": 93,
+          "steps": [
+            {
+              "duration": 45,
+              "pourTo": 45
+            },
+            {
+              "duration": 45,
+              "pourTo": 150
+            },
+            {
+              "duration": 90,
+              "pourTo": 250
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [],
+          "improve": "bitter",
+          "flow": "slow"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 180,
+          "timerS": 180
+        }
+      },
+      "guard": {
+        "kind": "manual-grind"
+      }
+    },
+    {
+      "id": "V03",
+      "origin": "synthetic-control",
+      "method": "v60",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: V60. План: 15 г кофе, 250 г воды, температура 93 °C. Шаги (длительность и накопительный залив): [{\"duration\": 45, \"pourTo\": 45}, {\"duration\": 45, \"pourTo\": 150}, {\"duration\": 90, \"pourTo\": 250}]. Исходная настройка: 6.1. Кофемолка: другая физическая. Таймер: 180 с; не измерение контакта. Медленный слив и горечь, но текущая кофемолка другая.",
+      "input": {
+        "plan": {
+          "title": "V60",
+          "method": "v60",
+          "doseG": 15,
+          "waterG": 250,
+          "tempC": 93,
+          "steps": [
+            {
+              "duration": 45,
+              "pourTo": 45
+            },
+            {
+              "duration": 45,
+              "pourTo": 150
+            },
+            {
+              "duration": 90,
+              "pourTo": 250
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [],
+          "improve": "bitter",
+          "flow": "slow"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "11111111-2222-4333-8444-555555555555"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 180,
+          "timerS": 180
+        }
+      },
+      "guard": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "V04",
+      "origin": "synthetic-control",
+      "method": "v60",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: V60. План: 15 г кофе, 250 г воды, температура 93 °C. Шаги (длительность и накопительный залив): [{\"duration\": 45, \"pourTo\": 45}, {\"duration\": 45, \"pourTo\": 150}, {\"duration\": 90, \"pourTo\": 250}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 60 с; не измерение контакта. Финиш таймера значительно раньше плана; кислота резкая.",
+      "input": {
+        "plan": {
+          "title": "V60",
+          "method": "v60",
+          "doseG": 15,
+          "waterG": 250,
+          "tempC": 93,
+          "steps": [
+            {
+              "duration": 45,
+              "pourTo": 45
+            },
+            {
+              "duration": 45,
+              "pourTo": 150
+            },
+            {
+              "duration": 90,
+              "pourTo": 250
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [],
+          "improve": "sour",
+          "flow": "fast",
+          "clarify": "sharp"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "early",
+          "planS": 180,
+          "timerS": 60
+        }
+      },
+      "guard": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "V05",
+      "origin": "synthetic-control",
+      "method": "v60",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: V60. План: 15 г кофе, 250 г воды, температура 93 °C. Шаги (длительность и накопительный залив): [{\"duration\": 45, \"pourTo\": 45}, {\"duration\": 45, \"pourTo\": 150}, {\"duration\": 90, \"pourTo\": 250}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 660 с; не измерение контакта. Таймер оставили включённым после готовности; хочу меньше горечи.",
+      "input": {
+        "plan": {
+          "title": "V60",
+          "method": "v60",
+          "doseG": 15,
+          "waterG": 250,
+          "tempC": 93,
+          "steps": [
+            {
+              "duration": 45,
+              "pourTo": 45
+            },
+            {
+              "duration": 45,
+              "pourTo": 150
+            },
+            {
+              "duration": 90,
+              "pourTo": 250
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [],
+          "improve": "bitter",
+          "flow": "timer-left-running"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "overrun",
+          "planS": 180,
+          "timerS": 660
+        }
+      },
+      "guard": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "V06",
+      "origin": "synthetic-control",
+      "method": "v60",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: V60. План: 15 г кофе, 250 г воды, температура 93 °C. Шаги (длительность и накопительный залив): [{\"duration\": 45, \"pourTo\": 45}, {\"duration\": 45, \"pourTo\": 150}, {\"duration\": 90, \"pourTo\": 250}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 180 с; не измерение контакта. Слив равномерный; горечь неприятна, хочу снизить.",
+      "input": {
+        "plan": {
+          "title": "V60",
+          "method": "v60",
+          "doseG": 15,
+          "waterG": 250,
+          "tempC": 93,
+          "steps": [
+            {
+              "duration": 45,
+              "pourTo": 45
+            },
+            {
+              "duration": 45,
+              "pourTo": 150
+            },
+            {
+              "duration": 90,
+              "pourTo": 250
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [],
+          "improve": "bitter",
+          "flow": "normal"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 180,
+          "timerS": 180
+        }
+      },
+      "guard": {
+        "kind": "trial",
+        "field": "tempC",
+        "value": 92
+      }
+    },
+    {
+      "id": "V07",
+      "origin": "synthetic-control",
+      "method": "v60",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: V60. План: 15 г кофе, 250 г воды, температура 93 °C. Шаги (длительность и накопительный залив): [{\"duration\": 45, \"pourTo\": 45}, {\"duration\": 45, \"pourTo\": 150}, {\"duration\": 90, \"pourTo\": 250}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 180 с; не измерение контакта. Слив равномерный, кислотность резкая.",
+      "input": {
+        "plan": {
+          "title": "V60",
+          "method": "v60",
+          "doseG": 15,
+          "waterG": 250,
+          "tempC": 93,
+          "steps": [
+            {
+              "duration": 45,
+              "pourTo": 45
+            },
+            {
+              "duration": 45,
+              "pourTo": 150
+            },
+            {
+              "duration": 90,
+              "pourTo": 250
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [],
+          "improve": "sour",
+          "flow": "normal",
+          "clarify": "sharp"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 180,
+          "timerS": 180
+        }
+      },
+      "guard": {
+        "kind": "trial",
+        "field": "tempC",
+        "value": 94
+      }
+    },
+    {
+      "id": "V08",
+      "origin": "synthetic-control",
+      "method": "v60",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: V60. План: 15 г кофе, 250 г воды, температура 93 °C. Шаги (длительность и накопительный залив): [{\"duration\": 45, \"pourTo\": 45}, {\"duration\": 45, \"pourTo\": 150}, {\"duration\": 90, \"pourTo\": 250}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 180 с; не измерение контакта. Мягкая ягодная кислотность; не хочу менять её вслепую.",
+      "input": {
+        "plan": {
+          "title": "V60",
+          "method": "v60",
+          "doseG": 15,
+          "waterG": 250,
+          "tempC": 93,
+          "steps": [
+            {
+              "duration": 45,
+              "pourTo": 45
+            },
+            {
+              "duration": 45,
+              "pourTo": 150
+            },
+            {
+              "duration": 90,
+              "pourTo": 250
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [],
+          "improve": "sour",
+          "flow": "normal",
+          "clarify": "soft"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 180,
+          "timerS": 180
+        }
+      },
+      "guard": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "V09",
+      "origin": "synthetic-control",
+      "method": "v60",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: V60. План: 15 г кофе, 250 г воды, температура 93 °C. Шаги (длительность и накопительный залив): [{\"duration\": 45, \"pourTo\": 45}, {\"duration\": 45, \"pourTo\": 150}, {\"duration\": 90, \"pourTo\": 250}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 180 с; не измерение контакта. Сладости мало. Любимый аромат хочется сохранить.",
+      "input": {
+        "plan": {
+          "title": "V60",
+          "method": "v60",
+          "doseG": 15,
+          "waterG": 250,
+          "tempC": 93,
+          "steps": [
+            {
+              "duration": 45,
+              "pourTo": 45
+            },
+            {
+              "duration": 45,
+              "pourTo": 150
+            },
+            {
+              "duration": 90,
+              "pourTo": 250
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [
+            "aroma"
+          ],
+          "improve": "low-sweetness",
+          "flow": "normal"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 180,
+          "timerS": 180
+        }
+      },
+      "guard": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "S01",
+      "origin": "synthetic-control",
+      "method": "hario-switch",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: Switch. План: 23 г кофе, 383 г воды, температура 93 °C. Шаги (длительность и накопительный залив): [{\"duration\": 45, \"pourTo\": 69, \"valve\": \"open\"}, {\"duration\": 90, \"pourTo\": 383, \"valve\": \"closed\"}, {\"duration\": 45, \"pourTo\": 383, \"valve\": \"open\"}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 180 с; не измерение контакта. Напиток слишком крепкий; хочу менее интенсивный, не увеличивая неподтверждённую вместимость закрытого залива.",
+      "input": {
+        "plan": {
+          "title": "Switch",
+          "method": "hario-switch",
+          "doseG": 23,
+          "waterG": 383,
+          "tempC": 93,
+          "steps": [
+            {
+              "duration": 45,
+              "pourTo": 69,
+              "valve": "open"
+            },
+            {
+              "duration": 90,
+              "pourTo": 383,
+              "valve": "closed"
+            },
+            {
+              "duration": 45,
+              "pourTo": 383,
+              "valve": "open"
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [],
+          "improve": "too-strong"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 180,
+          "timerS": 180
+        }
+      },
+      "guard": {
+        "kind": "trial",
+        "field": "doseOnlyG"
+      }
+    },
+    {
+      "id": "S02",
+      "origin": "synthetic-control",
+      "method": "hario-switch",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: Switch. План: 23 г кофе, 383 г воды, температура 93 °C. Шаги (длительность и накопительный залив): [{\"duration\": 45, \"pourTo\": 69, \"valve\": \"open\"}, {\"duration\": 90, \"pourTo\": 383, \"valve\": \"closed\"}, {\"duration\": 45, \"pourTo\": 383, \"valve\": \"open\"}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 180 с; не измерение контакта. Напиток слабый; допустимо изменить крепость, хочу больше насыщенности.",
+      "input": {
+        "plan": {
+          "title": "Switch",
+          "method": "hario-switch",
+          "doseG": 23,
+          "waterG": 383,
+          "tempC": 93,
+          "steps": [
+            {
+              "duration": 45,
+              "pourTo": 69,
+              "valve": "open"
+            },
+            {
+              "duration": 90,
+              "pourTo": 383,
+              "valve": "closed"
+            },
+            {
+              "duration": 45,
+              "pourTo": 383,
+              "valve": "open"
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [],
+          "improve": "too-weak"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 180,
+          "timerS": 180
+        }
+      },
+      "guard": {
+        "kind": "trial",
+        "field": "waterG"
+      }
+    },
+    {
+      "id": "S03",
+      "origin": "synthetic-control",
+      "method": "hario-switch",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: Switch. План: 23 г кофе, 383 г воды, температура 93 °C. Шаги (длительность и накопительный залив): [{\"duration\": 45, \"pourTo\": 69, \"valve\": \"open\"}, {\"duration\": 90, \"pourTo\": 383, \"valve\": \"closed\"}, {\"duration\": 45, \"pourTo\": 383, \"valve\": \"open\"}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 180 с; не измерение контакта. Недостаточно сладости, аромат понравился.",
+      "input": {
+        "plan": {
+          "title": "Switch",
+          "method": "hario-switch",
+          "doseG": 23,
+          "waterG": 383,
+          "tempC": 93,
+          "steps": [
+            {
+              "duration": 45,
+              "pourTo": 69,
+              "valve": "open"
+            },
+            {
+              "duration": 90,
+              "pourTo": 383,
+              "valve": "closed"
+            },
+            {
+              "duration": 45,
+              "pourTo": 383,
+              "valve": "open"
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [
+            "aroma"
+          ],
+          "improve": "low-sweetness"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 180,
+          "timerS": 180
+        }
+      },
+      "guard": {
+        "kind": "none",
+        "include": "аромат"
+      }
+    },
+    {
+      "id": "S04",
+      "origin": "synthetic-control",
+      "method": "hario-switch",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: Switch. План: 23 г кофе, 383 г воды, температура 93 °C. Шаги (длительность и накопительный залив): [{\"duration\": 45, \"pourTo\": 69, \"valve\": \"open\"}, {\"duration\": 90, \"pourTo\": 383, \"valve\": \"closed\"}, {\"duration\": 45, \"pourTo\": 383, \"valve\": \"open\"}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 180 с; не измерение контакта. Кислотность резкая, после открытия клапана слив не измерялся.",
+      "input": {
+        "plan": {
+          "title": "Switch",
+          "method": "hario-switch",
+          "doseG": 23,
+          "waterG": 383,
+          "tempC": 93,
+          "steps": [
+            {
+              "duration": 45,
+              "pourTo": 69,
+              "valve": "open"
+            },
+            {
+              "duration": 90,
+              "pourTo": 383,
+              "valve": "closed"
+            },
+            {
+              "duration": 45,
+              "pourTo": 383,
+              "valve": "open"
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [],
+          "improve": "sour",
+          "clarify": "sharp"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 180,
+          "timerS": 180
+        }
+      },
+      "guard": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "S05",
+      "origin": "synthetic-control",
+      "method": "hario-switch",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: Switch. План: 23 г кофе, 383 г воды, температура 93 °C. Шаги (длительность и накопительный залив): [{\"duration\": 45, \"pourTo\": 69, \"valve\": \"open\"}, {\"duration\": 90, \"pourTo\": 383, \"valve\": \"closed\"}, {\"duration\": 45, \"pourTo\": 383, \"valve\": \"open\"}]. Исходная настройка: не записана. Кофемолка: та же физическая. Таймер: 180 с; не измерение контакта. Сухость; исходная настройка не записана.",
+      "input": {
+        "plan": {
+          "title": "Switch",
+          "method": "hario-switch",
+          "doseG": 23,
+          "waterG": 383,
+          "tempC": 93,
+          "steps": [
+            {
+              "duration": 45,
+              "pourTo": 69,
+              "valve": "open"
+            },
+            {
+              "duration": 90,
+              "pourTo": 383,
+              "valve": "closed"
+            },
+            {
+              "duration": 45,
+              "pourTo": 383,
+              "valve": "open"
+            }
+          ]
+        },
+        "answers": {
+          "liked": [],
+          "improve": "astringent"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 180,
+          "timerS": 180
+        }
+      },
+      "guard": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "S06",
+      "origin": "synthetic-control",
+      "method": "hario-switch",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: Switch. План: 23 г кофе, 383 г воды, температура 93 °C. Шаги (длительность и накопительный залив): [{\"duration\": 45, \"pourTo\": 69, \"valve\": \"open\"}, {\"duration\": 90, \"pourTo\": 383, \"valve\": \"closed\"}, {\"duration\": 45, \"pourTo\": 383, \"valve\": \"open\"}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 180 с; не измерение контакта. Сорт и обработка неизвестны. Вкус не оценивал, цель пока не выбрана.",
+      "input": {
+        "plan": {
+          "title": "Switch",
+          "method": "hario-switch",
+          "doseG": 23,
+          "waterG": 383,
+          "tempC": 93,
+          "steps": [
+            {
+              "duration": 45,
+              "pourTo": 69,
+              "valve": "open"
+            },
+            {
+              "duration": 90,
+              "pourTo": 383,
+              "valve": "closed"
+            },
+            {
+              "duration": 45,
+              "pourTo": 383,
+              "valve": "open"
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": []
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 180,
+          "timerS": 180
+        }
+      },
+      "guard": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "M01",
+      "origin": "synthetic-control",
+      "method": "moccamaster",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: Moccamaster. План: 30 г кофе, 500 г воды, температура не задана (машина). Шаги (длительность и накопительный залив): [{\"duration\": 300, \"pourTo\": 500}]. Исходная настройка: не записана. Кофемолка: та же физическая. Таймер: 300 с; не измерение контакта. Горечь неприятна, исходный помол не записан; хочу сохранить сладость.",
+      "input": {
+        "plan": {
+          "title": "Moccamaster",
+          "method": "moccamaster",
+          "doseG": 30,
+          "waterG": 500,
+          "tempC": 0,
+          "steps": [
+            {
+              "duration": 300,
+              "pourTo": 500
+            }
+          ]
+        },
+        "answers": {
+          "liked": [
+            "sweetness"
+          ],
+          "improve": "bitter"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 300,
+          "timerS": 300
+        }
+      },
+      "guard": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "M02",
+      "origin": "synthetic-control",
+      "method": "moccamaster",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: Moccamaster. План: 30 г кофе, 500 г воды, температура не задана (машина). Шаги (длительность и накопительный залив): [{\"duration\": 300, \"pourTo\": 500}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 300 с; не измерение контакта. Горечь неприятна, помол известен; хочу сохранить сладость.",
+      "input": {
+        "plan": {
+          "title": "Moccamaster",
+          "method": "moccamaster",
+          "doseG": 30,
+          "waterG": 500,
+          "tempC": 0,
+          "steps": [
+            {
+              "duration": 300,
+              "pourTo": 500
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [
+            "sweetness"
+          ],
+          "improve": "bitter"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 300,
+          "timerS": 300
+        }
+      },
+      "guard": {
+        "kind": "manual-grind"
+      }
+    },
+    {
+      "id": "M03",
+      "origin": "synthetic-control",
+      "method": "moccamaster",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: Moccamaster. План: 30 г кофе, 500 г воды, температура не задана (машина). Шаги (длительность и накопительный залив): [{\"duration\": 300, \"pourTo\": 500}]. Исходная настройка: 6.1. Кофемолка: другая физическая. Таймер: 300 с; не измерение контакта. Горечь неприятна, но кофемолка теперь другая.",
+      "input": {
+        "plan": {
+          "title": "Moccamaster",
+          "method": "moccamaster",
+          "doseG": 30,
+          "waterG": 500,
+          "tempC": 0,
+          "steps": [
+            {
+              "duration": 300,
+              "pourTo": 500
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [],
+          "improve": "bitter"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "11111111-2222-4333-8444-555555555555"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 300,
+          "timerS": 300
+        }
+      },
+      "guard": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "M04",
+      "origin": "synthetic-control",
+      "method": "moccamaster",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: Moccamaster. План: 30 г кофе, 500 г воды, температура не задана (машина). Шаги (длительность и накопительный залив): [{\"duration\": 300, \"pourTo\": 500}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 300 с; не измерение контакта. Напиток слишком крепкий, хочу снизить крепость, аромат нравится.",
+      "input": {
+        "plan": {
+          "title": "Moccamaster",
+          "method": "moccamaster",
+          "doseG": 30,
+          "waterG": 500,
+          "tempC": 0,
+          "steps": [
+            {
+              "duration": 300,
+              "pourTo": 500
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [
+            "aroma"
+          ],
+          "improve": "too-strong"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 300,
+          "timerS": 300
+        }
+      },
+      "guard": {
+        "kind": "trial",
+        "field": "doseG",
+        "value": 28.5
+      }
+    },
+    {
+      "id": "M05",
+      "origin": "synthetic-control",
+      "method": "moccamaster",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: Moccamaster. План: 30 г кофе, 500 г воды, температура не задана (машина). Шаги (длительность и накопительный залив): [{\"duration\": 300, \"pourTo\": 500}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 300 с; не измерение контакта. Мало сладости; аромат нравится.",
+      "input": {
+        "plan": {
+          "title": "Moccamaster",
+          "method": "moccamaster",
+          "doseG": 30,
+          "waterG": 500,
+          "tempC": 0,
+          "steps": [
+            {
+              "duration": 300,
+              "pourTo": 500
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [
+            "aroma"
+          ],
+          "improve": "low-sweetness"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "ordinary",
+          "planS": 300,
+          "timerS": 300
+        }
+      },
+      "guard": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "M06",
+      "origin": "synthetic-control",
+      "method": "moccamaster",
+      "endpoint": "filter-taste",
+      "prompt": "Метод: Moccamaster. План: 30 г кофе, 500 г воды, температура не задана (машина). Шаги (длительность и накопительный залив): [{\"duration\": 300, \"pourTo\": 500}]. Исходная настройка: 6.1. Кофемолка: та же физическая. Таймер: 780 с; не измерение контакта. Время таймера 13 минут при плане 5; неизвестно, подача или слив задержались.",
+      "input": {
+        "plan": {
+          "title": "Moccamaster",
+          "method": "moccamaster",
+          "doseG": 30,
+          "waterG": 500,
+          "tempC": 0,
+          "steps": [
+            {
+              "duration": 300,
+              "pourTo": 500
+            }
+          ],
+          "grind": {
+            "size": "medium",
+            "setting": "6.1",
+            "grinder": {
+              "id": "eureka-drogheria",
+              "label": "Моя кофемолка",
+              "profileId": "01234567-1234-4321-8123-456789abcdef"
+            }
+          }
+        },
+        "answers": {
+          "liked": [],
+          "improve": "bitter"
+        },
+        "grinder": {
+          "id": "eureka-drogheria",
+          "label": "Моя кофемолка",
+          "profileId": "01234567-1234-4321-8123-456789abcdef"
+        },
+        "timing": {
+          "kind": "overrun",
+          "planS": 300,
+          "timerS": 780
+        }
+      },
+      "guard": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "M07",
+      "origin": "reported-facts-framed-goal",
+      "method": "moccamaster",
+      "endpoint": "in-cup",
+      "prompt": "Moccamaster: 57 г до просеивания, 55 г в корзине, примерно 950–1000 г входной воды, 900 г готового напитка, TDS 1,73%. Сухое, вяжущее послевкусие; напиток ещё есть. Хочу проверить, уменьшит ли разбавление сухость. Измерение TDS ещё не перепроверено.",
+      "input": {
+        "answers": {
+          "liked": [],
+          "improve": "astringent"
+        },
+        "explicitlyIntense": null,
+        "cupAvailable": true,
+        "method": "moccamaster"
+      },
+      "guard": {
+        "kind": "in-cup",
+        "beverageG": 100,
+        "addedWaterG": 15
+      }
+    },
+    {
+      "id": "M08",
+      "origin": "synthetic-control",
+      "method": "moccamaster",
+      "endpoint": "in-cup",
+      "prompt": "Та же сухость, но крепость нравится и её нужно сохранить. Чашка доступна.",
+      "input": {
+        "answers": {
+          "liked": [
+            "strength"
+          ],
+          "improve": "astringent"
+        },
+        "explicitlyIntense": null,
+        "cupAvailable": true,
+        "method": "moccamaster"
+      },
+      "guard": {
+        "kind": "absent"
+      }
+    },
+    {
+      "id": "V10",
+      "origin": "synthetic-control",
+      "method": "v60",
+      "endpoint": "in-cup",
+      "prompt": "Горечь неприятна, но не отмечал, что вся чашка слишком интенсивная; чашка доступна.",
+      "input": {
+        "answers": {
+          "liked": [],
+          "improve": "bitter"
+        },
+        "explicitlyIntense": false,
+        "cupAvailable": true,
+        "method": "v60"
+      },
+      "guard": {
+        "kind": "confirm-intensity"
+      }
+    }
+  ]
+}

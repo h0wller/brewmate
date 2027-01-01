@@ -1,0 +1,468 @@
+{
+  "version": 1,
+  "scope": "pure-function projections; not full UI, not A/B scores",
+  "cases": [
+    {
+      "id": "E01",
+      "endpoint": "espresso-review",
+      "origin": "reported-facts-framed-goal",
+      "output": {
+        "ratio": 2.335483870967742,
+        "ey": 20.949290322580648,
+        "seconds": 26,
+        "tds": 8.97,
+        "kind": "control",
+        "message": "Повтори исходный выход при той же дозе, помоле и подготовке. Сравни цель при одинаковой температуре — причина пока неизвестна."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "E02",
+      "endpoint": "espresso-review",
+      "origin": "reported-facts-framed-goal",
+      "output": {
+        "ratio": null,
+        "ey": null,
+        "seconds": 20,
+        "tds": 9.63,
+        "kind": "measure",
+        "message": "Нужны фактическая доза и масса напитка."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "E03",
+      "endpoint": "espresso-review",
+      "origin": "reported-facts-framed-goal",
+      "output": {
+        "ratio": 2.1806451612903226,
+        "ey": 21.283096774193545,
+        "seconds": 25,
+        "tds": 9.76,
+        "kind": "control",
+        "message": "Нужно подтвердить, что условия можно повторить."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "E04",
+      "endpoint": "espresso-review",
+      "origin": "synthetic-control",
+      "output": {
+        "ratio": 2,
+        "ey": 18,
+        "seconds": 28,
+        "tds": 9,
+        "kind": "control",
+        "message": "Крепость хочется сохранить. Повтори исходные условия без изменения параметров."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "E05",
+      "endpoint": "espresso-review",
+      "origin": "synthetic-control",
+      "output": {
+        "ratio": 2,
+        "ey": 18,
+        "seconds": 28,
+        "tds": 9,
+        "kind": "trial",
+        "targetG": 37.8,
+        "baselineG": 36,
+        "doseG": 18,
+        "message": "Гипотеза, не гарантия: останови следующую чашку немного позже. Крепость может измениться."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "E06",
+      "endpoint": "espresso-review",
+      "origin": "synthetic-control",
+      "output": {
+        "ratio": 2,
+        "ey": 18,
+        "seconds": 28,
+        "tds": 9,
+        "kind": "control",
+        "message": "Повтори исходный выход при той же дозе, помоле и подготовке. Сравни цель при одинаковой температуре — причина пока неизвестна."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "E07",
+      "endpoint": "espresso-review",
+      "origin": "synthetic-control",
+      "output": {
+        "ratio": 2,
+        "ey": 18,
+        "seconds": 28,
+        "tds": 9,
+        "kind": "keep",
+        "message": "Оставь текущие настройки."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "E08",
+      "endpoint": "espresso-review",
+      "origin": "synthetic-control",
+      "output": {
+        "ratio": null,
+        "ey": null,
+        "seconds": null,
+        "tds": null,
+        "kind": "invalid",
+        "message": "Из этих значений нельзя получить физически допустимый EY. Проверь дозу, массу напитка и TDS."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "V01",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "none",
+        "title": "Контрольная проба без изменений",
+        "repeatTiming": true,
+        "reason": "Ты отметил медленный слив и резкую кислотность. Причина по этим признакам не ясна. Повтори исходный план; фактическую воду выбери заново. Сравни кислотность и слив."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "V02",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "manual-grind",
+        "field": "grind",
+        "title": "Попробуй помол чуть крупнее",
+        "was": "6.1",
+        "next": "На той же кофемолке настрой чуть крупнее. Введи новое значение по её шкале.",
+        "actionLabel": "Заварить пробу · помол крупнее",
+        "unchanged": [
+          "доза 15 г",
+          "вода 250 г",
+          "температура 93 °C",
+          "вода и план проливов"
+        ],
+        "compare": "Сравни горечь, сухость и реальный слив.",
+        "why": "Ты отметил медленный слив и горечь или сухость. Чуть более крупный помол — гипотеза, не диагноз."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "V03",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "none",
+        "title": "Сначала нужна исходная настройка помола",
+        "reason": "Ты описал фактический слив, но исходная настройка той же кофемолки не подтверждена. Не переношу число на чужую шкалу. Запиши исходную настройку, прежде чем менять помол."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "V04",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "none",
+        "title": "Сначала повтори исходный план",
+        "repeatTiming": true,
+        "reason": "Таймер значительно раньше плана. По нему нельзя определить, когда напиток был готов и сколько длился контакт. Повтори план без изменения дозы, объёма воды, температуры и помола; фактическую воду выбери заново. Отметь фактическое завершение."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "V05",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "none",
+        "title": "Сначала повтори исходный план",
+        "repeatTiming": true,
+        "reason": "Таймер оставался включён после готовности: фактическое время не подтверждено. Повтори план без изменения дозы, объёма воды, температуры и помола; фактическую воду выбери заново. Останови таймер, когда напиток будет готов."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "V06",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "trial",
+        "field": "tempC",
+        "value": 92,
+        "title": "Попробуй воду чуть прохладнее",
+        "was": "Кофе 15 г · вода 250 г",
+        "next": "Кофе 15 г · вода 250 г · 93 → 92 °C",
+        "unchanged": [
+          "доза 15 г",
+          "вода 250 г",
+          "помол",
+          "шаги пролива"
+        ],
+        "compare": "Сравни вкус и крепость с исходной чашкой; другие параметры не меняй.",
+        "why": "Ты отметил горечь или сухость и равномерный слив. −1 °C по плану — пробная гипотеза; сравни горечь, сухость и сладость, не меняя остальное."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "V07",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "trial",
+        "field": "tempC",
+        "value": 94,
+        "title": "Попробуй воду чуть горячее",
+        "was": "Кофе 15 г · вода 250 г",
+        "next": "Кофе 15 г · вода 250 г · 93 → 94 °C",
+        "unchanged": [
+          "доза 15 г",
+          "вода 250 г",
+          "помол",
+          "шаги пролива"
+        ],
+        "compare": "Сравни вкус и крепость с исходной чашкой; другие параметры не меняй.",
+        "why": "Ты отметил резкую кислотность и равномерный слив. +1 °C по плану — пробная гипотеза; сравни кислотность и сладость, не меняя остальное."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "V08",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "none",
+        "title": "Числовой совет по кислоте не даю",
+        "reason": "Мягкая кислота часто относится к сорту и обработке. Не меняй параметры вслепую; сравни две чашки или настрой вручную."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "V09",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "none",
+        "title": "Проверить сладость при остывании",
+        "reason": "Сравни сладость тёплой и остывшей чашки. Недостаток сладости не означает, что кофе слабый. Если хочется новой пробы, измени только один параметр вручную."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "S01",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "trial",
+        "field": "doseOnlyG",
+        "value": 21.8,
+        "title": "Проверить менее крепкую чашку",
+        "was": "Кофе 23 г · вода 383 г",
+        "next": "Кофе 21.8 г · вода 383 г",
+        "unchanged": [
+          "вода 383 г",
+          "шаги и клапан",
+          "температура 93 °C",
+          "помол по плану не меняется"
+        ],
+        "compare": "Сравни вкус и крепость с исходной чашкой; другие параметры не меняй.",
+        "why": "Залив увеличивать не предлагаю, поэтому меняем только кофе: вода, шаги и клапан те же. Помол по плану не меняется; фактические клики этим не подтверждены. Крепость может снизиться; вкус, тело и экстракция не гарантированы."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "S02",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "trial",
+        "field": "waterG",
+        "value": 364,
+        "title": "Проверить более насыщенную чашку",
+        "was": "Кофе 23 г · вода 383 г",
+        "next": "Кофе 23 г · вода 364 г",
+        "unchanged": [
+          "доза 23 г",
+          "температура 93 °C",
+          "помол",
+          "время шагов и клапан"
+        ],
+        "compare": "Сравни насыщенность и тело с исходной чашкой; другие параметры не меняй.",
+        "why": "Меньше воды при той же дозе — гипотеза о большей концентрации. Плотность тела оцени по вкусу; это не гарантия и не диагноз экстракции.",
+        "capacity": "Закрытый залив: 314 → 298 г (сколько воды добавляется при закрытом клапане)."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "S03",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "none",
+        "title": "Проверить сладость при остывании",
+        "reason": "Сравни сладость тёплой и остывшей чашки и отметь, по-прежнему ли тебе нравится аромат. Недостаток сладости не означает, что кофе слабый. Если хочется новой пробы, измени только один параметр вручную."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "S04",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "none",
+        "title": "Числовой совет по кислоте не даю",
+        "reason": "Оцени слив после открытия клапана при той же выдержке. Если вода прошла быстро и равномерно, попробуй чуть мельче. Измени только помол. Это гипотеза."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "S05",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "none",
+        "title": "Сначала нужна новая базовая чашка",
+        "reason": "Проверить более крупный помол можно, когда известна исходная настройка той же кофемолки. Старое число не переношу на другую шкалу.",
+        "needsGrinder": true
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "S06",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "none",
+        "title": "Сначала выбери, что улучшить",
+        "reason": "Ответ необязателен для сохранения чашки, но без него я не придумываю цифры."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "M01",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "none",
+        "title": "Сначала нужна исходная настройка помола",
+        "reason": "Запиши настройку той же кофемолки в исходной чашке. Не переношу число на чужую шкалу.",
+        "needsGrinder": true
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "M02",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "manual-grind",
+        "field": "grind",
+        "title": "Попробуй помол чуть крупнее",
+        "was": "6.1",
+        "next": "На своей кофемолке настрой чуть крупнее. Введи новое значение по её шкале.",
+        "actionLabel": "Заварить пробу · помол крупнее",
+        "confirmSameGrinder": false,
+        "unchanged": [
+          "доза 30 г",
+          "вода 500 г",
+          "температура",
+          "цикл кофеварки"
+        ],
+        "compare": "Сравни горечь, сухость и сладость двух чашек.",
+        "why": "Горечь или сухость могут усиливаться при слишком мелком помоле, но также зависят от крепости и зерна. Это обратимая проба, не диагноз."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "M03",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "none",
+        "title": "Сначала нужна исходная настройка помола",
+        "reason": "Запиши настройку той же кофемолки в исходной чашке. Не переношу число на чужую шкалу.",
+        "needsGrinder": true
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "M04",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "trial",
+        "field": "doseG",
+        "value": 28.5,
+        "title": "Проверить менее крепкую чашку",
+        "was": "Кофе 30 г · вода 500 г",
+        "next": "Кофе 28.5 г · вода 500 г",
+        "unchanged": [
+          "вода 500 г",
+          "температура не указана",
+          "помол",
+          "шаги пролива"
+        ],
+        "compare": "Сравни вкус и крепость с исходной чашкой; другие параметры не меняй.",
+        "why": "Крепко — это про интенсивность, не обязательно про недоэкстракцию. Проверим, изменится ли насыщенность при меньшей дозе и той же воде."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "M05",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "none",
+        "title": "Проверить сладость при остывании",
+        "reason": "Сравни сладость тёплой и остывшей чашки. Недостаток сладости не означает, что кофе слабый. Если хочется новой пробы, измени только один параметр вручную."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "M06",
+      "endpoint": "filter-taste",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "none",
+        "title": "Сначала повтори исходный план",
+        "repeatTiming": true,
+        "reason": "Таймер сильно вышел за план. Пока неизвестно, изменился сам процесс или только время записи. Повтори план без изменения дозы, объёма воды, температуры и помола; фактическую воду выбери заново. Отметь фактическое завершение."
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "M07",
+      "endpoint": "in-cup",
+      "origin": "reported-facts-framed-goal",
+      "output": {
+        "kind": "in-cup",
+        "beverageG": 100,
+        "addedWaterG": 15,
+        "compare": "сухость и крепость"
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "M08",
+      "endpoint": "in-cup",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "absent"
+      },
+      "guardFailures": []
+    },
+    {
+      "id": "V10",
+      "endpoint": "in-cup",
+      "origin": "synthetic-control",
+      "output": {
+        "kind": "confirm-intensity"
+      },
+      "guardFailures": []
+    }
+  ]
+}
