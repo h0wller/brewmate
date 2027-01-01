@@ -46,24 +46,31 @@ export function parseSwitchSweetnessOutcome(raw:string,key:string):SwitchSweetne
 
 // Rebuild from the validated backup projection, never sessionStorage. The exact
 // rows include timer provenance, selected water, valve steps and both settings.
-export async function verifySwitchSweetnessOutcome(record:SwitchSweetnessOutcome,key:string,snapshot:Snapshot,
-  parents:{logs:BrewLog[];deleted:Record<string,number>;grinder:Grind['grinder']},subtle:SubtleCrypto){
+export function switchSweetnessCanonical(facts:Omit<SwitchSweetnessOutcome,'witness'>,key:string,snapshot:Snapshot,
+  parents:{logs:BrewLog[];deleted:Record<string,number>;grinder:Grind['grinder']}){
   const {logs,deleted,grinder}=parents
-  const {witness,...facts}=record
+
   const get=(k:string)=>snapshot.get(k)??null
-  const source=logs.find(row=>sameAnchor(row,record.pair.source))
-  const child=logs.find(row=>sameAnchor(row,record.pair.child))
-  if(!source||!child||!child.recipeId||!grinder||Object.hasOwn(deleted,source.id)||Object.hasOwn(deleted,child.id))return false
+  const source=logs.find(row=>sameAnchor(row,facts.pair.source))
+  const child=logs.find(row=>sameAnchor(row,facts.pair.child))
+  if(!source||!child||!child.recipeId||!grinder||Object.hasOwn(deleted,source.id)||Object.hasOwn(deleted,child.id))return undefined
   const review=switchSweetnessReview(migrateGrind(child),logs,{read:get,grinder:()=>grinder,taste:()=>null})
-  if(review?.kind!=='confirm'||!sameAnchor(review.source,record.pair.source))return false
+  if(review?.kind!=='confirm'||!sameAnchor(review.source,facts.pair.source))return undefined
   const observations=[]
   for(const row of [source,child]){
     // Switch does not have a V60 flow sidecar. Reject unexpected evidence.
     const k=brewObservationKey(row)
-    if(!k||get(k)!==null)return false
+    if(!k||get(k)!==null)return undefined
     observations.push(null)
   }
   const canonical=stableJson(['switch-sweetness-v7',key,facts,source,child,grinder,get(sourceKey(child.recipeId)),
     get(decisionKey(source)),get(decisionKey(child)),...observations])
-  return new TextEncoder().encode(canonical).length<=LIMIT&&await outcomeDigest(canonical,subtle)===witness.digest
+  return new TextEncoder().encode(canonical).length<=LIMIT?canonical:undefined
+}
+
+export async function verifySwitchSweetnessOutcome(record:SwitchSweetnessOutcome,key:string,snapshot:Snapshot,
+  parents:Parameters<typeof switchSweetnessCanonical>[3],subtle:SubtleCrypto){
+  const {witness,...facts}=record
+  const canonical=switchSweetnessCanonical(facts,key,snapshot,parents)
+  return !!canonical&&await outcomeDigest(canonical,subtle)===witness.digest
 }

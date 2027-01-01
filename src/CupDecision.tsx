@@ -1,3 +1,4 @@
+import {saveSwitchSweetness} from './brewlog/switchSweetnessStorage'
 import { evidenceForContextClaim } from '../experiments/enso-knowledge/knowledgeCore'
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
 import type { BrewLog, Recipe } from './types'
@@ -531,7 +532,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   // A memory we already surfaced for this exact cup and goal cannot silently
   // turn back into a generic numerical suggestion when its link/record is
   // lost. A fresh route or explicitly changed goal starts a neutral read.
-  const memoryScope=guidedOpen&&(effectiveImprove==='bitter'||effectiveImprove==='astringent'||effectiveImprove==='too-strong'||effectiveImprove==='low-sweetness')&&(log.method==='v60'||(log.method==='moccamaster'||log.method==='hario-switch')&&effectiveImprove==='too-strong')?JSON.stringify([log.id,log.createdAt,log.startedAt,effectiveImprove]):undefined
+  const memoryScope=guidedOpen&&(effectiveImprove==='bitter'||effectiveImprove==='astringent'||effectiveImprove==='too-strong'||effectiveImprove==='low-sweetness')&&(log.method==='v60'||(log.method==='moccamaster'||log.method==='hario-switch')&&effectiveImprove==='too-strong'||log.method==='hario-switch'&&effectiveImprove==='low-sweetness')?JSON.stringify([log.id,log.createdAt,log.startedAt,effectiveImprove]):undefined
   const [recognizedMemory,setRecognizedMemory]=useState<string>()
   if(recognizedMemory!==memoryScope){
     if(memoryRead.kind!=='none'&&memoryScope)setRecognizedMemory(memoryScope)
@@ -1138,7 +1139,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
 
   async function actOnTemperatureMemory(apply:boolean){
     const candidate=memoryReady
-    if(!candidate||(candidate.record.version===6&&candidate.record.result!=='better')||(candidate.record.result!=='better'&&candidate.record.result!=='worse')||memoryPending.current||(apply&&memoryConfirmed!==candidate))return
+    if(!candidate||(candidate.record.version===7&&(candidate.record.result!=='better'||candidate.record.aroma!=='preserved'))||(candidate.record.version===6&&candidate.record.result!=='better')||(candidate.record.result!=='better'&&candidate.record.result!=='worse')||memoryPending.current||(apply&&memoryConfirmed!==candidate))return
     if(preflight()||!observationStillCurrent())return
     memoryPending.current=true;setMemoryBusy(true)
     let attempted=false
@@ -1149,7 +1150,8 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
           attempted=true
           // Existing synchronous recipe writer rechecks N, profile, plan,
           // duplicate and recipe list; this gate also rechecks old S/C.
-          if(candidate.record.result==='better')startTrial({field:candidate.record.version===5?'doseOnlyG':(candidate.record.version===3||candidate.record.version===4)?'doseG':'tempC',value:(candidate.record.version===3||candidate.record.version===4||candidate.record.version===5)?candidate.child.doseG:candidate.child.tempC,seen:candidate.seen})
+          if(candidate.record.version===7)startTrial({field:'grind',value:candidate.child.grind!.setting!,seen:candidate.seen})
+          else if(candidate.record.result==='better')startTrial({field:candidate.record.version===5?'doseOnlyG':(candidate.record.version===3||candidate.record.version===4)?'doseG':'tempC',value:(candidate.record.version===3||candidate.record.version===4||candidate.record.version===5)?candidate.child.doseG:candidate.child.tempC,seen:candidate.seen})
           else repeatTimingPlan()
         }
         return true
@@ -1494,7 +1496,18 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
             </>}
           </>}
         </div>}
-      {memoryReady ? <section ref={memoryCueAnchor} className="taste-trial temperature-memory-card" aria-label={memoryMocca?"Предыдущая сопоставимая проба Moccamaster":memorySwitch?"Предыдущая сопоставимая проба Switch":memorySweetness?"Предыдущая сопоставимая проба сладости V60":"Предыдущая сопоставимая проба"} data-enso-cue={memoryCue ? '' : undefined}>
+      {memoryReady?.record.version===7 ? <section className="taste-trial temperature-memory-card" aria-label="Предыдущая сопоставимая проба Switch">
+        <h3>Больше сладости · прошлый опыт</h3>
+        <p>По твоей оценке сладость усилилась, аромат сохранился.</p>
+        {memoryConfirmed!==memoryReady?<p>Те же зерно, вода, кофемолка и исходный помол? Шаги, работа клапана и условия дегустации сопоставимы?</p>:
+          <p>Проверь испытанный помол. Сравни сладость и аромат при похожей температуре.</p>}
+        <div className="guided-proposal-actions">
+          <button type="button" className="btn" disabled={memoryBusy} onClick={()=>void actOnTemperatureMemory(memoryConfirmed===memoryReady)}>
+            {memoryConfirmed===memoryReady?'Попробовать '+memoryReady.child.grind?.setting:'Да, сопоставимы'}
+          </button>
+          {declineAction}
+        </div>
+      </section> : memoryReady ? <section ref={memoryCueAnchor} className="taste-trial temperature-memory-card" aria-label={memoryMocca?"Предыдущая сопоставимая проба Moccamaster":memorySwitch?"Предыдущая сопоставимая проба Switch":memorySweetness?"Предыдущая сопоставимая проба сладости V60":"Предыдущая сопоставимая проба"} data-enso-cue={memoryCue ? '' : undefined}>
         {memoryNeutral ? <>
           <h3>{memorySweetness?'Больше сладости':memoryStrength?'Меньше крепости':'Меньше сухости'} · прошлый опыт</h3>
           <p>{memorySweetness?(memoryReady.record.result==='same'?'В прошлой пробе сладость не изменилась (твоя оценка).':memoryReady.record.result==='worse'?'В прошлой пробе сладость стала меньше (твоя оценка).':'В прошлой пробе сладость не удалось сравнить.'):memoryStrength?(memoryReady.record.result==='same'?'В прошлой пробе крепость не изменилась (твоя оценка).':'В прошлой пробе крепость не удалось сравнить.'):(memoryReady.record.result==='same'?'В прошлой пробе сухость не изменилась (твоя оценка).':'В прошлой пробе сухость не удалось сравнить.')}</p>
@@ -1517,6 +1530,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
           </div>
         </>}
       </section> : memory.kind==='candidate' ? <p role="status" className="small">{memoryVerified?.candidate===memoryCandidate?'Не могу подтвердить прошлое сравнение. Настрой пробу вручную.':'Проверяю прошлое сравнение…'}</p>
+        : isSwitch&&effectiveImprove==='low-sweetness'&&(memory.kind==='blocked'||memory.kind==='conflict') ? <p>Нет однозначного подтверждения улучшения. Повтори исходный план без изменений и сравни сладость и аромат при похожей температуре.</p>
         : memory.kind==='blocked' ? <p className="small">Не могу подтвердить сопоставимость с прошлым результатом. Настрой пробу вручную.</p>
         : memory.kind==='conflict' ? <p className="small">Неоднозначная история прошлых проб. Настрой пробу вручную.</p>
         : memory.kind==='other-goal' ? <p className="small">Для сухости нет сохранённого результата этой пары. Не переношу оценку другой цели. Настрой пробу вручную.</p>
@@ -1533,7 +1547,10 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
           ? <StrengthReview cueEnabled={linkedCueAllowed} switchDoseOnly switchWaterRecorded={switchReview.actualWaterRecorded} switchWaterConfirmed={switchReview.durableWaterRecorded} switchGrindConfirmed={switchReview.exactSettingRecorded} key={switchReview.witness} before={switchReview.source.doseG} after={log.doseG} onValidate={()=>validateSwitchStrengthComparison(switchReview.witness)} onRecord={switchReview.durableWaterRecorded&&switchReview.exactSettingRecorded?(result,stillSelected)=>recordSwitchStrengthReviewedOutcome(result,switchReview.witness,stillSelected):undefined} />
         : effectiveImprove==='low-sweetness'&&sweetnessReview?.kind==='confirm'
           ? <StrengthReview cueEnabled={linkedCueAllowed} sweetness sweetnessDoseOnly={log.method==='moccamaster'} switchGrind={isSwitch?[sweetnessReview.source.grind?.setting,log.grind?.setting]:undefined}
-            preserveAroma={log.method!=='v60'&&liked.includes('aroma')} key={log.method!=='v60'?sweetnessReview.witness+':aroma='+liked.includes('aroma'):sweetnessReview.witness} before={log.method==='moccamaster'?sweetnessReview.source.doseG:sweetnessReview.source.tempC} after={log.method==='moccamaster'?log.doseG:log.tempC} onValidate={()=>validateSweetnessComparison(sweetnessReview.witness)} onRecord={durableSweetness?(result,stillSelected)=>recordSweetnessReviewedOutcome(result,sweetnessReview.witness,stillSelected):undefined} />
+            preserveAroma={log.method!=='v60'&&liked.includes('aroma')} key={log.method!=='v60'?sweetnessReview.witness+':aroma='+liked.includes('aroma'):sweetnessReview.witness} before={log.method==='moccamaster'?sweetnessReview.source.doseG:sweetnessReview.source.tempC} after={log.method==='moccamaster'?log.doseG:log.tempC} onValidate={()=>validateSweetnessComparison(sweetnessReview.witness)} onRecord={isSwitch?(result,selected,aroma)=>saveSwitchSweetness({
+              pair:{source:outcomeAnchor(sweetnessReview.source),child:outcomeAnchor(log),method:'hario-switch',axis:'grind',goal:'low-sweetness'},
+              result,aroma:aroma??'unknown',stillCurrent:()=>selected()&&validateSweetnessComparison(sweetnessReview.witness)
+            }):durableSweetness?(result,stillSelected)=>recordSweetnessReviewedOutcome(result,sweetnessReview.witness,stillSelected):undefined} />
         : effectiveImprove==='astringent'
           ? <DrynessReview key={review.witness} before={review.source.tempC} after={log.tempC} onValidate={()=>validateDryComparison(review.witness)}
               onRecord={(result,stillSelected)=>recordDryReviewedOutcome(result,review.witness,stillSelected)} />
@@ -1776,10 +1793,10 @@ function BitternessReview({ before, after, onRepeat, onRecord }: {
 // Perceived strength comparison has an explicit local Save. Sweetness stays transient.
 const strengthChoices=['Меньше','Так же','Больше','Не знаю'] as const
 function StrengthReview({before,after,onValidate,sweetness=false,sweetnessDoseOnly=false,switchGrind,preserveAroma=false,moccamaster=false,moccamasterWaterRecorded=false,switchDoseOnly=false,switchWaterRecorded=false,switchWaterConfirmed=false,switchGrindConfirmed=false,onRecord,cueEnabled}:{before:number;after:number;onValidate:()=>boolean;sweetness?:boolean;sweetnessDoseOnly?:boolean;switchGrind?:[string|undefined,string|undefined];preserveAroma?:boolean;moccamaster?:boolean;moccamasterWaterRecorded?:boolean;switchDoseOnly?:boolean;switchWaterRecorded?:boolean;switchWaterConfirmed?:boolean;switchGrindConfirmed?:boolean;cueEnabled:boolean;
-  onRecord?:(result:TemperatureOutcome['result'],stillSelected:()=>boolean)=>Promise<DrySaveUIStatus>}){
+  onRecord?:(result:TemperatureOutcome['result'],stillSelected:()=>boolean,aroma?:'preserved'|'lost'|'unknown')=>Promise<DrySaveUIStatus>}){
   const durableMocca=moccamaster&&moccamasterWaterRecorded&&!!onRecord
   const durableSwitch=switchDoseOnly&&switchWaterConfirmed&&switchGrindConfirmed&&!!onRecord
-  const durableGoal=durableMocca||durableSwitch
+  const durableGoal=durableMocca||durableSwitch||!!switchGrind
   const manualSweetness=sweetnessDoseOnly||!!switchGrind
   const separateGoal=durableMocca||switchDoseOnly||manualSweetness
   const [goalConfirmed,setGoalConfirmed]=useState(false)
@@ -1805,12 +1822,12 @@ function StrengthReview({before,after,onValidate,sweetness=false,sweetnessDoseOn
   const reset=()=>{goalRef.current=false;setGoalConfirmed(false);selection.current={};setConfirmed(undefined);setResult(undefined);setAromaResult(undefined);setStatus(undefined)}
   const validate=()=>{if(onValidate())return true;reset();return false}
   async function save(){
-    if(!onRecord||durableGoal&&!goalRef.current||!result||confirmed!==true||status==='saved'||pending.current||selection.current.confirmed!==true||selection.current.result!==result)return
+    if(switchGrind&&!aromaResult||!onRecord||durableGoal&&!goalRef.current||!result||confirmed!==true||status==='saved'||pending.current||selection.current.confirmed!==true||selection.current.result!==result)return
     const selected=result,verdict=sweetness?(selected==='Больше'?'better':selected==='Меньше'?'worse':selected==='Так же'?'same':'unknown'):drynessChoices.find(([,label])=>label===selected)?.[0]
     if(!verdict)return
     pending.current=true;setBusy(true)
     try{
-      const answer=await onRecord(verdict,()=>mounted.current&&pending.current&&(!durableGoal||goalRef.current)&&selection.current.confirmed===true&&selection.current.result===selected)
+      const answer=await onRecord(verdict,()=>mounted.current&&pending.current&&(!durableGoal||goalRef.current)&&selection.current.confirmed===true&&selection.current.result===selected,aromaResult==='Сохранился'?'preserved':aromaResult==='Стал слабее'?'lost':'unknown')
       if(mounted.current){if(answer==='stale')reset();else setStatus(answer)}
     }finally{pending.current=false;if(mounted.current)setBusy(false)}
   }
@@ -1845,11 +1862,11 @@ function StrengthReview({before,after,onValidate,sweetness=false,sweetnessDoseOn
         <button type="button" className="chip" disabled={busy} onClick={()=>{if(!pending.current)reset()}}>Условия подтверждены · Изменить</button>
         <h3 id={headingId} ref={heading} tabIndex={-1} data-enso-target={cue ? '' : undefined}>{sweetness?'Сладость':'Крепость'} по сравнению с исходной чашкой</h3>
         <div className="lotChips" role="group" aria-labelledby={headingId}>
-          {strengthChoices.map(label=><button type="button" key={label} className={'chip'+(result===label?' on':'')} aria-pressed={result===label} disabled={busy} onClick={()=>{if(!pending.current&&validate()){selection.current={confirmed:true,result:label};setResult(label);setStatus(undefined)}}}>{label}</button>)}
+          {strengthChoices.map(label=><button type="button" key={label} className={'chip'+(result===label?' on':'')} aria-pressed={result===label} disabled={busy||!!switchGrind&&status==='saved'} onClick={()=>{if(!pending.current&&validate()){selection.current={confirmed:true,result:label};setResult(label);setStatus(undefined)}}}>{label}</button>)}
         </div>
         {result&&<><p role="status">{result==='Не знаю'?(sweetness?'Сравнение сладости неясно.':'Сравнение крепости неясно.'):`По твоей оценке ${sweetness?'сладость':'крепость'}: ${result.toLowerCase()}.`} {status==='saved'?'Результат сохранён.':status==='uncertain'?'Сохранение этого ответа не подтверждено.':status==='conflict'?'Новый ответ не записан.':((switchDoseOnly&&!durableSwitch)||moccamaster&&!durableMocca||sweetness&&!onRecord)?'Оценка временная, не записана.':'Результат пока не сохранён.'} {switchGrind?'Не предлагаю новый помол автоматически.':sweetness&&!sweetnessDoseOnly?'Не предлагаю новую температуру автоматически.':'Не предлагаю новую дозу автоматически.'}</p>
-          {manualSweetness&&preserveAroma&&<><h3 id={aromaHeadingId}>Аромат по сравнению с исходной чашкой</h3><p className="small">Если тебе нравился аромат исходной чашки, оцени его отдельно. Если не уверен, выбери «Не знаю».</p><div className="lotChips" role="group" aria-labelledby={aromaHeadingId}>{(['Сохранился','Стал слабее','Не знаю'] as const).map(value=><button type="button" className={'chip'+(aromaResult===value?' on':'')} key={value} aria-pressed={aromaResult===value} onClick={()=>{if(validate())setAromaResult(value)}}>{value}</button>)}</div>{aromaResult&&<p role="status">{aromaResult==='Не знаю'?'Сохранение аромата не подтверждено.':aromaResult==='Стал слабее'?'Аромат стал слабее по твоей оценке. Не считаю пару безусловным улучшением.':'По твоей оценке аромат сохранился. Это наблюдение по одной паре.'}</p>}</>}
-          {onRecord&&<button type="button" className="btn dry-save" disabled={busy||status==='saved'} onClick={()=>void save()}>Сохранить результат</button>}</>}
+          {manualSweetness&&(preserveAroma||switchGrind)&&<><h3 id={aromaHeadingId}>Аромат по сравнению с исходной чашкой</h3><p className="small">Если тебе нравился аромат исходной чашки, оцени его отдельно. Если не уверен, выбери «Не знаю».</p><div className="lotChips" role="group" aria-labelledby={aromaHeadingId}>{(['Сохранился','Стал слабее','Не знаю'] as const).map(value=><button type="button" className={'chip'+(aromaResult===value?' on':'')} key={value} aria-pressed={aromaResult===value} disabled={busy||status==='saved'} onClick={()=>{if(!pending.current&&validate()){setAromaResult(value);setStatus(undefined)}}}>{value}</button>)}</div>{aromaResult&&<p role="status">{aromaResult==='Не знаю'?'Сохранение аромата не подтверждено.':aromaResult==='Стал слабее'?'Аромат стал слабее по твоей оценке. Не считаю пару безусловным улучшением.':'По твоей оценке аромат сохранился. Это наблюдение по одной паре.'}</p>}</>}
+          {onRecord&&(!switchGrind||aromaResult)&&<button type="button" className="btn dry-save" disabled={busy||status==='saved'} onClick={()=>void save()}>Сохранить результат</button>}</>}
       </>}
     {!skipped&&status!=='saved'&&<button type="button" className="chip" disabled={busy} onClick={()=>{if(!pending.current){reset();setSkipped(true)}}}>Не сравнивать сейчас</button>}
   </div>

@@ -1,4 +1,4 @@
-import {expect,it} from 'vitest'
+import {expect,it,vi,afterEach} from 'vitest'
 import type {BrewLog} from '../types'
 import {createBrewLogProvenance} from './provenance'
 import {sourceKey} from './cupDecision'
@@ -15,7 +15,7 @@ const crypto=globalThis.crypto.subtle
 import {outcomeDigest} from './temperatureOutcome'
 import {stableJson} from '../sync/merge'
 import {classifyOutcomeEntry,captureOutcomeSection,planTemperatureOutcomeRestore,commitTemperatureOutcomeRestore,wrapOutcomeBackupJson,parseOutcomeBackupJson,outcomeFileSnapshot} from './backupTemperatureOutcomes'
-const pair={source:anchor(s),child:anchor(c),method:'hario-switch',axis:'grind',goal:'low-sweetness'}
+const pair={source:anchor(s),child:anchor(c),method:'hario-switch',axis:'grind',goal:'low-sweetness'} as const
 const key='brewmate.temperature-outcome.v7.'+JSON.stringify([[s.id,s.createdAt,s.startedAt],[c.id,c.createdAt,c.startedAt],'hario-switch','grind','low-sweetness'])
 async function entry(result='better',aroma='preserved'){
  const facts={version:7,source:'user_reported',pair,confirmed:true,result,aroma,recordedAt:c.createdAt+1,answers:{sourceGoalConfirmed:true,samePreparationConfirmed:true}}
@@ -115,7 +115,7 @@ it('preserves mixed active V1–V7 bytes through restore planning and retry',asy
  expect((await planTemperatureOutcomeRestore(full,full,section,crypto,map)).writes).toEqual([])
 })
 
-it('isolates V7 from every recommendation and refuses stale restore plans',async()=>{
+it('isolates V7 from other methods and blocks missing lot and refuses stale restore plans',async()=>{
  const {prepareTemperatureMemory}=await import('./temperatureOutcomeMemory')
  const item=await entry(),map=snapshot(),full=new Map(map).set(key,item.raw)
  const repeat=cup('repeat',23,c.createdAt+181000)
@@ -123,7 +123,7 @@ it('isolates V7 from every recommendation and refuses stale restore plans',async
  full.set(LOGS,JSON.stringify([repeat,c,s]))
  for(const method of ['v60','hario-switch','moccamaster'] as const){
   for(const goal of ['low-sweetness','too-strong'] as const)
-   expect(prepareTemperatureMemory({...repeat,method},goal,{},full).kind).toBe('none')
+   expect(prepareTemperatureMemory({...repeat,method},goal,{},full).kind).toBe(method==='hario-switch'&&goal==='low-sweetness'?'blocked':'none')
  }
  const section={version:1 as const,active:[item],archived:[],recovery:[]}
  const plan=await planTemperatureOutcomeRestore(map,map,section,crypto,map)
@@ -131,4 +131,61 @@ it('isolates V7 from every recommendation and refuses stale restore plans',async
  const store={get length(){return map.size},key:(i:number)=>[...map.keys()][i]??null,getItem:(k:string)=>map.get(k)??null,setItem:()=>{throw Error('unexpected write')}}
  expect(commitTemperatureOutcomeRestore(plan,store)).toMatchObject({ok:false,written:0})
  expect(map.has(key)).toBe(false)
+})
+
+import {saveSwitchSweetness} from './switchSweetnessStorage'
+import {prepareTemperatureMemory,verifyTemperatureMemory,temperatureMemoryStillCurrent} from './temperatureOutcomeMemory'
+afterEach(()=>vi.unstubAllGlobals())
+function writer(){
+ const data=snapshot()
+ const set=vi.fn((k:string,v:string)=>data.set(k,v))
+ vi.stubGlobal('localStorage',{get length(){return data.size},key:(i:number)=>[...data.keys()][i]??null,getItem:(k:string)=>data.get(k)??null,setItem:set})
+ vi.stubGlobal('navigator',{locks:{request:async(_:unknown,_opts:unknown,fn:(lock:unknown)=>unknown)=>fn({})}})
+ return {data,set,request:{pair,result:'better' as const,aroma:'preserved' as const,stillCurrent:()=>true}}
+}
+it.each(['better','same','unknown','worse'] as const)('stores %s once and never overwrites a different assessment',async result=>{
+ const f=writer(),request={...f.request,result}
+ expect(await saveSwitchSweetness(request)).toBe('saved')
+ const saved=new Map(f.data)
+ expect(await classifyOutcomeEntry({key,raw:saved.get(key)!},saved,crypto)).toBe('active')
+ expect(await saveSwitchSweetness(request)).toBe('saved')
+ expect(await saveSwitchSweetness({...request,aroma:'lost'})).toBe('conflict')
+ expect(f.data).toEqual(saved)
+ expect(f.set).toHaveBeenCalledTimes(1)
+})
+it('rejects changed bytes while hashing and does not claim a refused write',async()=>{
+ const {request,data,set}=writer()
+ const pending=saveSwitchSweetness(request)
+ data.delete(link)
+ expect(await pending).toBe('stale')
+ expect(set).not.toHaveBeenCalled()
+ data.set(link,snapshot().get(link)!)
+ set.mockImplementation(()=>{throw Error('quota')})
+ expect(await saveSwitchSweetness(request)).toBe('uncertain')
+ expect(data).toEqual(snapshot())
+})
+it('requires verified positive evidence, exact current context and no competing verdict',async()=>{
+ const {data:map,request}=writer(),n=cup('n',23,Date.now()+181000)
+ map.set(LOGS,JSON.stringify([n,c,s])).set(sourceKey(n.recipeId!),JSON.stringify([s.id,s.createdAt,'repeat']))
+ map.set('brewmate.beans.v1',JSON.stringify([{id:s.beanId,roastDate:s.beanRoastDate}]))
+ const read=()=>prepareTemperatureMemory(n,'low-sweetness',{},new Map(map))
+ for(const [result,aroma] of [['same','preserved'],['unknown','preserved'],['worse','preserved'],['better','lost'],['better','unknown']]){
+  map.set(key,(await entry(result,aroma)).raw)
+  expect(read().kind).toBe('blocked')
+ }
+ map.set(key,(await entry()).raw)
+ const candidate=read()
+ if(candidate.kind!=='candidate')throw Error(candidate.kind)
+ expect(await verifyTemperatureMemory(candidate,crypto)).toBe(true)
+ expect(temperatureMemoryStillCurrent(candidate,n,'low-sweetness',{},map)).toBe(true)
+ const a=cup('other-source',23,c.createdAt+181000)
+ const b=cup('other-child',23,a.createdAt+181000,{grind:c.grind})
+ map.set(LOGS,JSON.stringify([n,b,a,c,s])).set(sourceKey(b.recipeId!),JSON.stringify([a.id,a.createdAt]))
+ expect(await saveSwitchSweetness({...request,pair:{...pair,source:anchor(a),child:anchor(b)},result:'worse'})).toBe('saved')
+ expect(read().kind).toBe('conflict')
+ map.set(DELETED,JSON.stringify({[a.id]:b.createdAt+1}))
+ expect(read().kind).toBe('candidate')
+ map.delete(GRINDER)
+ expect(temperatureMemoryStillCurrent(candidate,n,'low-sweetness',{},map)).toBe(false)
+ expect(read().kind).toBe('blocked')
 })

@@ -1,4 +1,4 @@
-import {parseSwitchSweetnessOutcome,verifySwitchSweetnessOutcome} from './switchSweetnessOutcome'
+import {switchSweetnessCanonical,type SwitchSweetnessOutcome,parseSwitchSweetnessOutcome,verifySwitchSweetnessOutcome} from './switchSweetnessOutcome'
 import { parseBackupJson, MAX_BACKUP_FILE_BYTES } from '../backup'
 import { readPersonalBackup, planPersonalRestore } from '../backupPersonal'
 import { readObservationImport } from './backupObservations'
@@ -95,6 +95,9 @@ function parents(snapshot:Snapshot):Parents {
   // Never infer a usable grinder from a malformed projection.
   const grinder=object(profile)&&stableJson(profile)===stableJson(normalized)?normalized.grinder:undefined
   return {logs,deleted:deleted as Record<string,number>,grinder}
+}
+export function switchSweetnessProof(facts:Omit<SwitchSweetnessOutcome,'witness'>,key:string,snapshot:Snapshot){
+  return switchSweetnessCanonical(facts,key,snapshot,parents(snapshot))
 }
 const covered=(p:Parents,a:TemperatureOutcome['pair']['source'])=>Object.hasOwn(p.deleted,a.logId)&&p.deleted[a.logId]>=a.createdAt
 function archiveTombstoneProof(entry:RawEntry,snapshot:Snapshot):boolean{
