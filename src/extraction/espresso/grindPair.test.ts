@@ -122,3 +122,12 @@ it('reports only the user verdict by the chosen goal without causality or numeri
     expect(msg).not.toMatch(/\d/)
   }
 })
+
+it('requires a personal grinder name even with matching physical profile IDs',()=>{
+  const grinder={...context.grind.grinder,label:'eureka-drogheria'}
+  const a={...base,context:ctx({},'5.1',{grinder})}
+  const b=child({}, {},'5.2',{grinder})
+  expect(recordedGrindPairState(a,b)).toEqual({kind:'incomplete'})
+  expect(recordedGrindPairState(a,child())).toEqual({kind:'changed-conditions'})
+  expect(recordedGrindPairState(base,child())).toEqual({kind:'ready'})
+})

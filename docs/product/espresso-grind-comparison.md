@@ -1,10 +1,9 @@
-# Espresso R8 — temporary grind comparison of two recorded cups
+# Espresso R9-B — manual grind comparison and optional repeat
 
-This is a transient manual comparison of two already recorded espresso shots
-where the user changed only the recorded grind setting. It writes nothing:
-no journal version, no goal observation, no outcome, no backup format and no
-recipe. The existing V4 `onlyOutputChanged` schema and the R5–R7 goal repeat
-flow stay unchanged; a grind pair must never be stored as an output-only pair.
+Compare two recorded espresso shots where only the grind setting changed.
+The comparison stays temporary until explicit save. The existing V4
+`onlyOutputChanged` schema and the R5–R7 goal repeat flow stay unchanged.
+Never store a grind pair as an output-only pair.
 
 Eligibility is strict: both shots must precede in time, have complete and
 identified context, the same lot/roast date, water snapshot, physical grinder
@@ -52,9 +51,21 @@ memory, or change a recipe. The R8 comparison remains transient.
   verdict and preserved quality. No evidence is promoted to a new recipe or
   personal learning. Read-only MCP accepts the new envelopes but exposes only
   the existing filter projection.
-- Before any future writer, R9-A must be an accepted rollback reader floor.
+- R9-A (9659ba2a47b5bcb08f7ae7fc1b5992dd8ff271cd) is the rollback floor.
   A pre-R9 client rejects the new envelopes before changing existing bytes;
   do not roll writer-enabled deployments back below the accepted floor.
 
-STOP before enabling a grind-observation writer or recommendation. R9-B needs
-a separate product decision and an explicitly gated writer/learning test.
+## R9-B writer and repeat (checkpoint only)
+
+Both comparison and save require the same physical profile with a personal
+name. Matching catalogue labels alone are insufficient. Explicit save can
+record any verdict, including an unknown result. Skipping writes nothing.
+
+Only a better result with the protected quality preserved or explicitly
+none can support a repeat. A conflicting target, loss, uncertainty or
+non-improvement in the same context, goal, protected quality and equivalent
+baseline setting blocks that repeat. Check live profiles before opening the
+confirmation and recheck the journal and profiles before applying the plan.
+A mismatch calls for a control shot. The user must confirm the conditions
+and explicitly take the tested setting into a plan. New measurements remain
+empty until entered.
