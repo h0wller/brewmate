@@ -1,6 +1,7 @@
 import {stableJson} from '../../sync/merge'
 import {parseActualSetting} from '../../grind/setting'
 import {getGrinderScale} from '../../grinders/presets'
+import {sameGrinderProfile} from '../../grinders/grind'
 import {completeShotContext} from './shotOutcome'
 import {preserveChoices,type GoalVerdict,type PairGoal,type PreserveChoice,type PreservedResult} from './goalPair'
 import type {EspressoShotV1} from './shotJournal'
@@ -30,6 +31,8 @@ function validGrindPair(source:EspressoShotV1,child:EspressoShotV1){
   if(source.doseG!==child.doseG||source.beverageG!==child.beverageG)return false
   if(stableJson(withoutSetting(source))!==stableJson(withoutSetting(child)))return false
   const grinder=source.context!.grind!.grinder
+  // Durable observations need an identified physical profile, not only a catalogue label or an unknown model ID.
+  if(!sameGrinderProfile(grinder,child.context!.grind!.grinder))return false
   const scale=getGrinderScale(grinder.id)
   const before=parseActualSetting(source.context!.grind!.setting,scale)
   const after=parseActualSetting(child.context!.grind!.setting,scale)

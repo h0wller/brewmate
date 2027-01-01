@@ -4,14 +4,15 @@ import {parseBagBackup} from '../../bagBackup'
 import {appendGoalObservation,appendOutcome,appendShot,mergeShotJournals,readJournal,type EspressoShotV1} from './shotJournal'
 import {parseEspressoBackup,wrapEspressoBackup} from './shotBackup'
 import {planEspressoRestore} from './shotJournalStorage'
+import {withJournalMutation} from '../../journalMutation'
 
 const grinder={id:'eureka-drogheria',label:'Моя',profileId:'01234567-1234-4321-8123-456789abcdef'}
 const context={version:1 as const,lot:{id:'lot',name:'Тест',createdAt:1,roastDate:'2025-02-01'},
   water:{id:'water',name:'Вода',gh:70},machine:'M',basket:'B',temperatureC:92,pressureBar:9,
   grind:{grinder,setting:'5.1'}}
-const source:EspressoShotV1={id:'source',recordedAt:100,source:'user_reported',doseG:18,beverageG:36,seconds:28,tdsPercent:9,context}
-const child:EspressoShotV1={...source,id:'child',recordedAt:200,seconds:26,tdsPercent:9.5,
-  context:{...context,grind:{...context.grind,setting:'5.2'}}}
+const source={id:'source',recordedAt:100,source:'user_reported',doseG:18,beverageG:36,seconds:28,tdsPercent:9,context} satisfies EspressoShotV1
+const child={...source,id:'child',recordedAt:200,seconds:26,tdsPercent:9.5,
+  context:{...context,grind:{...context.grind,setting:'5.2'}}} satisfies EspressoShotV1
 const other:EspressoShotV1={...source,id:'other',recordedAt:250,beverageG:34}
 const trial:EspressoShotV1={...source,id:'trial',recordedAt:300,beverageG:37,seconds:null,tdsPercent:null,
   trialOf:{contract:'espresso-output-v1',shotId:'source',recordedAt:100,expectedOutputG:37.8}}
@@ -68,7 +69,7 @@ describe('V5 grind comparison reader (no writer in this checkpoint)',()=>{
       const equal={...child,context:{...child.context,grind:{...child.context.grind,setting:spelling}}}
       expect(()=>readJournal(wire([{...grindEntry,pair:stableJson([source,equal])}],[source,equal]))).toThrow()
     }
-    const zp6={...grinder,id:'1zpresso-zp6',label:'ZP6'}
+    const zp6={...grinder,id:'1zpresso-zp6',label:'Моя ZP6'}
     const dialSource={...source,context:{...context,grind:{grinder:zp6,setting:'1-4-5'}}}
     const dialEqual={...child,context:{...child.context,grind:{grinder:zp6,setting:'135'}}}
     expect(()=>readJournal(wire([{...grindEntry,sourceId:'source',pair:stableJson([dialSource,dialEqual])}],[dialSource,dialEqual]))).toThrow()
@@ -78,8 +79,14 @@ describe('V5 grind comparison reader (no writer in this checkpoint)',()=>{
     const unknownSource={...source,context:{...context,grind:{grinder:unknownGrinder,setting:'5.1'}}}
     const unknownEqual={...child,context:{...child.context,grind:{...child.context.grind,grinder:unknownGrinder,setting:'5,1'}}}
     expect(()=>readJournal(wire([{...grindEntry,pair:stableJson([unknownSource,unknownEqual])}],[unknownSource,unknownEqual]))).toThrow()
+    const unknownDifferent={...unknownEqual,context:{...unknownEqual.context,grind:{...unknownEqual.context.grind,setting:'5.2'}}}
+    expect.soft(()=>readJournal(wire([{...grindEntry,pair:stableJson([unknownSource,unknownDifferent])}],[unknownSource,unknownDifferent]))).toThrow()
+    const defaultGrinder={...grinder,label:'Eureka Drogheria MCD4'}
+    const defaultSource={...source,context:{...context,grind:{grinder:defaultGrinder,setting:'5.1'}}}
+    const defaultChild={...child,context:{...context,grind:{grinder:defaultGrinder,setting:'5.2'}}}
+    expect.soft(()=>readJournal(wire([{...grindEntry,pair:stableJson([defaultSource,defaultChild])}],[defaultSource,defaultChild]))).toThrow()
 
-    const variant=(patch:(c:EspressoShotV1)=>EspressoShotV1)=>{
+    const variant=(patch:(c:typeof child)=>EspressoShotV1)=>{
       const next=patch(child)
       return wire([{...grindEntry,pair:stableJson([source,next])}],[source,next])
     }
@@ -163,9 +170,9 @@ describe('V5 grind comparison reader (no writer in this checkpoint)',()=>{
     expect(readJournal(together).grindObservations).toHaveLength(2)
   })
 
-  it('restore planning rejects conflicts/invalid data and preserves bytes on write refusal',()=>{
+  it('restore planning rejects conflicts/invalid data and preserves bytes on write refusal',async()=>{
     const saved=wire()
-    let raw=saved
+    let raw:string|null=saved
     const storage={getItem:vi.fn(()=>raw),setItem:vi.fn((_key:string,value:string)=>{raw=value}),removeItem:vi.fn(()=>{raw=null})}
     expect(planEspressoRestore(saved,null,storage)).toBeNull()
     expect(planEspressoRestore(saved,saved,storage)).toBeNull()
@@ -181,11 +188,19 @@ describe('V5 grind comparison reader (no writer in this checkpoint)',()=>{
 
     const extra=wire([grindEntry,{...grindEntry,goal:'dry',preserve:'sweetness',verdict:'same',preserved:'unknown'}])
     const failing={getItem:vi.fn(()=>raw),setItem:vi.fn(()=>{throw Error('synthetic quota')}),removeItem:vi.fn()}
-    const commit=planEspressoRestore(saved,extra,failing)
-    expect(typeof commit).toBe('function')
-    expect(commit?.()).toBe(false)
-    expect(raw).toBe(saved)
-    expect(failing.removeItem).not.toHaveBeenCalled()
+    // Exercise the real commit path under the shared lock, not the missing-lock refusal.
+    vi.stubGlobal('navigator',{locks:{request:(_name:string,_opts:unknown,run:(lock:unknown)=>unknown)=>Promise.resolve(run({name:'test-lock'}))}})
+    try{
+      const commit=planEspressoRestore(saved,extra,failing)
+      expect(typeof commit).toBe('function')
+      expect(await withJournalMutation(()=>commit?.())).toBe(false)
+      expect(failing.setItem).toHaveBeenCalledTimes(1)
+      expect(raw).toBe(saved)
+      expect(failing.removeItem).not.toHaveBeenCalled()
+      const accept=planEspressoRestore(saved,extra,storage)
+      expect(await withJournalMutation(()=>accept?.())).toBe(true)
+      expect(readJournal(raw).grindObservations).toHaveLength(2)
+    }finally{vi.unstubAllGlobals()}
   })
 
   it('stores V5 journals only in new strict V7/V8 envelopes and rejects them in legacy V5/V6',()=>{

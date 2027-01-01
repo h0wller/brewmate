@@ -104,12 +104,13 @@ function SavedGrindObservations({entries,shots}:{entries:GrindObservation[];shot
     <h3>Сохранённые наблюдения по помолу</h3>
     <ul>{entries.map(entry=>{
       const source=shots.find(shot=>shot.id===entry.sourceId)!
+      const child=shots.find(shot=>shot.id===entry.childId)!
       const goal=pairGoals.find(([value])=>value===entry.goal)![1]
       const verdict={better:'Лучше',same:'Так же',worse:'Хуже',unknown:'Не знаю'}[entry.verdict]
       const preserved=entry.preserved===null?null:entry.preserved==='unknown'?'Не знаю':entry.preserve==='strength'
         ?entry.preserved==='preserved'?'Сохранилась':'Изменилась'
         :entry.preserved==='preserved'?'Сохранилось':'Ухудшилось'
-      return <li key={grindObservationKey(entry)}>Исходная: {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Изменён только помол. {goal}: {verdict}.{preserved&&<> {preserveLabels[entry.preserve]}: {preserved}.</>}</li>
+      return <li key={grindObservationKey(entry)}>Исходная: {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Изменён только помол: {source.context?.grind?.setting} → {child.context?.grind?.setting}. {goal}: {verdict}.{preserved&&<> {preserveLabels[entry.preserve]}: {preserved}.</>}</li>
     })}</ul>
     <p>Это наблюдение по ручной паре, не доказательство причины и не новый рецепт.</p>
   </section>
