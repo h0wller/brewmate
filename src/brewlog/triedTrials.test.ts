@@ -337,3 +337,15 @@ it('sweetness compares only an exact +1°C linked V60 after fresh explicit condi
   localStorage.removeItem(key)
   expect(check()).toBeUndefined()
 })
+
+
+it('finds an earlier completed cup despite equivalent division spelling', () => {
+  const profile={...grinder,id:'eureka-drogheria'}
+  const root=recorded({...base,grind:{grinder:profile,setting:'6.1'}})
+  const b=brewed(root,'b',14.3)
+  const next=makeTrial(repeatPlanFromLog(b)!,15,'p',0,'doseG')!
+  const equivalent={...next,grind:{...next.grind,setting:'6,10'}}
+  expect(triedCups(equivalent,b,[root,b])).toEqual([root])
+  for(const setting of ['6.2','6.1 мкм','≈6.1'])
+    expect(triedCups({...next,grind:{...next.grind,setting}},b,[root,b])).toEqual([])
+})

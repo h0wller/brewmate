@@ -130,3 +130,14 @@ it('does not prefer a variant with as many explicit rejections as repeat votes',
   expect(result.mixedVotes).toBe(true)
   expect(result.choices?.map(choice=>choice.log.id)).toEqual([liked.id])
 })
+
+
+it('groups numerical spelling equivalents without inventing a grind axis', () => {
+  const profile={...grinder,id:'eureka-drogheria'}
+  const root={...base,grind:{grinder:profile,setting:'6.1'}}
+  const first=trial(2,{grind:{grinder:profile,setting:'6,10'}})
+  const second=trial(3,{grind:{grinder:profile,setting:'6.2'}})
+  const repeat=trial(4,{grind:{grinder:profile,setting:'6.20'}})
+  expect(selectSeries(root,[root,first,second,repeat])).toMatchObject({field:'grind',groups:[{value:'6.1',repeats:1,cups:[{},{}]},{value:'6.2',repeats:2,cups:[{},{}]}]})
+  expect(selectSeries(root,[root,first])?.field).toBeUndefined()
+})
