@@ -419,7 +419,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusR
               <label>{label}
                 <input className="select" name={name} type="text" inputMode="decimal" maxLength={24}
                   ref={name === 'dryDose' ? doseInput : massInput}
-                  aria-describedby={name === 'dryDose' && suggestedDose && doseOverride === null ? title + '-dose' : undefined}
+                  aria-describedby={name === 'dryDose' ? title + '-dose-meaning' + (suggestedDose && doseOverride === null ? ' ' + title + '-dose' : '') : undefined}
                   placeholder={name === 'dryDose' && planUnconfirmed ? `По плану: ${suggestedDose.replace('.', ',')} г` : undefined}
                   value={name === 'dryDose' ? dryDose : values[name]}
                   onChange={event => {
@@ -431,6 +431,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusR
               </label>
             </div>)}
           </div>
+          <p className="small extraction-dose-note" id={title + '-dose-meaning'}>Это масса сухого молотого кофе после подготовки, попавшего в заварочное устройство, а не расход из пачки.</p>
           {suggestedDose && doseOverride === null &&
             <p className="small extraction-dose-note" id={title + '-dose'}>{planUnconfirmed
               ? 'Доза по плану, не измеренная. Введите фактическую дозу или подтвердите плановую после ввода массы.'

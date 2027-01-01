@@ -144,6 +144,7 @@ for (const width of [320, 390]) {
     await page.getByRole('combobox', { name: 'Замер первой чашки', exact: true })
       .selectOption({ label: 'Замер 2 · 8,11% · DiFluid R2, Bluetooth' })
     const table = page.getByRole('table', { name: 'Сохранённые измерения чашек' })
+    await expect(page.getByText(/Фактическая доза — масса сухого кофе после подготовки.*не расход из пачки/)).toBeVisible()
     await table.scrollIntoViewIfNeeded()
     await table.screenshot({ path: info.outputPath(`comparison-${width}.png`) })
     const geometry = await splitValues(table)

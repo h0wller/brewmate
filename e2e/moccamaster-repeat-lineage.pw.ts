@@ -326,11 +326,13 @@ for (const method of ['moccamaster','v60'] as const) test(`mass-only reader · $
  expect(await raw(page)).toEqual(before)
 })
 
-for(const [method,width] of [['moccamaster',390],['v60',320]] as const) test(`save actual mass without TDS · ${method}`,async({page})=>{
+for(const method of ['moccamaster','v60'] as const) for(const width of [320,390]) test(`save actual mass without TDS · ${method} · ${width}px`,async({page},info)=>{
+  test.setTimeout(30_000)
   const {s}=await sourceCup(page,method,width,undefined,method==='moccamaster'?{doseG:57,waterG:1000,steps:[{duration:300,pourTo:1000}]}:undefined)
   const grams=method==='moccamaster'?55:14
   const beverage=method==='moccamaster'?900:220
   const before=await raw(page)
+  const bagBefore=await page.evaluate(()=>localStorage.getItem('brewmate.bag-ledger.v1'))
   const disclosure=page.getByText('Измерения TDS и EY',{exact:true});if(await disclosure.isVisible())await disclosure.click()
   const add=page.getByRole('button',{name:'Добавить замер',exact:true});if(await add.isVisible())await add.click()
   const ey=page.getByText(/^Рассчитать EY/);if(await ey.isVisible())await ey.click()
@@ -338,7 +340,12 @@ for(const [method,width] of [['moccamaster',390],['v60',320]] as const) test(`sa
   const mass=page.getByLabel('Масса напитка без тары, г (необязательно)',{exact:true})
   const tds=page.getByLabel('TDS напитка, %',{exact:true})
   const save=page.getByRole('button',{name:'Сохранить замер',exact:true})
+  await expect(dose).toHaveAccessibleDescription(/сухого молотого кофе.*после подготовки.*не расход из пачки/i)
   await dose.fill(String(grams))
+  await expect(dose).toHaveAccessibleDescription(/сухого молотого кофе.*после подготовки.*не расход из пачки/i)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBe(0)
+  await dose.scrollIntoViewIfNeeded()
+  await page.screenshot({path:info.outputPath('dose-form.png')})
   await mass.fill(String(beverage))
   // Invalid nonempty TDS must not silently become a mass-only observation.
   await tds.fill('0');await save.click()
@@ -361,6 +368,13 @@ for(const [method,width] of [['moccamaster',390],['v60',320]] as const) test(`sa
   const dialog=page.getByRole('dialog',{name:'Какую дозу взять для повтора?'})
   await expect(dialog.getByRole('button',{name:'Фактическая доза: '+grams+' г',exact:true})).toBeVisible()
   expect(await raw(page)).toEqual(saved)
+  await expect(dialog).toContainText('не расход из пачки')
+  const rect=await dialog.boundingBox();expect(rect).not.toBeNull();expect(rect!.x).toBeGreaterThanOrEqual(0);expect(rect!.x+rect!.width).toBeLessThanOrEqual(width)
+  await dialog.screenshot({path:info.outputPath('dose-dialog.png')})
+  await dialog.getByRole('button',{name:'Отмена',exact:true}).click()
+  expect(await raw(page)).toEqual(saved)
+  expect(await page.evaluate(()=>localStorage.getItem('brewmate.bag-ledger.v1'))).toBe(bagBefore)
+  await create(page).click()
   await dialog.getByRole('button',{name:'Фактическая доза: '+grams+' г',exact:true}).click()
   await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
   const after=await raw(page)
@@ -368,6 +382,7 @@ for(const [method,width] of [['moccamaster',390],['v60',320]] as const) test(`sa
   expect(r.doseG).toBe(grams);expect(r.waterG).toBe(s.waterG)
   expect(after['brewmate.logs.v1']).toBe(saved['brewmate.logs.v1'])
   expect(after['brewmate.extraction-records.v1']).toBe(saved['brewmate.extraction-records.v1'])
+  expect(await page.evaluate(()=>localStorage.getItem('brewmate.bag-ledger.v1'))).toBe(bagBefore)
 })
 
 test('mass-only actual dose is not treated as plan when Enso suggests less strength',async({page})=>{
