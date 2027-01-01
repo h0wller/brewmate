@@ -1,3 +1,4 @@
+import {sameGrinderProfile} from '../../grinders/grind'
 import {stableJson} from '../../sync/merge'
 import {parseActualSetting} from '../../grind/setting'
 import {getGrinderScale} from '../../grinders/presets'
@@ -14,7 +15,7 @@ const preserveNames:Record<PreserveChoice,string> = {
   strength:'крепость на вкус',
 }
 
-// Transient comparison of two recorded shots where only the recorded grind
+// Eligibility check of two recorded shots where only the recorded grind
 // setting changed. Never writes journal/outcome observations or a recipe.
 export type GrindPairState =
   |{kind:'pick'}
@@ -39,6 +40,7 @@ export function recordedGrindPairState(source:EspressoShotV1|null,child:Espresso
   // Same lot, water, physical grinder/profile, machine, basket, temperature,
   // pressure and dose; only the recorded grind setting may differ.
   if(source.doseG!==child.doseG||stableJson(withoutSetting(source))!==stableJson(withoutSetting(child)))return {kind:'changed-conditions'}
+  if(!sameGrinderProfile(source.context!.grind!.grinder,child.context!.grind!.grinder))return {kind:'incomplete'}
   const scale=getGrinderScale(source.context!.grind!.grinder.id)
   const before=parseActualSetting(source.context!.grind!.setting,scale)
   const after=parseActualSetting(child.context!.grind!.setting,scale)
@@ -51,7 +53,7 @@ export function recordedGrindPairState(source:EspressoShotV1|null,child:Espresso
 export function grindPairMessage(state:GrindPairState):string {
   if(state.kind==='pick')return 'Выбери более раннюю исходную чашку.'
   if(state.kind==='order')return 'Исходная чашка должна быть записана раньше сравниваемой.'
-  if(state.kind==='incomplete')return 'Нужны подтверждённые условия обеих чашек: известная физическая кофемолка с настройкой, лот, вода, машина, корзина, температура и давление.'
+  if(state.kind==='incomplete')return 'Нужны подтверждённые условия обеих чашек: известная физическая кофемолка с настройкой, лот, вода, машина, корзина, температура и давление. Дай профилю кофемолки личное имя. Одного названия модели недостаточно.'
   if(state.kind==='changed-conditions')return 'Условия различаются: другой лот, вода, физическая кофемолка, машина, корзина, температура, давление или доза. Это не проба одного помола.'
   if(state.kind==='same-setting')return 'Настройка помола не изменилась — это не проба помола.'
   if(state.kind==='changed-output')return 'Вместе с помолом изменился выход — это две переменные, не проба одного помола. Для пробы одного помола нужен одинаковый фактический выход.'

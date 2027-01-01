@@ -1,9 +1,10 @@
+import {grindRepeats,verifyGrindRepeat,sameBaseline} from './grindRepeat'
 import {describe,expect,it,vi} from 'vitest'
 import {stableJson} from '../../sync/merge'
 import {parseBagBackup} from '../../bagBackup'
 import {appendGoalObservation,appendOutcome,appendShot,mergeShotJournals,readJournal,type EspressoShotV1} from './shotJournal'
 import {parseEspressoBackup,wrapEspressoBackup} from './shotBackup'
-import {planEspressoRestore} from './shotJournalStorage'
+import {saveGrindObservation,planEspressoRestore} from './shotJournalStorage'
 import {withJournalMutation} from '../../journalMutation'
 
 const grinder={id:'eureka-drogheria',label:'Моя',profileId:'01234567-1234-4321-8123-456789abcdef'}
@@ -27,7 +28,7 @@ const core=JSON.stringify({app:'brewmate',version:1,logs:[],recipes:[],beans:[],
 const app='brewmate-measurements-backup'
 const ledger=JSON.stringify([{kind:'open',bag:'A',bean:'lot',initialMg:20000},{kind:'espresso',bag:'A',revision:0,shotId:'source',recordedAt:100,bean:'lot',lotCreatedAt:1,actualMg:18000}])
 
-describe('V5 grind comparison reader (no writer in this checkpoint)',()=>{
+describe('V5 grind comparison reader',()=>{
   it('accepts V5 and keeps legacy shots, sharp outcomes and V4 goal observations exact',()=>{
     const raw=wire([grindEntry],[source,child,other,trial],{goals:[goalEntry],outcomes:[sharp]})
     const result=readJournal(raw)
@@ -254,3 +255,77 @@ describe('V5 grind comparison reader (no writer in this checkpoint)',()=>{
 function recordedGrind(raw:string){
   return readJournal(raw).grindObservations.length===1
 }
+
+it('writes one validated grind verdict under both gates, retains exact retries and fails closed',async()=>{
+  let raw=v4([goalEntry],[source,child,other]),busy=false,quota=false
+  const setItem=vi.fn((_key:string,value:string)=>{if(quota)throw Error('quota');raw=value})
+  vi.stubGlobal('localStorage',{getItem:()=>raw,setItem})
+  vi.stubGlobal('navigator',{locks:{request:async(_name:string,_opts:unknown,run:(lock:unknown)=>unknown)=>run(busy?null:{})}})
+  try{
+    const save=()=>saveGrindObservation(grindEntry,()=>true)
+    busy=true
+    await expect(save()).rejects.toThrow()
+    busy=false
+    await expect(saveGrindObservation(grindEntry,()=>false)).rejects.toThrow()
+    for(const index of [0,1]){
+      const rows=[source,child];rows[index]={...rows[index],seconds:31}
+      raw=JSON.stringify({version:2,shots:rows})
+      await expect(save()).rejects.toThrow()
+    }
+    expect(setItem).not.toHaveBeenCalled()
+    raw=v4([goalEntry],[source,child,other]);quota=true
+    await expect(save()).rejects.toThrow()
+    expect(raw).toBe(v4([goalEntry],[source,child,other]))
+    quota=false;setItem.mockClear()
+    await save()
+    const saved=raw
+    await save()
+    await expect(saveGrindObservation({...grindEntry,verdict:'worse'},()=>true)).rejects.toThrow()
+    expect(setItem).toHaveBeenCalledTimes(1)
+    expect(raw).toBe(saved)
+    for(const bags of [undefined,ledger]){
+      const file=wrapEspressoBackup(core,saved,bags)
+      const parsed=parseEspressoBackup(file)
+      expect(parsed.espressoShots).toBe(saved)
+      expect(wrapEspressoBackup(core,mergeShotJournals(null,parsed.espressoShots)!,bags)).toBe(file)
+    }
+    for(const verdict of ['same','unknown','worse','better'] as const){
+      raw=v4([goalEntry],[source,child,other])
+      await saveGrindObservation({...grindEntry,verdict,preserved:'lost'},()=>true)
+      expect(readJournal(raw).grindObservations[0]).toEqual({...grindEntry,verdict,preserved:'lost'})
+    }
+  }finally{vi.unstubAllGlobals()}
+})
+
+it('repeats only a single compatible target, including comma spelling and explicit none',()=>{
+  expect(sameBaseline(source,'5,10')).toBe(true)
+  for(const invalid of ['','примерно 5.1','5.1 мкм','-5.1','5.2'])expect(sameBaseline(source,invalid)).toBe(false)
+  expect(()=>verifyGrindRepeat(wire(),grindEntry,'5,1',400)).not.toThrow()
+  expect(()=>verifyGrindRepeat(wire(),grindEntry,'5,2',400)).toThrow()
+  expect(()=>verifyGrindRepeat(wire(),grindEntry,'5,1',190)).toThrow()
+  expect(grindRepeats(readJournal(wire([{...grindEntry,preserve:'none',preserved:null}])),400).size).toBe(1)
+  const a={...source,id:'a',context:{...context,grind:{grinder,setting:'5,1'}}}
+  const b={...child,id:'b'}
+  const again={...grindEntry,sourceId:a.id,childId:b.id,pair:stableJson([a,b])}
+  for(const patch of [{verdict:'same'},{verdict:'worse'},{verdict:'unknown'},{preserved:'lost'},{preserved:'unknown'}]){
+    const raw=wire([grindEntry,{...again,...patch}],[source,child,a,b])
+    expect(grindRepeats(readJournal(raw),400).size).toBe(0)
+    expect(()=>verifyGrindRepeat(raw,grindEntry,'5.1',400)).toThrow()
+  }
+  const alt={...b,context:{...context,grind:{grinder,setting:'5.3'}}}
+  expect(grindRepeats(readJournal(wire([grindEntry,{...again,pair:stableJson([a,alt])}],[source,child,a,alt])),400).size).toBe(0)
+  for(const patch of [{goal:'dry'},{preserve:'pleasant'}]){
+    const raw=wire([grindEntry,{...again,...patch,verdict:'worse'}],[source,child,a,b])
+    expect(()=>verifyGrindRepeat(raw,grindEntry,'5.1',400)).not.toThrow()
+  }
+})
+
+it('retains V5 but rejects an impossible click count on either side of a repeat',()=>{
+  const clicks=(setting:string)=>({...context,grind:{grinder:{...grinder,id:'timemore-c3-esp'},setting}})
+  for(const [from,to] of [['24','91 кликов'],['24','25,5 клика'],['91','24'],['24,5','25']]){
+    const a={...source,context:clicks(from)},b={...child,context:clicks(to)}
+    const history=readJournal(wire([{...grindEntry,pair:stableJson([a,b])}],[a,b]))
+    expect(history.grindObservations).toHaveLength(1)
+    expect(grindRepeats(history,400).size).toBe(0)
+  }
+})

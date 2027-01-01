@@ -1,3 +1,5 @@
+import {GrindRepeat} from './GrindRepeat'
+import {grindRepeats} from './grindRepeat'
 import {BagEntry} from '../../BagEntry'
 import {formatReported as format,formatTrialTarget} from './format'
 import {ShotRepeat} from './ShotRepeat'
@@ -27,6 +29,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
   const id=useId(),[error,setError]=useState<string|null>(null)
   if(!state.unreadable&&!state.shots.length)return null
   const ordered=state.shots.slice().sort((a,b)=>b.recordedAt-a.recordedAt)
+  const grindIndex=grindRepeats(state,state.checkedAt)
   const goalRepeats=goalRepeatIndex(state,state.checkedAt)
   return <section className="espresso-journal" aria-labelledby={id+'-heading'}>
     <h2 id={id+'-heading'}>Эспрессо</h2>
@@ -64,9 +67,9 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
         {c?.lot&&<ShotBag key={JSON.stringify(shot)} shot={shot} beanName={c.lot.name}/>}
         {!shot.trialOf&&<SweetnessComparison current={shot} shots={ordered} label={shotLabel}/>}
         <SavedGoalObservations entries={state.goalObservations.filter(o=>o.childId===shot.id)} shots={ordered} repeats={goalRepeats}/>
-        <SavedGrindObservations entries={state.grindObservations.filter(o=>o.childId===shot.id)} shots={ordered}/>
+        <SavedGrindObservations repeats={grindIndex} entries={state.grindObservations.filter(o=>o.childId===shot.id)} shots={ordered}/>
         <GoalComparison current={shot} shots={ordered} label={shotLabel} refresh={state.refresh}/>
-        <GrindComparison current={shot} shots={ordered} label={shotLabel}/>
+        <GrindComparison refresh={state.refresh} current={shot} shots={ordered} label={shotLabel}/>
         <CoolingComparison/>
         {verdict&&<p>Цель — меньше резкости. Резкость {{less:'уменьшилась',same:'не изменилась',more:'усилилась'}[verdict.sharpness]}, приятные свойства {verdict.pleasant==='preserved'?'сохранились':'стали хуже'}.</p>}
         {source&&<p className="small">Проба исходной чашки {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Предложенный выход {formatTrialTarget(shot.trialOf!.expectedOutputG)} г. Связь не подтверждает одинаковые условия.</p>}
@@ -98,7 +101,7 @@ function ShotBag({shot,beanName}:{shot:EspressoShotV1;beanName:string}){
   </>
 }
 
-function SavedGrindObservations({entries,shots}:{entries:GrindObservation[];shots:EspressoShotV1[]}){
+function SavedGrindObservations({entries,shots,repeats}:{repeats:Set<string>;entries:GrindObservation[];shots:EspressoShotV1[]}){
   if(!entries.length)return null
   return <section aria-label="Сохранённые наблюдения по помолу" className="small">
     <h3>Сохранённые наблюдения по помолу</h3>
@@ -110,7 +113,11 @@ function SavedGrindObservations({entries,shots}:{entries:GrindObservation[];shot
       const preserved=entry.preserved===null?null:entry.preserved==='unknown'?'Не знаю':entry.preserve==='strength'
         ?entry.preserved==='preserved'?'Сохранилась':'Изменилась'
         :entry.preserved==='preserved'?'Сохранилось':'Ухудшилось'
-      return <li key={grindObservationKey(entry)}>Исходная: {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Изменён только помол: {source.context?.grind?.setting} → {child.context?.grind?.setting}. {goal}: {verdict}.{preserved&&<> {preserveLabels[entry.preserve]}: {preserved}.</>}</li>
+      return <li key={grindObservationKey(entry)}>Исходная: {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Изменён только помол: {source.context?.grind?.setting} → {child.context?.grind?.setting}. {goal}: {verdict}.{preserved&&<> {preserveLabels[entry.preserve]}: {preserved}.</>}
+        {repeats.has(grindObservationKey(entry))
+          ?<GrindRepeat key={entry.pair} entry={entry} source={source} child={child}/>
+          :<p>Нет однозначного улучшения. Повтори контрольную чашку без изменения помола и сравни вкус.</p>}
+      </li>
     })}</ul>
     <p>Это наблюдение по ручной паре, не доказательство причины и не новый рецепт.</p>
   </section>

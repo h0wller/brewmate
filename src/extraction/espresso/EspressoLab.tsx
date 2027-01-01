@@ -45,7 +45,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
   // Dryness is a comparison goal only. Keep the numerical review neutral.
   const dryPlan=plan?.goal==='dry'?plan:null
   const analysisMessage=dryPlan&&result?.kind==='goal'
-    ?`По замерам нельзя определить причину сухости. При похожей температуре сравни две чашки. Стало ли меньше сухости? Удалось ли ${preserveLabels[dryPlan.preserve].toLowerCase()}?`
+    ?`По замерам нельзя определить причину сухости. При похожей температуре сравни две чашки. Стало ли меньше сухости?`+(dryPlan.preserve==='none'?'':` Удалось ли ${preserveLabels[dryPlan.preserve].toLowerCase()}?`)
     :result?.kind==='trial'&&!ordinaryTrial
     ?selection?.kind==='blocked'?selection.message:memory.snapshot?.answer==='confirmed'
       ?'Условия отмечены сопоставимыми. Прошлая оценка не доказывает текущий вкус.'
