@@ -115,7 +115,10 @@ for(const mode of ['unknown','skip','lost','water','goal','profile','positive'])
       await yes.click()
       await button(page,'Подтверждаю условия').click()
       if(mode==='skip')await button(page,'Не сравнивать сейчас').click()
-      else if(mode==='unknown')await verdict.getByRole('button',{name:'Не знаю',exact:true}).click()
+      else if(mode==='unknown'){
+        await verdict.getByRole('button',{name:'Не знаю',exact:true}).click()
+        await panel(page).getByRole('group',{name:'Аромат по сравнению с исходной чашкой'}).getByRole('button',{name:'Не знаю',exact:true}).click()
+      }
       else{
         await verdict.getByRole('button',{name:'Больше',exact:true}).click()
         const aroma=panel(page).getByRole('group',{name:'Аромат по сравнению с исходной чашкой'})
@@ -136,7 +139,7 @@ for(const mode of ['unknown','skip','lost','water','goal','profile','positive'])
       }
     }
     expect(await raw(page)).toEqual(before)
-    if(mode!=='positive'){
+    if(mode==='skip'||mode==='water'||mode==='goal'){
       await expect(save).toHaveCount(0)
       return
     }
@@ -172,6 +175,12 @@ for(const mode of ['unknown','skip','lost','water','goal','profile','positive'])
     expect(n).toMatchObject({beanId:lot.id,waterSnapshot:water,grind:s.grind,doseG:23,waterG:383,tempC:93,steps:plan.steps})
     expect(baseline['brewmate.trial-source.v1.'+n.recipeId]).toBe(JSON.stringify([s.id,s.createdAt,'repeat']))
     const memory=panel(page).getByRole('region',{name:'Предыдущая сопоставимая проба Switch'})
+    if(mode!=='positive'){
+      await expect(memory.getByRole('button',{name:/Попробовать .*клик/})).toHaveCount(0)
+      await expect(memory.getByRole('button',{name:'Да, сопоставимы'})).toHaveCount(0)
+      expect(await raw(page)).toEqual(baseline)
+      return
+    }
     await expect(memory).toContainText(/сладост/i)
     await expect(memory).toContainText(/аромат/i)
     const apply=memory.getByRole('button',{name:/^Попробовать .*клик/})

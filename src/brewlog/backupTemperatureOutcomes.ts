@@ -1,3 +1,4 @@
+import {parseSwitchSweetnessOutcome,verifySwitchSweetnessOutcome} from './switchSweetnessOutcome'
 import { parseBackupJson, MAX_BACKUP_FILE_BYTES } from '../backup'
 import { readPersonalBackup, planPersonalRestore } from '../backupPersonal'
 import { readObservationImport } from './backupObservations'
@@ -75,7 +76,7 @@ export function protectedRecordFor(entry:RawEntry){
   const legacy=recordFor(entry)
   if(legacy)return legacy
   const envelope=parseStoredEnvelope(entry.raw)
-  const record=envelope&&(parseStrengthOutcome(envelope.recordRaw,entry.key)??parseMoccaOutcome(envelope.recordRaw,entry.key)??parseSwitchOutcome(envelope.recordRaw,entry.key)??parseSweetnessOutcome(envelope.recordRaw,entry.key))
+  const record=envelope&&(parseStrengthOutcome(envelope.recordRaw,entry.key)??parseMoccaOutcome(envelope.recordRaw,entry.key)??parseSwitchOutcome(envelope.recordRaw,entry.key)??parseSweetnessOutcome(envelope.recordRaw,entry.key)??parseSwitchSweetnessOutcome(envelope.recordRaw,entry.key))
   if(envelope&&record)return {...envelope,record}
 }
 type Parents={logs:BrewLog[];deleted:Record<string,number>;grinder:GrinderProfile['grinder']}
@@ -146,6 +147,7 @@ export async function classifyOutcomeEntry(entry:RawEntry,snapshot:Snapshot,subt
     const p=parents(snapshot),record=stored.record
     if(covered(p,record.pair.source)||covered(p,record.pair.child))return 'archived'
     if(stored.lifecycle==='dormant')return 'recovery'
+    if(record.version===7)return await verifySwitchSweetnessOutcome(record,entry.key,snapshot,p,subtle)?'active':'recovery'
     if(record.version===6)return await verifySweetnessOutcome(stored.recordRaw,entry.key,snapshot,subtle)?'active':'recovery'
     if(record.version===5)return await verifySwitchOutcome(stored.recordRaw,entry.key,snapshot,subtle)?'active':'recovery'
     if(record.version===4)return await verifyMoccaOutcome(stored.recordRaw,entry.key,snapshot,subtle)?'active':'recovery'

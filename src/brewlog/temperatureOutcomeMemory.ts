@@ -22,14 +22,14 @@ import { actualCupWater } from './actualWater'
 const PREFIX='brewmate.temperature-outcome.'
 const EXTRA=['brewmate.recipes.v1','brewmate.beans.v1','brewmate.water-profiles.v1']
 type StoredRecord=NonNullable<ReturnType<typeof protectedRecordFor>>
-type MemoryRecord=Exclude<StoredRecord['record'],{version:4|5}>
-const legacyEntry=(entry:{key:string;stored:StoredRecord|undefined}):entry is {key:string;stored:StoredRecord & {record:MemoryRecord}}=>!!entry.stored&&entry.stored.record.version!==4&&entry.stored.record.version!==5
+type MemoryRecord=Exclude<StoredRecord['record'],{version:4|5|7}>
+const legacyEntry=(entry:{key:string;stored:StoredRecord|undefined}):entry is {key:string;stored:StoredRecord & {record:MemoryRecord}}=>!!entry.stored&&entry.stored.record.version!==4&&entry.stored.record.version!==5&&entry.stored.record.version!==7
 const sameAnchor=(row:BrewLog,a:MemoryRecord['pair']['source'])=>row.id===a.logId&&row.createdAt===a.createdAt&&row.startedAt===a.startedAt
 const samePlan=(a:RepeatPlan,b:RepeatPlan)=>stableJson({...a,title:b.title})===stableJson(b)
 const none={kind:'none'} as const, blocked={kind:'blocked'} as const, conflict={kind:'conflict'} as const, waiting={kind:'waiting'} as const, otherGoal={kind:'other-goal'} as const
 const parse=(raw:string)=>{if(inspectRawJsonFidelity(raw)!=='ok')throw Error('Unconfirmed raw data');return JSON.parse(raw)}
 type OtherGoalProof={key:string;canonical:string;digest:string}
-type MemoryCandidate={kind:'candidate';otherGoalProofs:readonly OtherGoalProof[];snapshot:Snapshot;key:string;record:StoredRecord['record'];source:BrewLog;child:BrewLog;current:BrewLog;canonical:string;seen:string;operatorWitness:string}
+type MemoryCandidate={kind:'candidate';otherGoalProofs:readonly OtherGoalProof[];snapshot:Snapshot;key:string;record:Exclude<StoredRecord['record'],{version:7}>;source:BrewLog;child:BrewLog;current:BrewLog;canonical:string;seen:string;operatorWitness:string}
 export type TemperatureMemory=typeof none|typeof blocked|typeof conflict|typeof waiting|typeof otherGoal|MemoryCandidate
 
 /** Transient exact capture. Additional recipe/lot/profile bytes are used only
