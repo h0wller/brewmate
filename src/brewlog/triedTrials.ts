@@ -1,7 +1,7 @@
 import { hasHiddenGrindFieldsInObject, sameGrinderProfile } from '../grinders/grind'
 import type { BrewLog } from '../types'
 import { waterSnapshot } from '../water/profiles'
-import { sameSetting, sourceKey, trialSource } from './cupDecision'
+import { sameSettingOnProfile, sourceKey, trialSource } from './cupDecision'
 import { repeatPlanFromLog, type RepeatPlan } from './repeatPlan'
 import { sanitizeBrewLogProvenance } from './provenance'
 import { stableJson } from '../sync/merge'
@@ -121,7 +121,7 @@ function samePlan(next: RepeatPlan, cup: RepeatPlan) {
     stableJson(next.waterPlan) === stableJson(cup.waterPlan) &&
     next.doseG === cup.doseG && next.waterG === cup.waterG && next.tempC === cup.tempC &&
     sameGrinderProfile(next.grind?.grinder, cup.grind?.grinder) &&
-    !!next.grind?.setting && !!cup.grind?.setting && sameSetting(next.grind.setting, cup.grind.setting) &&
+    !!next.grind?.setting && !!cup.grind?.setting && sameSettingOnProfile(next.grind.setting, cup.grind.setting, next.grind.grinder, cup.grind.grinder) &&
     next.grind.size === cup.grind.size && stableJson(next.steps) === stableJson(cup.steps)
 }
 

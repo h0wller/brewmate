@@ -2,7 +2,7 @@ import type { BrewLog } from '../types'
 import { logForStorage } from './grindSource'
 import { readSnapshotGrind, sameGrinderProfile } from '../grinders/grind'
 import { waterSnapshot } from '../water/profiles'
-import { readDecision, sameSetting, trialSource, type Decision } from './cupDecision'
+import { readDecision, sameSettingOnProfile, trialSource, type Decision } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
 import { sameWaterRecord } from './waterTrial'
 
@@ -90,7 +90,7 @@ function compare(root: BrewLog, log: BrewLog): Field[] | string {
   const changes: Field[] = []
   if (root.doseG !== log.doseG) changes.push('doseG')
   if (root.tempC !== log.tempC) changes.push('tempC')
-  if (!sameSetting(root.grind!.setting!, log.grind!.setting!)) changes.push('grind')
+  if (!sameSettingOnProfile(root.grind!.setting!, log.grind!.setting!, root.grind?.grinder, log.grind?.grinder)) changes.push('grind')
   return changes
 }
 
@@ -132,7 +132,7 @@ export function selectSeries(log: BrewLog, history: BrewLog[], read?: (key: stri
   const groups: Group[] = []
   for (const cup of included) {
     const value = label(cup.log, field)
-    let group = groups.find(g => field === 'grind' ? sameSetting(g.value, value) : g.value === value)
+    let group = groups.find(g => field === 'grind' ? sameSettingOnProfile(g.value, value, g.cups[0].log.grind?.grinder, cup.log.grind?.grinder) : g.value === value)
     if (!group) {
       group = { value, cups: [], repeats: 0 }
       groups.push(group)
