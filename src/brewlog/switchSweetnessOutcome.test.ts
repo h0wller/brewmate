@@ -58,7 +58,7 @@ it('keeps damaged bytes recovery-only and rejects stale context and altered answ
  for(const k of [link,GRINDER])expect(await classifyOutcomeEntry(item,new Map(map).set(k,'null'),crypto)).toBe('recovery')
 })
 
-it('preserves mixed active V1–V7 bytes through restore planning and retry',async()=>{
+it('preserves mixed active V1–V8 bytes through restore planning and retry',async()=>{
  const {brewObservationKey}=await import('./brewObservation')
  const {freshOutcomeComparison,storedOutcomeRaw}=await import('./backupTemperatureOutcomes')
  const {planOutcomeSave}=await import('./temperatureOutcome')
@@ -107,10 +107,20 @@ it('preserves mixed active V1–V7 bytes through restore planning and retry',asy
   if(planned.kind!=='write')throw Error('fixture V'+v)
   items.push({key:planned.key,raw:v<=2?storedOutcomeRaw(planned.raw,'active'):JSON.stringify({version:1,lifecycle:'active',recordRaw:planned.raw})})
  }
+ const a=cup('source8',30,s.createdAt+8000000,{method:'moccamaster',waterG:500,tempC:0,steps:[{duration:300,pourTo:500}],durationS:300,startedAt:s.createdAt+7700000})
+ const b=cup('child8',31,a.createdAt+301000,{method:'moccamaster',waterG:500,tempC:0,steps:[{duration:300,pourTo:500}],durationS:300,startedAt:a.createdAt+1000})
+ const v8pair={source:anchor(a),child:anchor(b),method:'moccamaster',axis:'doseG',goal:'low-sweetness'}
+ const v8key='brewmate.temperature-outcome.v8.'+JSON.stringify([[a.id,a.createdAt,a.startedAt],[b.id,b.createdAt,b.startedAt],v8pair.method,v8pair.axis,v8pair.goal])
+ const v8facts={version:8,source:'user_reported',pair:v8pair,confirmed:true,result:'worse',aroma:'lost',recordedAt:b.createdAt+1,answers:attestation}
+ logs.push(a,b)
+ map.set(LOGS,JSON.stringify(logs)).set(sourceKey(b.recipeId!),JSON.stringify([a.id,a.createdAt]))
+ const v8canonical=stableJson(['moccamaster-sweetness-v8',v8key,v8facts,a,b,grinder,map.get(sourceKey(b.recipeId!)),null,null,null,null])
+ const v8raw=JSON.stringify({version:1,lifecycle:'active',recordRaw:JSON.stringify({...v8facts,witness:{algorithm:'SHA-256',schema:8,digest:await outcomeDigest(v8canonical,crypto)}})})
  const full=new Map(map)
  for(const item of items)full.set(item.key,item.raw)
+ full.set(v8key,v8raw)
  const section=await captureOutcomeSection(full,map,crypto)
- expect(section?.active).toEqual(items.slice(1).concat(items[0]))
+ expect(section?.active).toEqual(items.slice(1).concat(items[0],{key:v8key,raw:v8raw}))
  expect((await planTemperatureOutcomeRestore(map,map,section,crypto,map)).writes).toEqual(section!.active)
  expect((await planTemperatureOutcomeRestore(full,full,section,crypto,map)).writes).toEqual([])
 })
