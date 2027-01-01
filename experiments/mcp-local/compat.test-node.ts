@@ -9,6 +9,8 @@ import assert from 'node:assert/strict'
 import {loadSnapshot} from './snapshot'
 import {wrapBagBackup} from '../../src/bagBackup'
 import {parseEspressoBackup,wrapEspressoBackup} from '../../src/extraction/espresso/shotBackup'
+import {appendShot} from '../../src/extraction/espresso/shotJournal'
+import {stableJson} from '../../src/sync/merge'
 import {createBrewLogProvenance} from '../../src/brewlog/provenance'
 import {brewObservationKey} from '../../src/brewlog/brewObservation'
 import {repeatPlanFromLog} from '../../src/brewlog/repeatPlan'
@@ -49,9 +51,23 @@ async function wires(){
   const movement={kind:'espresso',bag:bag.bag,bean:bag.bean,revision:0,shotId:shot.id,
     recordedAt:shot.recordedAt,lotCreatedAt:core.beans[0].createdAt,actualMg:shot.doseG*1000}
   const v6=wrapEspressoBackup(v3,JSON.stringify({version:2,shots:[shot]}),JSON.stringify([bag,movement]))
-  return [JSON.stringify(core),v1,v2,v3,v4,v5,v6]
+  const lot={id:'bean',name:'Synthetic coffee',createdAt:a.createdAt,roastDate:'2026-12-01'}
+  const grindContext=(setting:string)=>({version:1,lot,water:{id:'w',name:'Water',gh:60,alkalinity:40,tds:100},
+    grind:{grinder,setting},machine:'DO_NOT_EXPOSE_GRIND',basket:'Basket',temperatureC:92,pressureBar:9})
+  const grindSource={id:'DO_NOT_EXPOSE_GRIND',recordedAt:100,source:'user_reported',doseG:18,beverageG:36,seconds:28,tdsPercent:9,context:grindContext('22')}
+  const grindChild={...grindSource,id:'GRIND_CHILD',recordedAt:200,seconds:26,tdsPercent:9.5,context:grindContext('23')}
+  const canonical=JSON.parse(appendShot(appendShot(null,grindSource),grindChild))
+  const grindEntry={version:1,sourceId:'DO_NOT_EXPOSE_GRIND',childId:'GRIND_CHILD',pair:stableJson(canonical.shots),
+    changed:'grind',goal:'sweetness',preserve:'strength',verdict:'better',preserved:'preserved',preparationAndTastingConfirmed:true}
+  const grindJournal=JSON.stringify({version:5,shots:canonical.shots,outcomes:[],goalObservations:[],grindObservations:[grindEntry]})
+  const grindLedger=JSON.stringify([
+    {kind:'open',bag:'DO_NOT_EXPOSE_GRIND_LEDGER',bean:'bean',initialMg:20000},
+    {kind:'espresso',bag:'DO_NOT_EXPOSE_GRIND_LEDGER',revision:0,shotId:'DO_NOT_EXPOSE_GRIND',
+      recordedAt:100,bean:'bean',lotCreatedAt:core.beans[0].createdAt,actualMg:18000}])
+  const v7=wrapEspressoBackup(v4,grindJournal),v8=wrapEspressoBackup(v3,grindJournal,grindLedger)
+  return [JSON.stringify(core),v1,v2,v3,v4,v5,v6,v7,v8]
 }
-test('current real V1–V6 writers produce the same bounded filter projection',async()=>{
+test('current real V1–V8 writers produce the same bounded filter projection',async()=>{
   let reference:unknown
   for(const [index,wire] of (await wires()).entries()){
     assert.ok(parseEspressoBackup(wire).core)
@@ -67,12 +83,12 @@ test('current real V1–V6 writers produce the same bounded filter projection',a
     reference??=projection
     assert.deepEqual(projection,reference)
     const output=JSON.stringify(projection)
-    for(const secret of ['DO_NOT_EXPOSE_SHOT','DO_NOT_EXPOSE_LEDGER','espressoShots','temperatureOutcomes','brewObservations','trialSources','recordRaw','initialMg','actualMg','DO_NOT_EXPOSE_MACHINE']) assert.ok(!output.includes(secret),secret)
+    for(const secret of ['DO_NOT_EXPOSE_SHOT','DO_NOT_EXPOSE_LEDGER','DO_NOT_EXPOSE_GRIND','espressoShots','grindObservations','temperatureOutcomes','brewObservations','trialSources','recordRaw','initialMg','actualMg','DO_NOT_EXPOSE_MACHINE']) assert.ok(!output.includes(secret),secret)
   }
 })
 test('new envelopes are validated fail-closed; hidden, duplicate, recovery and altered sections rejected',async()=>{
   const versions=await wires(),v4=versions[4],v5=versions[5]
-  const v6=JSON.parse(versions[6])
+  const v6=JSON.parse(versions[6]),v7=JSON.parse(versions[7]),v8=JSON.parse(versions[8])
   const [bag,use]=JSON.parse(v6.ledger)
   for(const wire of [
     JSON.stringify({...v6,version:7}),
@@ -81,6 +97,9 @@ test('new envelopes are validated fail-closed; hidden, duplicate, recovery and a
     JSON.stringify({...v6,ledger:JSON.stringify([bag,use,{...use,revision:1,actualMg:1000}])}),
     JSON.stringify({...v6,wire:v4}),
     JSON.stringify({app,version:6,wire:v4,espressoShots:shots}),
+    JSON.stringify({...v7,ledger:JSON.stringify([bag,use])}),
+    JSON.stringify({...v8,version:7}),
+    JSON.stringify({...v8,ledger:v8.ledger.replace('18000','17900')}),
     v5.replace('"version":5','"version":5,"version":5'),
     JSON.stringify({...JSON.parse(v5),extra:'unknown'}),
     JSON.stringify({...JSON.parse(v5),wire:v5}),
@@ -91,7 +110,7 @@ test('new envelopes are validated fail-closed; hidden, duplicate, recovery and a
   ]) assert.throws(()=>loadSnapshot(wire))
 })
 
-for(const version of [5,6])test(`real SDK subprocess on V${version}: explicit scope, no new tools or protected private data; bytes unchanged`, {timeout:20000}, async()=>{
+for(const version of [5,6,7,8])test(`real SDK subprocess on V${version}: explicit scope, no new tools or protected private data; bytes unchanged`, {timeout:20000}, async()=>{
   const wire=(await wires())[version]
   const dir=await mkdtemp(join(tmpdir(),'bm-mcp-'))
   const file=join(dir,'private synthetic.json')
