@@ -353,6 +353,34 @@
       "edition": "Food Chemistry 219:61-68, 2017; DOI 10.1016/j.foodchem.2016.09.113; прочитан только реферат",
       "url": "https://pubmed.ncbi.nlm.nih.gov/27765259/",
       "checkedAt": "2027-01-01"
+    },
+    "angeloni-stratified-puck-2022": {
+      "title": "Test of an innovative method to prepare coffee powder puck, improving espresso extraction reliability",
+      "authors": "Angeloni et al.",
+      "edition": "European Food Research and Technology 248, 163–170 (2022); DOI 10.1007/s00217-021-03868-x",
+      "url": "https://link.springer.com/article/10.1007/s00217-021-03868-x",
+      "checkedAt": "2027-01-01"
+    },
+    "waszkiewicz-poroelastic-2026": {
+      "title": "Under pressure: poroelastic regulation of flow in espresso brewing",
+      "authors": "Waszkiewicz et al.",
+      "edition": "Physics of Fluids 38, 063113 (2026); DOI 10.1063/5.0319611; accepted manuscript arXiv v2",
+      "url": "https://arxiv.org/html/2512.21528v2",
+      "checkedAt": "2027-01-01"
+    },
+    "park-pour-2025": {
+      "title": "Pour-over coffee: Mixing by a water jet impinging on a granular bed with avalanche dynamics",
+      "authors": "Park, Young, Mathijssen",
+      "edition": "Physics of Fluids 37, 043332 (2025); DOI 10.1063/5.0257924",
+      "url": "https://doi.org/10.1063/5.0257924",
+      "checkedAt": "2027-01-01"
+    },
+    "ahmad-agitation-2024": {
+      "title": "Brewing Excellence: Improving Coffee Quality with the V60 Stirred-agitation Technique",
+      "authors": "Ahmad, Eviana, Yusrini",
+      "edition": "Journal of Responsible Tourism Management 4(1), 39–51 (2024); DOI 10.47263/JRTM.04-01-03",
+      "url": "https://jrtm.org/doi/10.47263/JRTM.04-01-03.pdf",
+      "checkedAt": "2027-01-01"
     }
   },
   "methods": [
@@ -2335,6 +2363,82 @@
       "ruleIds": [],
       "methods": [
         "all"
+      ]
+    },
+    {
+      "id": "EC-ESPRESSO-09",
+      "topic": "espresso",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "angeloni-stratified-puck-2022",
+          "locator": "Materials and methods: trials 1–3; Results: Figure 3; Conclusions"
+        }
+      ],
+      "finding": "В сравнении однородного по настройке помола слоя и трёх слоёв с разной крупностью (крупнее снизу) второй способ дал меньшую вариабельность потока; в конце 30-секундного опыта коэффициент вариации составлял 6 против 11 процентов.",
+      "scope": "Первая серия: пять партий, по 15 экстракций на способ, всего 150; 15 г кофе, 92 °C, 9 bar. Дополнительные серии сравнивали бренды и сочетания кофе. Измеряли динамику потока.",
+      "limits": "Специальная запатентованная стратификация с изменением распределения размеров частиц, не WDT при одном помоле. Не доказывает превосходство по вкусу или универсальный режим; не превращать значения в рецепт и не рекомендовать послойную подготовку автоматически.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-ESPRESSO-10",
+      "topic": "espresso",
+      "evidence": "mechanistic",
+      "refs": [
+        {
+          "source": "waszkiewicz-poroelastic-2026",
+          "locator": "II.1–II.5; IV Results; Figures 5, 9, 10"
+        }
+      ],
+      "finding": "В одном экспериментальном контексте зависимость потока от давления оказалась немонотонной; в специальном длительном опыте после примерно 75 с пролива при 8 bar последующие циклы остановки и возобновления повысили поток без дополнительного растворения. Томограммы до и после пролива показали набухание и перестройку слоя.",
+      "scope": "Sanremo Zoe Competition, 18,50 г одного бразильского кофе, фиксированный помол и способ подготовки; измерения массы и давления, TDS отдельных фракций каждые 5 с, три повторения серии TDS. Рентгеновская микротомография сделана до и после заваривания.",
+      "limits": "Длительный режим опыта не соответствует обычному шоту: в серии с остановками наблюдался обратный поток через трёхходовой клапан. Внутреннее движение во время пролива и циклов не показано напрямую; каналообразование после остановки — интерпретация авторов. Сенсорных оценок нет, WDT не сравнивали. Нельзя диагностировать каналы по вкусу, назначать давление или автоматически менять профиль.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-POUR-01",
+      "topic": "extraction",
+      "evidence": "controlled-lab",
+      "refs": [
+        {
+          "source": "park-pour-2025",
+          "locator": "II Methods; III.A and III.G; Figure 7; IV Conclusion"
+        }
+      ],
+      "finding": "В модельном слое перемешивание усиливалось при большей высоте струи. В опыте с настоящим кофе более высокая подача воды повышала TDS при более толстой струе; у тонкой струи различие по высоте было небольшим.",
+      "scope": "Модель на прозрачных частицах и отдельный опыт с V60, одним кофе и помолом, 150 г воды при 95 °C; два расхода и разные высоты. TDS определяли гравиметрически после выпаривания.",
+      "limits": "При меньшем расходе увеличивается длительность вливания. Измеряли TDS, не вкус. Нет общего правила высоты, скорости, горечи или сладости; допустима только отдельная личная проба с подтверждением результата. Не переносить на закрытый Switch или Moccamaster.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "v60"
+      ]
+    },
+    {
+      "id": "EC-POUR-02",
+      "topic": "extraction",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "ahmad-agitation-2024",
+          "locator": "Methodology; Results, Tables 1–3; Discussion, pp. 42–48"
+        }
+      ],
+      "finding": "В сравнении четырёх вариантов V60 и Kalita с перемешиванием инструментом либо вращением воронки, V60 с перемешиванием получил самую высокую среднюю оценку в этой группе.",
+      "scope": "Двадцать обученных бариста, четыре напитка на арабике Sigararutang, одинаковые ёмкости и порции, анкета сенсорных свойств. Сравнение средних оценок, а не физическая модель экстракции; длительность заваривания различалась между вариантами.",
+      "limits": "Не установлено, что эффект отделён от различий времени, TDS/EY, конкретного кофе и предпочтений панели. Не обещает сладость, не задаёт частоту, силу или длительность перемешивания. Не переносить на другие методы.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "v60"
       ]
     }
   ]
