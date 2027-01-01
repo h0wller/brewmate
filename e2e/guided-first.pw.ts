@@ -175,3 +175,45 @@ for (const width of [320, 390]) for (const next of ['Повторить', 'До�
     await expect(button(next)).toBeHidden()
   }
 })
+
+for(const width of [320,390])for(const method of ['hario-switch','moccamaster'] as const)
+test('trial clarity '+method+' '+width,async({page})=>{
+ const isSwitch=method==='hario-switch'
+ const log:BrewLog=isSwitch?{...sw,doseG:23,waterG:383,durationS:180,steps:[
+  {duration:45,pourTo:69,valve:'open'},{duration:90,pourTo:383,valve:'closed'},{duration:45,pourTo:383,valve:'open'},
+ ]}:{...v60,id:'m04',title:'Moccamaster',method,doseG:30,waterG:500,durationS:300,steps:[{duration:300,pourTo:500}]}
+ await page.setViewportSize({width,height:800})
+ await page.addInitScript(log=>localStorage.setItem('brewmate.logs.v1',JSON.stringify([log])),log)
+ await page.goto('/#/journal/'+log.id)
+ const notice=page.getByRole('button',{name:'Понятно',exact:true})
+ if(await notice.isVisible())await notice.click()
+ const g=guide(page),button=(name:string)=>g.getByRole('button',{name,exact:true})
+ const before=await read(page,log),proposal=g.locator('.guided-proposal')
+ await button('Да').click()
+ await button(isSwitch?'Плотнее тело':'Меньше крепости').click()
+ if(isSwitch){
+  await expect(proposal).toContainText('Закрытый залив: 314 → 298 г')
+  const text=await proposal.innerText()
+  expect(await read(page,log)).toEqual(before)
+  await button('Попробовать этот вариант').click()
+  await expect(page.getByRole('timer')).toBeVisible()
+  expect(await recipes(page)).toMatchObject([{method,doseG:23,waterG:364,tempC:93,
+   steps:log.steps.map((step,i)=>({...step,pourTo:i===0?66:364}))}])
+  expect((await read(page,log))[0]).toBe(before[0])
+  expect(text).toContain('69 → 66 г')
+  expect(text).toContain('383 → 364 г')
+  expect(text).toContain('время шагов и клапан')
+ }else{
+  await expect(proposal.locator('.guided-values')).toContainText(/28[.,]5 г/)
+  await expect(proposal).not.toContainText(/сохранился ли аромат/i)
+  const aroma=button('Аромат')
+  await g.locator('.guided-goal-choice > summary').click()
+  if(!await aroma.isVisible())await g.locator('details.taste-liked > summary').click()
+  await aroma.click()
+  expect(await read(page,log)).toEqual(before)
+  await expect(aroma).toHaveAttribute('aria-pressed','true')
+  expect(await proposal.innerText()).toMatch(/сохранился ли аромат/i)
+  await aroma.click()
+  await expect(proposal).not.toContainText(/сохранился ли аромат/i)
+ }
+})

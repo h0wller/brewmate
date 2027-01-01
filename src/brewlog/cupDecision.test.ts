@@ -802,3 +802,26 @@ it('recognizes alternative spellings only on the confirmed physical scale', () =
   expect(sameSettingOnProfile('24','24.0',red,red)).toBe(false)
   expect(sameSettingOnProfile('24 клика','24 КЛИКА',red,red)).toBe(true)
 })
+
+it('lists cumulative Switch targets including holds and separates the largest closed fill',()=>{
+  const source=repeatPlanFromLog({...cup,method:'hario-switch',doseG:23,waterG:383,steps:[
+    {duration:45,pourTo:69,valve:'open'},{duration:30,pourTo:200,valve:'closed'},
+    {duration:60,pourTo:383,valve:'closed'},{duration:45,pourTo:383,valve:'open'},
+  ]})!
+  const result=proposeTasteTrial(source,{liked:[],improve:'too-weak'})
+  expect(result).toMatchObject({kind:'trial',field:'waterG',value:364})
+  if(result.kind==='trial'){
+    expect(result.capacity).toContain('69 → 66 г · 200 → 190 г · 383 → 364 г · 383 → 364 г')
+    expect(result.capacity).toContain('Закрытый залив: 314 → 298 г')
+    expect(result.unchanged).toContain('время шагов и клапан')
+  }
+})
+
+it('asks about aroma only for an explicit Moccamaster preference in a weaker cup trial',()=>{
+  const machine={...plan,method:'moccamaster' as const,doseG:30,waterG:500,steps:[{duration:300,pourTo:500}]}
+  for(const liked of [[],['flavor'],['aroma'],['aroma','flavor']]){
+    const result=proposeTasteTrial(machine,{liked,improve:'too-strong'})
+    expect(result).toMatchObject({kind:'trial',field:'doseG',value:28.5})
+    if(result.kind==='trial')expect(/сохранился ли аромат/i.test(result.compare)).toBe(liked.includes('aroma'))
+  }
+})

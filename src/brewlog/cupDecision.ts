@@ -496,7 +496,9 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
             'Вместимость воронки не подтверждена.',
         }
       }
-      if (bothKnown && before !== after) note = `Закрытый залив: ${before} → ${after} г (сколько воды добавляется при закрытом клапане).`
+      const targets = next.steps.map((step, i) => `${plan.steps[i].pourTo} → ${step.pourTo} г`).join(' · ')
+      note = `Вода нарастающим итогом по шагам (было → станет): ${targets}.`
+      if (bothKnown && before !== after) note += ` Закрытый залив: ${before} → ${after} г (максимум за одно закрытие клапана).`
     }
     return {
       kind: 'trial', field, value, title,
@@ -507,11 +509,13 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
         : field === 'waterG'
           ? [`доза ${plan.doseG} г`, plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', 'помол', 'время шагов и клапан']
           : [`вода ${plan.waterG} г`, ...(field === 'doseOnlyG' ? ['шаги и клапан'] : []), plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', field === 'doseOnlyG' ? 'помол по плану не меняется' : 'помол', ...(field === 'doseOnlyG' ? [] : ['шаги пролива'])],
-      compare: answers.improve === 'too-weak'
-        ? 'Сравни насыщенность и тело с исходной чашкой; другие параметры не меняй.'
-        : field === 'waterG'
-          ? 'Сравни крепость и вкус с исходной чашкой; помол и температуру не меняй.'
-          : 'Сравни вкус и крепость с исходной чашкой; другие параметры не меняй.',
+      compare: plan.method === 'moccamaster' && answers.improve === 'too-strong' && answers.liked.includes('aroma')
+        ? 'Сравни вкус и крепость с исходной чашкой. Сохранился ли аромат?'
+        : answers.improve === 'too-weak'
+          ? 'Сравни насыщенность и тело с исходной чашкой; другие параметры не меняй.'
+          : field === 'waterG'
+            ? 'Сравни крепость и вкус с исходной чашкой; помол и температуру не меняй.'
+            : 'Сравни вкус и крепость с исходной чашкой; другие параметры не меняй.',
       why, ...(note ? { capacity: note } : {}),
     }
   }

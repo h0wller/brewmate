@@ -1371,7 +1371,8 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     : trialProposal?.title
   const studyUnchanged = trialProposal?.unchanged.map(item =>
     item === 'помол по плану не меняется' ? 'помол (план, не факт)' : item)
-  const studyCompare = effectiveImprove === 'too-strong'
+  const checkMoccaAroma = plan.method === 'moccamaster' && effectiveImprove === 'too-strong' && liked.includes('aroma')
+  const studyCompare = checkMoccaAroma ? trialProposal?.compare : effectiveImprove === 'too-strong'
     ? liked.includes('flavor') ? 'Сравни крепость и сохранился ли вкус. Проба, не гарантия.'
       : 'Сравни вкус и крепость. Проба, не диагноз экстракции.'
     : effectiveImprove === 'too-weak' ? 'Сравни насыщенность и тело. Проба, не гарантия.'
@@ -1687,8 +1688,8 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
           <div><dt>Было</dt><dd>{trialProposal.was}</dd></div>
           <div><dt>Проба</dt><dd>{trialProposal.next}</dd></div>
         </dl>}
-        {!study && <p className="small">{briefReason}{preferExistingProposal && timing.kind === 'unknown' && ' Сопоставимое время не подтверждено.'}</p>}
-        {guidedFirst ? <p className="small guided-locked-essential">Без изменений: {(study ? studyUnchanged ?? trialProposal.unchanged : trialProposal.unchanged.slice(0, 2)).join(' · ')}.{!study && <> <b>Проба, не гарантия.</b></>}</p> : <>
+        {!study && <p className="small">{checkMoccaAroma ? trialProposal.compare : briefReason}{preferExistingProposal && timing.kind === 'unknown' && ' Сопоставимое время не подтверждено.'}</p>}
+        {guidedFirst ? <p className="small guided-locked-essential">Без изменений: {(study ? studyUnchanged ?? trialProposal.unchanged : trialProposal.capacity ? trialProposal.unchanged : trialProposal.unchanged.slice(0, 2)).join(' · ')}.{!study && <> <b>Проба, не гарантия.</b></>}</p> : <>
           <p className="small"><b>Что сравнить:</b> {trialProposal.compare}</p>
           <p className="small">Это пробная гипотеза, а не гарантия или измеренный оптимум.</p>
         </>}
