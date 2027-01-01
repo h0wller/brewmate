@@ -1260,6 +1260,24 @@ for(const width of [320,390])test('espresso grind pair · two recorded cups via 
   await expect(output.getByRole('button',{name:'Сохранить оценку пары'})).toBeDisabled()
   expect(await snapshot()).toEqual(before)
   await output.getByRole('button',{name:'Пропустить'}).click()
+  await row.getByRole('button',{name:'Сравнить две чашки по помолу'}).click()
+  await sourceSelect.selectOption(shots[0].id)
+  await goal.selectOption('bitter')
+  await preserve.selectOption('sweetness')
+  await verdict.selectOption('better')
+  await panel.getByRole('combobox',{name:'Сохранение свойства'}).selectOption('preserved')
+  await confirm.check()
+  await expect(status).toContainText('Меньше горечи')
+  expect(await snapshot()).toEqual(before)
+  const save=panel.getByRole('button',{name:'Сохранить оценку помола'})
+  await expect(save).toBeEnabled()
+  await save.click()
+  await expect(row.getByRole('region',{name:'Сохранённые наблюдения по помолу'})).toContainText('Меньше горечи: Лучше')
+  const after=await snapshot()
+  expect(after).toEqual({...before,[key]:expect.any(String)})
+  expect(JSON.parse(after[key])).toMatchObject({version:5,shots,goalObservations:[],grindObservations:[
+    {sourceId:shots[0].id,childId:shots[1].id,goal:'bitter',preserve:'sweetness',verdict:'better',preserved:'preserved',changed:'grind'},
+  ]})
 })
 
 test('espresso grind pair · controls for single changed variable and unknown settings',async({page})=>{
