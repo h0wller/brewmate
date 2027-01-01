@@ -1,0 +1,697 @@
+[
+  {
+    "browser": "chromium",
+    "browserVersion": "159.0.8154.6",
+    "engine": "plain",
+    "boot_ms": 0.09999999997671694,
+    "results": [
+      {
+        "rows": 100,
+        "load_ms": 0,
+        "query_median_ms": 0.1000000000349246,
+        "query_samples_ms": [
+          0,
+          0.09999999997671694,
+          0.1000000000349246,
+          0.20000000001164153,
+          0.20000000001164153
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 1000,
+        "load_ms": 0,
+        "query_median_ms": 0.20000000001164153,
+        "query_samples_ms": [
+          0,
+          0.20000000001164153,
+          0.20000000001164153,
+          0.20000000001164153,
+          0.3999999999650754
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 10000,
+        "load_ms": 0,
+        "query_median_ms": 1.1000000000349246,
+        "query_samples_ms": [
+          0.8999999999650754,
+          1.1000000000349246,
+          1.1000000000349246,
+          1.2000000000116415,
+          1.6999999999534339
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 100000,
+        "load_ms": 0,
+        "query_median_ms": 11,
+        "query_samples_ms": [
+          9,
+          9.899999999965075,
+          11,
+          11.5,
+          13.699999999953434
+        ],
+        "groups": 96,
+        "parity": true
+      }
+    ],
+    "resources": [
+      {
+        "path": "/assets/index-BSaAJrfL.js",
+        "transfer_bytes": 6018,
+        "decoded_bytes": 5718
+      }
+    ],
+    "blocked": [],
+    "errors": [],
+    "requests": [
+      "http://127.0.0.1:43041/",
+      "http://127.0.0.1:43041/assets/index-BSaAJrfL.js"
+    ]
+  },
+  {
+    "browser": "chromium",
+    "browserVersion": "159.0.8154.6",
+    "engine": "arquero",
+    "boot_ms": 16.70000000001164,
+    "results": [
+      {
+        "rows": 100,
+        "load_ms": 0.29999999998835847,
+        "query_median_ms": 1,
+        "query_samples_ms": [
+          0.6000000000349246,
+          0.9000000000232831,
+          1,
+          1.099999999976717,
+          1.2999999999883585
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 1000,
+        "load_ms": 0.5999999999767169,
+        "query_median_ms": 1.2000000000116415,
+        "query_samples_ms": [
+          0.6999999999534339,
+          1.1000000000349246,
+          1.2000000000116415,
+          1.7000000000116415,
+          1.900000000023283
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 10000,
+        "load_ms": 2.099999999976717,
+        "query_median_ms": 2.8999999999650754,
+        "query_samples_ms": [
+          2.7000000000116415,
+          2.7999999999883585,
+          2.8999999999650754,
+          3.400000000023283,
+          3.7999999999883585
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 100000,
+        "load_ms": 19.099999999976717,
+        "query_median_ms": 28.20000000001164,
+        "query_samples_ms": [
+          27.5,
+          28,
+          28.20000000001164,
+          28.900000000023283,
+          45.59999999997672
+        ],
+        "groups": 96,
+        "parity": true
+      }
+    ],
+    "resources": [
+      {
+        "path": "/assets/index-BSaAJrfL.js",
+        "transfer_bytes": 6018,
+        "decoded_bytes": 5718
+      },
+      {
+        "path": "/assets/arquero-engine-CfTP5EEu.js",
+        "transfer_bytes": 226739,
+        "decoded_bytes": 226439
+      }
+    ],
+    "blocked": [],
+    "errors": [],
+    "requests": [
+      "http://127.0.0.1:43041/",
+      "http://127.0.0.1:43041/assets/index-BSaAJrfL.js",
+      "http://127.0.0.1:43041/assets/arquero-engine-CfTP5EEu.js"
+    ]
+  },
+  {
+    "browser": "chromium",
+    "browserVersion": "159.0.8154.6",
+    "engine": "duckdb",
+    "boot_ms": 1018.4000000000233,
+    "results": [
+      {
+        "rows": 100,
+        "load_ms": 42.29999999998836,
+        "query_median_ms": 2.7999999999883585,
+        "query_samples_ms": [
+          2.7000000000116415,
+          2.7000000000116415,
+          2.7999999999883585,
+          3.199999999953434,
+          3.7000000000116415
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 1000,
+        "load_ms": 22.699999999953434,
+        "query_median_ms": 2.7000000000116415,
+        "query_samples_ms": [
+          1.7000000000116415,
+          2.199999999953434,
+          2.7000000000116415,
+          2.7999999999883585,
+          3.2000000000116415
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 10000,
+        "load_ms": 101.29999999998836,
+        "query_median_ms": 4.2999999999883585,
+        "query_samples_ms": [
+          3.5,
+          4.2000000000116415,
+          4.2999999999883585,
+          4.7999999999883585,
+          6
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 100000,
+        "load_ms": 578,
+        "query_median_ms": 9.599999999976717,
+        "query_samples_ms": [
+          8.900000000023283,
+          9.5,
+          9.599999999976717,
+          11.200000000011642,
+          12.300000000046566
+        ],
+        "groups": 96,
+        "parity": true
+      }
+    ],
+    "resources": [
+      {
+        "path": "/assets/index-BSaAJrfL.js",
+        "transfer_bytes": 6018,
+        "decoded_bytes": 5718
+      },
+      {
+        "path": "/assets/duckdb-engine-nOWQto7L.js",
+        "transfer_bytes": 906,
+        "decoded_bytes": 606
+      },
+      {
+        "path": "/assets/local-bundles-CUGY9QRj.js",
+        "transfer_bytes": 212955,
+        "decoded_bytes": 212655
+      },
+      {
+        "path": "/assets/duckdb-browser-eh.worker-hQa-dcAV.js",
+        "transfer_bytes": 773059,
+        "decoded_bytes": 772759
+      }
+    ],
+    "blocked": [],
+    "errors": [],
+    "requests": [
+      "http://127.0.0.1:43041/",
+      "http://127.0.0.1:43041/assets/index-BSaAJrfL.js",
+      "http://127.0.0.1:43041/assets/duckdb-engine-nOWQto7L.js",
+      "http://127.0.0.1:43041/assets/local-bundles-CUGY9QRj.js",
+      "http://127.0.0.1:43041/assets/duckdb-browser-eh.worker-hQa-dcAV.js",
+      "http://127.0.0.1:43041/assets/duckdb-eh-9ubY-jlA.wasm"
+    ]
+  },
+  {
+    "browser": "chromium",
+    "browserVersion": "159.0.8154.6",
+    "engine": "sqlrooms",
+    "boot_ms": 782,
+    "results": [
+      {
+        "rows": 100,
+        "load_ms": 38.40000000002328,
+        "query_median_ms": 4,
+        "query_samples_ms": [
+          3.1000000000349246,
+          3.2999999999883585,
+          4,
+          4.2000000000116415,
+          5.099999999976717
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 1000,
+        "load_ms": 19.199999999953434,
+        "query_median_ms": 4.2999999999883585,
+        "query_samples_ms": [
+          3.099999999976717,
+          3.5,
+          4.2999999999883585,
+          6.7999999999883585,
+          7.600000000034925
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 10000,
+        "load_ms": 68.69999999995343,
+        "query_median_ms": 5.2999999999883585,
+        "query_samples_ms": [
+          4.599999999976717,
+          4.7999999999883585,
+          5.2999999999883585,
+          5.7999999999883585,
+          7.300000000046566
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 100000,
+        "load_ms": 674.7999999999884,
+        "query_median_ms": 10.399999999965075,
+        "query_samples_ms": [
+          9.299999999988358,
+          9.899999999965075,
+          10.399999999965075,
+          11.5,
+          11.5
+        ],
+        "groups": 96,
+        "parity": true
+      }
+    ],
+    "resources": [
+      {
+        "path": "/assets/index-BSaAJrfL.js",
+        "transfer_bytes": 6018,
+        "decoded_bytes": 5718
+      },
+      {
+        "path": "/assets/sqlrooms-engine-BuiDauhS.js",
+        "transfer_bytes": 97274,
+        "decoded_bytes": 96974
+      },
+      {
+        "path": "/assets/local-bundles-CUGY9QRj.js",
+        "transfer_bytes": 212955,
+        "decoded_bytes": 212655
+      }
+    ],
+    "blocked": [],
+    "errors": [],
+    "requests": [
+      "http://127.0.0.1:43041/",
+      "http://127.0.0.1:43041/assets/index-BSaAJrfL.js",
+      "http://127.0.0.1:43041/assets/sqlrooms-engine-BuiDauhS.js",
+      "http://127.0.0.1:43041/assets/local-bundles-CUGY9QRj.js",
+      "http://127.0.0.1:43041/assets/duckdb-browser-eh.worker-hQa-dcAV.js",
+      "http://127.0.0.1:43041/assets/duckdb-eh-9ubY-jlA.wasm"
+    ]
+  },
+  {
+    "browser": "webkit",
+    "browserVersion": "27.2",
+    "engine": "plain",
+    "boot_ms": 0,
+    "results": [
+      {
+        "rows": 100,
+        "load_ms": 0,
+        "query_median_ms": 0,
+        "query_samples_ms": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 1000,
+        "load_ms": 0,
+        "query_median_ms": 0,
+        "query_samples_ms": [
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 10000,
+        "load_ms": 0,
+        "query_median_ms": 2,
+        "query_samples_ms": [
+          1,
+          1,
+          2,
+          2,
+          7
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 100000,
+        "load_ms": 0,
+        "query_median_ms": 12,
+        "query_samples_ms": [
+          11,
+          12,
+          12,
+          16,
+          23
+        ],
+        "groups": 96,
+        "parity": true
+      }
+    ],
+    "resources": [
+      {
+        "path": "/assets/index-BSaAJrfL.js",
+        "transfer_bytes": 6018,
+        "decoded_bytes": 5718
+      }
+    ],
+    "blocked": [],
+    "errors": [],
+    "requests": [
+      "http://127.0.0.1:43041/",
+      "http://127.0.0.1:43041/assets/index-BSaAJrfL.js"
+    ]
+  },
+  {
+    "browser": "webkit",
+    "browserVersion": "27.2",
+    "engine": "arquero",
+    "boot_ms": 17,
+    "results": [
+      {
+        "rows": 100,
+        "load_ms": 0,
+        "query_median_ms": 2,
+        "query_samples_ms": [
+          2,
+          2,
+          2,
+          3,
+          3
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 1000,
+        "load_ms": 0,
+        "query_median_ms": 2,
+        "query_samples_ms": [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 10000,
+        "load_ms": 3,
+        "query_median_ms": 6,
+        "query_samples_ms": [
+          6,
+          6,
+          6,
+          6,
+          8
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 100000,
+        "load_ms": 14,
+        "query_median_ms": 32,
+        "query_samples_ms": [
+          30,
+          32,
+          32,
+          35,
+          35
+        ],
+        "groups": 96,
+        "parity": true
+      }
+    ],
+    "resources": [
+      {
+        "path": "/assets/index-BSaAJrfL.js",
+        "transfer_bytes": 6018,
+        "decoded_bytes": 5718
+      },
+      {
+        "path": "/assets/arquero-engine-CfTP5EEu.js",
+        "transfer_bytes": 226739,
+        "decoded_bytes": 226439
+      }
+    ],
+    "blocked": [],
+    "errors": [],
+    "requests": [
+      "http://127.0.0.1:43041/",
+      "http://127.0.0.1:43041/assets/index-BSaAJrfL.js",
+      "http://127.0.0.1:43041/assets/arquero-engine-CfTP5EEu.js"
+    ]
+  },
+  {
+    "browser": "webkit",
+    "browserVersion": "27.2",
+    "engine": "duckdb",
+    "boot_ms": 1603,
+    "results": [
+      {
+        "rows": 100,
+        "load_ms": 36,
+        "query_median_ms": 5,
+        "query_samples_ms": [
+          4,
+          4,
+          5,
+          6,
+          7
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 1000,
+        "load_ms": 17,
+        "query_median_ms": 3,
+        "query_samples_ms": [
+          2,
+          2,
+          3,
+          3,
+          5
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 10000,
+        "load_ms": 57,
+        "query_median_ms": 5,
+        "query_samples_ms": [
+          4,
+          4,
+          5,
+          5,
+          6
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 100000,
+        "load_ms": 334,
+        "query_median_ms": 10,
+        "query_samples_ms": [
+          10,
+          10,
+          10,
+          11,
+          15
+        ],
+        "groups": 96,
+        "parity": true
+      }
+    ],
+    "resources": [
+      {
+        "path": "/assets/index-BSaAJrfL.js",
+        "transfer_bytes": 6018,
+        "decoded_bytes": 5718
+      },
+      {
+        "path": "/assets/duckdb-engine-nOWQto7L.js",
+        "transfer_bytes": 906,
+        "decoded_bytes": 606
+      },
+      {
+        "path": "/assets/local-bundles-CUGY9QRj.js",
+        "transfer_bytes": 212955,
+        "decoded_bytes": 212655
+      },
+      {
+        "path": "/assets/duckdb-browser-eh.worker-hQa-dcAV.js",
+        "transfer_bytes": 773059,
+        "decoded_bytes": 772759
+      }
+    ],
+    "blocked": [],
+    "errors": [],
+    "requests": [
+      "http://127.0.0.1:43041/",
+      "http://127.0.0.1:43041/assets/index-BSaAJrfL.js",
+      "http://127.0.0.1:43041/assets/duckdb-engine-nOWQto7L.js",
+      "http://127.0.0.1:43041/assets/local-bundles-CUGY9QRj.js",
+      "http://127.0.0.1:43041/assets/duckdb-browser-eh.worker-hQa-dcAV.js",
+      "http://127.0.0.1:43041/assets/duckdb-eh-9ubY-jlA.wasm"
+    ]
+  },
+  {
+    "browser": "webkit",
+    "browserVersion": "27.2",
+    "engine": "sqlrooms",
+    "boot_ms": 1827,
+    "results": [
+      {
+        "rows": 100,
+        "load_ms": 42,
+        "query_median_ms": 6,
+        "query_samples_ms": [
+          5,
+          5,
+          6,
+          7,
+          9
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 1000,
+        "load_ms": 21,
+        "query_median_ms": 4,
+        "query_samples_ms": [
+          4,
+          4,
+          4,
+          4,
+          4
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 10000,
+        "load_ms": 69,
+        "query_median_ms": 6,
+        "query_samples_ms": [
+          5,
+          5,
+          6,
+          7,
+          9
+        ],
+        "groups": 96,
+        "parity": true
+      },
+      {
+        "rows": 100000,
+        "load_ms": 351,
+        "query_median_ms": 11,
+        "query_samples_ms": [
+          10,
+          10,
+          11,
+          12,
+          27
+        ],
+        "groups": 96,
+        "parity": true
+      }
+    ],
+    "resources": [
+      {
+        "path": "/assets/index-BSaAJrfL.js",
+        "transfer_bytes": 6018,
+        "decoded_bytes": 5718
+      },
+      {
+        "path": "/assets/sqlrooms-engine-BuiDauhS.js",
+        "transfer_bytes": 97274,
+        "decoded_bytes": 96974
+      },
+      {
+        "path": "/assets/local-bundles-CUGY9QRj.js",
+        "transfer_bytes": 212955,
+        "decoded_bytes": 212655
+      }
+    ],
+    "blocked": [],
+    "errors": [],
+    "requests": [
+      "http://127.0.0.1:43041/",
+      "http://127.0.0.1:43041/assets/index-BSaAJrfL.js",
+      "http://127.0.0.1:43041/assets/sqlrooms-engine-BuiDauhS.js",
+      "http://127.0.0.1:43041/assets/local-bundles-CUGY9QRj.js",
+      "blob:http://127.0.0.1:43041/ca315b4b-2751-43a4-ae3a-0a09b5d31274",
+      "http://127.0.0.1:43041/assets/duckdb-browser-eh.worker-hQa-dcAV.js",
+      "http://127.0.0.1:43041/assets/duckdb-eh-9ubY-jlA.wasm"
+    ]
+  }
+]
