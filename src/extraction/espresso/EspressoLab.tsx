@@ -70,6 +70,12 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
     change('conditions',false)
   }
   async function saveSource(){await shot.save(plan?.verify);memory.refreshCurrent()}
+  function excludeDoubtfulTds(){
+    if(shot.busy||shot.saved)return
+    // This is the same cup, not a change to its preparation or taste.
+    // Invalidate derived analysis and memory but retain explicitly entered context.
+    setValues(previous=>({...previous,tds:''}));setResult(null);memory.clear()
+  }
   function change<K extends keyof typeof values>(key:K,value:typeof values[K]){
     setValues(previous=>({...previous,[key]:value,...(key==='conditions'||key==='strength'||key==='sharpTiming'?{}:{conditions:false,strength:'unknown' as const}),...(key==='conditions'||key==='strength'||key==='sharpTiming'?{}:{sharpTiming:'' as const})}));setResult(null);memory.clear()
   }
@@ -99,7 +105,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
         <input id={id+key} className="input" type="text" inputMode="decimal" name={key} autoComplete="off" value={values[key]} disabled={key==='seconds'&&stopwatch.running} onChange={event=>change(key,event.target.value)}/>
         {key==='tds'&&values.tds.trim()&&!shot.saved&&<>
           <p className="small">Сомневаешься в показании? Проверь калибровку по инструкции прибора и повтори замер. Можно очистить поле и сохранить чашку без TDS и EY.</p>
-          <button type="button" className="btn secondary" disabled={shot.busy} onClick={()=>change('tds','')}>Исключить TDS из расчёта и записи</button>
+          <button type="button" className="btn secondary" disabled={shot.busy} onClick={excludeDoubtfulTds}>Исключить TDS из расчёта и записи</button>
         </>}
         {key==='seconds'&&<ShotStopwatch timer={stopwatch} disabled={shot.busy}/>}
       </div>)}
