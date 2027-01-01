@@ -13,7 +13,7 @@ const button=(page:Page,name:string)=>panel(page).getByRole('button',{name,exact
 const verdict=(page:Page)=>panel(page).getByRole('group',{name:/сладост.*исходной чашк/i})
 const snapshot=(page:Page)=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).sort().map(key=>[key,localStorage.getItem(key)])))
 const flowLabel='Слив: равномерно · изменить'
-type Scenario='matched'|'changed water'|'unrelated'|'changed goal'|'ambiguous setting'
+type Scenario='matched'|'changed water'|'unrelated'|'changed goal'|'ambiguous setting'|'missing water tds'
 async function chooseGoal(page:Page,goal:string){
   if(await button(page,'Да').isVisible())await button(page,'Да').click()
   else if(!await button(page,goal).isVisible()&&await button(page,'Доработать').isVisible())await button(page,'Доработать').click()
@@ -31,7 +31,8 @@ async function brew(page:Page,waterId:'profile:a'|'profile:b'){
   await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
 }
 async function pair(page:Page,scenario:Scenario,width:number){
-  const activePlan=scenario==='ambiguous setting'?{...plan,grind:{...plan.grind!,setting:'примерно 24 клика'}}:plan
+  const activeWater=scenario==='missing water tds'?{name:water.name,gh:water.gh,alkalinity:water.alkalinity}:water
+  const activePlan=scenario==='ambiguous setting'?{...plan,grind:{...plan.grind!,setting:'примерно 24 клика'}}:{...plan,waterPlan:activeWater}
   const unrelated={...activePlan,id:'sweetness-unrelated',title:'V60 · отдельная чашка',tempC:94}
   await page.setViewportSize({width,height:width===320?568:844})
   await page.addInitScript(({plan,lot,water,otherWater,unrelated,scenario})=>{
@@ -40,7 +41,7 @@ async function pair(page:Page,scenario:Scenario,width:number){
     localStorage.setItem('brewmate.water-profiles.v1',JSON.stringify([{...water,id:'a'},{...otherWater,id:'b'}]))
     localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:plan.grind?.grinder,calibration:{}}))
     localStorage.setItem('brewmate.recipes.v1',JSON.stringify(scenario==='unrelated'?[plan,unrelated]:[plan]))
-  },{plan:activePlan,lot,water,otherWater,unrelated,scenario})
+  },{plan:activePlan,lot,water:activeWater,otherWater,unrelated,scenario})
   await page.goto('/#/recipes');const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
   await page.getByText(plan.title,{exact:true}).click()
   await page.clock.install();await page.clock.pauseAt((await page.evaluate(()=>Date.now()))+1000)
@@ -62,8 +63,8 @@ async function pair(page:Page,scenario:Scenario,width:number){
   expect(c.id).not.toBe(s.id);expect(c.recipeId).not.toBe(s.recipeId)
   expect(c.startedAt-s.createdAt).toBe(1000);expect(c.createdAt).toBeGreaterThan(s.createdAt)
   expect([s.tempC,c.tempC,s.durationS,c.durationS]).toEqual([93,94,180,180])
-  for(const row of [s,c])expect(row).toMatchObject({beanId:lot.id,beanRoastDate:lot.roastDate,doseG:15,waterG:250,grind:activePlan.grind,steps:plan.steps,waterPlan:water,provenance:{fields:{durationS:{kind:'timer',clock:'app_wall_clock'}}}})
-  expect(s.waterSnapshot).toEqual(water);expect(c.waterSnapshot).toEqual(scenario==='changed water'?otherWater:water)
+  for(const row of [s,c])expect(row).toMatchObject({beanId:lot.id,beanRoastDate:lot.roastDate,doseG:15,waterG:250,grind:activePlan.grind,steps:plan.steps,waterPlan:activeWater,provenance:{fields:{durationS:{kind:'timer',clock:'app_wall_clock'}}}})
+  expect(s.waterSnapshot).toEqual(activeWater);expect(c.waterSnapshot).toEqual(scenario==='changed water'?otherWater:activeWater)
   const link='brewmate.trial-source.v1.'+c.recipeId
   expect(before[link]).toBe(scenario==='unrelated'?undefined:JSON.stringify([s.id,s.createdAt]))
   expect(before['brewmate.extraction-records.v1']).toBeUndefined()
@@ -296,4 +297,27 @@ test('sweetness V6 water selection at timer start distinct from plan and later p
   expect(row.waterPlan).toEqual(water);expect(row.waterSnapshot).toEqual(otherWater);expect(row.provenance?.fields?.waterSnapshot).toEqual({kind:'user_selected',context:'brew_context',capturedAtMs:row.createdAt})
   expect(JSON.parse(raw['brewmate.water-profiles.v1']!)[1].gh).toBe(150)
  }finally{await other.close()}
+})
+
+for(const width of [320,390])test('sweetness names missing actual water TDS without weakening comparison · '+width,async({page})=>{
+ const {before,s,c}=await pair(page,'missing water tds',width)
+ expect(s.waterSnapshot?.tds).toBeUndefined();expect(c.waterSnapshot?.tds).toBeUndefined()
+ await expect(panel(page).getByText(/В фактическом профиле воды обеих чашек не указан TDS/)).toBeVisible()
+ await expect(button(page,'Подтверждаю условия')).toHaveCount(0)
+ await expect(verdict(page)).toHaveCount(0)
+ await expect(panel(page).locator('.guided-values')).toHaveCount(0)
+ expect(await snapshot(page)).toEqual(before)
+})
+
+test('legacy water snapshot is not named as an actual missing TDS measurement',async({page})=>{
+ await pair(page,'missing water tds',390)
+ await page.evaluate(()=>{
+  const key='brewmate.logs.v1',rows=JSON.parse(localStorage.getItem(key)!) as BrewLog[]
+  for(const row of rows)delete row.provenance
+  localStorage.setItem(key,JSON.stringify(rows))
+ })
+ await page.reload();await chooseGoal(page,'Больше сладости')
+ await expect(panel(page).getByText(/В фактическом профиле воды .* не указан TDS/)).toHaveCount(0)
+ await expect(button(page,'Подтверждаю условия')).toHaveCount(0)
+ await expect(verdict(page)).toHaveCount(0)
 })
