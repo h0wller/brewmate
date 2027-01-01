@@ -305,3 +305,23 @@ for(const method of ['v60','hario-switch'] as const)test(`actual dose advice: ${
   await expect(panel(page).locator('.guided-values')).toHaveCount(0)
   await expect(panel(page).getByText('Настроить вручную',{exact:true})).toHaveCount(0)
 })
+
+for (const method of ['moccamaster','v60'] as const) test(`mass-only reader · ${method}`, async ({page})=>{
+ const {s}=await sourceCup(page,method,390)
+ const grams=method==='moccamaster'?28:14
+ // Simulated imported record, not a save operation. Writer explicitly absent.
+ await page.evaluate(({s,grams})=>localStorage.setItem('brewmate.extraction-records.v1',JSON.stringify([{version:1,id:'mass-1',logId:s.id,cupAnchor:{createdAt:s.createdAt,startedAt:s.startedAt},measurement:{version:2,actualDryDose:{grams,source:'user_reported',recordedAtMs:s.createdAt+100},beverageMass:{grams:s.method==='moccamaster'?440:220,source:'user_reported',recordedAtMs:s.createdAt+100}}}])) ,{s,grams})
+ const before=await raw(page)
+ await page.reload()
+ const disclosure=page.getByText('Измерения TDS и EY',{exact:true});if(await disclosure.isVisible())await disclosure.click()
+ const list=page.getByRole('list',{name:'Сохранённые замеры'})
+ await expect(list).toContainText('фактическая доза '+grams+' г')
+ await expect(list).toContainText('TDS не записан, EY не рассчитано.')
+ expect(await raw(page)).toEqual(before)
+ await create(page).click()
+ const dialog=page.getByRole('dialog',{name:'Какую дозу взять для повтора?'})
+ await expect(dialog.getByRole('button',{name:'Фактическая доза: '+grams+' г',exact:true})).toBeVisible()
+ expect(await raw(page)).toEqual(before)
+ await dialog.getByRole('button',{name:'Отмена',exact:true}).click()
+ expect(await raw(page)).toEqual(before)
+})

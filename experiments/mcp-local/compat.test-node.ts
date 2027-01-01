@@ -136,3 +136,10 @@ for(const version of [5,6,7,8])test(`real SDK subprocess on V${version}: explici
     assert.equal(await readFile(file,'utf8'),wire)
   }finally{await client.close();await rm(dir,{recursive:true,force:true})}
 })
+test('mass-only V2 snapshot projects reported masses without fabricating a TDS measurement',()=>{
+  const observation={version:1,id:'mass-1',logId:a.id,cupAnchor:{createdAt:a.createdAt,startedAt:a.startedAt},
+    measurement:{version:2,actualDryDose:{grams:14,source:'user_reported',recordedAtMs:a.createdAt+100}}}
+  const wire=JSON.stringify({app,version:1,data:{...core,extractionRecords:[observation]}})
+  const row=loadSnapshot(wire).cup(a.id,0,20).measurements.items[0]
+  assert.deepEqual(row,{observationId:'mass-1',status:'stored_observation',tds:null,actualDryDose:observation.measurement.actualDryDose,beverageMass:undefined,extraction:null})
+})

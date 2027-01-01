@@ -1,5 +1,5 @@
 import type { BrewLog } from '../types'
-import { readExtractionMeasurement } from '../extraction/measurement'
+import { readExtractionMeasurement, readMassObservation } from '../extraction/measurement'
 import { matchesExtractionRecordCup } from '../extraction/records'
 import { readStoredExtractionSnapshot } from '../extraction/storedHistoryReader'
 
@@ -12,7 +12,7 @@ export function repeatDoseContext(log: BrewLog, snapshot: Snapshot): RepeatDoseC
   if (!['v60', 'hario-switch', 'moccamaster'].includes(log.method)) return { kind: 'none' }
   const reports = (snapshot.records ?? []).flatMap(record => {
     if (snapshot.staged.has(record.id) || !matchesExtractionRecordCup(record, log)) return []
-    const mass = readExtractionMeasurement(record.measurement)?.actualDryDose
+    const mass = (readExtractionMeasurement(record.measurement) ?? readMassObservation(record.measurement))?.actualDryDose
     return mass ? [{ id: record.id, grams: mass.grams, recordedAtMs: mass.recordedAtMs }] : []
   }).sort((a,b) => a.id.localeCompare(b.id))
   const doses = [...new Set(reports.map(report => report.grams))].sort((a,b)=>a-b)
