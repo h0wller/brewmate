@@ -53,7 +53,7 @@ function extractionFacts(log: BrewLog) {
   const measurements = records.map(record => {
     const measurement = readExtractionMeasurement(record.measurement)
     const masses = readMassObservation(record.measurement)
-    if (masses) return { ...empty, dryDose: reportedMass(masses.actualDryDose), beverageMass: reportedMass(masses.beverageMass) }
+    if (masses) return { ...empty, tds:'не записан', dryDose: reportedMass(masses.actualDryDose), beverageMass: reportedMass(masses.beverageMass) }
     if (!measurement) return { ...empty, tds: 'неподдерживаемый формат' }
     const reading = measurement.readings[measurement.selectedReadingIndex]
     const result = calculateCupExtraction(measurement)

@@ -85,6 +85,15 @@ describe('cup facts', () => {
     ])
   })
 
+  it('lists mass-only facts without claiming that an absent TDS was never measured',()=>{
+    const mass = (grams:number)=>({grams,source:'user_reported',recordedAtMs:1})
+    store({version:2,actualDryDose:mass(14),beverageMass:mass(220)},measured({}))
+    expect(cupFacts(log('a')).measurements).toEqual([
+      {tds:'не записан',dryDose:'14 г · со слов пользователя',beverageMass:'220 г · со слов пользователя',ey:'не рассчитан'},
+      {tds:'1,4 % · введено вручную',dryDose:'не записано',beverageMass:'не записано',ey:'не рассчитан'},
+    ])
+  })
+
   it('distinguishes unreadable measurements from absent ones', () => {
     data.set('brewmate.extraction-records.v1', '{broken')
     expect(cupFacts(log('a')).measurements[0].tds).toBe('не прочитано')

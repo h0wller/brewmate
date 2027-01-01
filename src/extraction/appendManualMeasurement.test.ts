@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ExtractionRecord } from './records'
 import { EXTRACTION_RECORDS_KEY } from './storedHistoryReader'
-import { appendManualMeasurement, MeasurementWriteFailed } from './appendManualMeasurement'
+import { appendManualMeasurement, appendMassObservation, MeasurementWriteFailed } from './appendManualMeasurement'
 
 const { readJournal, readDeleted } = vi.hoisted(() => ({ readJournal: vi.fn(), readDeleted: vi.fn() }))
 vi.mock('../journalMutation', () => ({ assertJournalMutationHeld: vi.fn() }))
@@ -35,5 +35,30 @@ describe('manual observation final confirmation', () => {
     if(mode==='exact')expect(()=>appendManualMeasurement(record)).not.toThrow()
     else expect(()=>appendManualMeasurement(record)).toThrow(MeasurementWriteFailed)
     expect(store.setItem).toHaveBeenCalledOnce()
+  })
+})
+
+describe('mass-only writer has the same immutable and anchored proof as manual TDS',()=>{
+  const mass:ExtractionRecord={...record,id:'mass-1',measurement:{version:2,actualDryDose:{grams:14,source:'user_reported',recordedAtMs:21}}}
+  it('appends a mass report, leaves V1 immutable, retries without rewriting, rejects same-ID change',()=>{
+    let raw=JSON.stringify([record])
+    readJournal.mockReturnValue({entries:[cup]});readDeleted.mockReturnValue({})
+    const store={getItem:vi.fn(()=>raw),setItem:vi.fn((_key:string,value:string)=>{raw=value})}
+    vi.stubGlobal('localStorage',store)
+    appendMassObservation(mass)
+    expect(JSON.parse(raw)).toEqual([record,mass])
+    appendMassObservation(mass)
+    expect(store.setItem).toHaveBeenCalledOnce()
+    expect(()=>appendMassObservation({...mass,measurement:{version:2,actualDryDose:{grams:13,source:'user_reported',recordedAtMs:21}}})).toThrow()
+    expect(store.setItem).toHaveBeenCalledOnce()
+    expect(()=>appendManualMeasurement(mass)).toThrow()
+  })
+  it('rejects attached mass if cup identity changes and never writes an invalid payload',()=>{
+    readJournal.mockReturnValue({entries:[{...cup,createdAt:99}]});readDeleted.mockReturnValue({})
+    const store={getItem:vi.fn(()=>null),setItem:vi.fn()}
+    vi.stubGlobal('localStorage',store)
+    expect(()=>appendMassObservation(mass)).toThrow()
+    expect(()=>appendMassObservation({...mass,measurement:{version:2,actualDryDose:{grams:0,source:'user_reported',recordedAtMs:21}}})).toThrow()
+    expect(store.setItem).not.toHaveBeenCalled()
   })
 })

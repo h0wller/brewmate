@@ -42,3 +42,12 @@ describe('mass-only extraction observation v2, reader contract',()=>{
     expect(repeatDoseContext(cup,{...snap,records:[observation,{...observation,id:'conflicting',measurement:{...measurement,actualDryDose:mass(54)}}]})).toMatchObject({kind:'conflict',doses:[54,55]})
   })
 })
+
+it('mixed V1 and V2 dose reports conflict without silently borrowing a TDS reading',()=>{
+  const legacy={...observation,id:'tds',measurement:{version:1,readings:[{source:'manual',instrument:'other-refractometer',tdsPercent:1.73,recordedAtMs:300002}],selectedReadingIndex:0,actualDryDose:mass(57)}}
+  const snap={records:[legacy,observation],staged:new Map()}
+  expect(repeatDoseContext(cup,snap)).toMatchObject({kind:'conflict',doses:[55,57]})
+  expect(planDosesComparable(snap,cup)).toBe(false)
+  expect(calculateCupExtraction(legacy.measurement)).toBeNull()
+  expect(calculateCupExtraction(observation.measurement)).toBeNull()
+})

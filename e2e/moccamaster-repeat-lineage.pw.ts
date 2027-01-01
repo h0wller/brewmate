@@ -16,8 +16,8 @@ const brewing=({method,doseG,waterG,tempC,grind,steps,waterPlan}:Recipe|BrewLog)
 const noLinks=(snapshot:Record<string,string|null>,recipe:Recipe)=>Object.fromEntries(Object.entries(snapshot).filter(([k])=>k!==key(recipe)))
 const backup=(page:Page)=>page.getByRole('region',{name:'Резервная копия'})
 const settings=async(page:Page)=>{await page.goto('/#/settings');const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()}
-async function sourceCup(page:Page,method:Recipe['method'],width:number,title?:string){
-  const plan=planFor(method)
+async function sourceCup(page:Page,method:Recipe['method'],width:number,title?:string,patch?:Partial<Recipe>){
+  const plan={...planFor(method),...patch}
   if(title)plan.title=title
   await page.setViewportSize({width,height:844});await page.addInitScript(p=>{
     if(localStorage.getItem('brewmate.recipes.v1'))return
@@ -324,4 +324,74 @@ for (const method of ['moccamaster','v60'] as const) test(`mass-only reader · $
  expect(await raw(page)).toEqual(before)
  await dialog.getByRole('button',{name:'Отмена',exact:true}).click()
  expect(await raw(page)).toEqual(before)
+})
+
+for(const [method,width] of [['moccamaster',390],['v60',320]] as const) test(`save actual mass without TDS · ${method}`,async({page})=>{
+  const {s}=await sourceCup(page,method,width,undefined,method==='moccamaster'?{doseG:57,waterG:1000,steps:[{duration:300,pourTo:1000}]}:undefined)
+  const grams=method==='moccamaster'?55:14
+  const beverage=method==='moccamaster'?900:220
+  const before=await raw(page)
+  const disclosure=page.getByText('Измерения TDS и EY',{exact:true});if(await disclosure.isVisible())await disclosure.click()
+  const add=page.getByRole('button',{name:'Добавить замер',exact:true});if(await add.isVisible())await add.click()
+  const ey=page.getByText(/^Рассчитать EY/);if(await ey.isVisible())await ey.click()
+  const dose=page.getByLabel('Фактическая доза, г (необязательно)',{exact:true})
+  const mass=page.getByLabel('Масса напитка без тары, г (необязательно)',{exact:true})
+  const tds=page.getByLabel('TDS напитка, %',{exact:true})
+  const save=page.getByRole('button',{name:'Сохранить замер',exact:true})
+  await dose.fill(String(grams))
+  await mass.fill(String(beverage))
+  // Invalid nonempty TDS must not silently become a mass-only observation.
+  await tds.fill('0');await save.click()
+  await expect(page.getByRole('alert').filter({hasText:/Проверьте TDS/})).toBeVisible()
+  expect(await raw(page)).toEqual(before)
+  await tds.fill('')
+  await save.click()
+  await expect(page.getByRole('status').filter({hasText:/^Замер сохранён на устройстве\.$/})).toBeVisible({timeout:4000})
+  const saved=await raw(page)
+  expect(saved['brewmate.logs.v1']).toBe(before['brewmate.logs.v1'])
+  const [rec]=JSON.parse(saved['brewmate.extraction-records.v1']!)
+  expect(rec).toMatchObject({logId:s.id,cupAnchor:{createdAt:s.createdAt,startedAt:s.startedAt},measurement:{version:2,actualDryDose:{grams,source:'user_reported'},beverageMass:{grams:beverage,source:'user_reported'}}})
+  expect(Object.keys(rec.measurement).sort()).toEqual(['actualDryDose','beverageMass','version'])
+  await page.reload()
+  const disclosure2=page.getByText('Измерения TDS и EY',{exact:true});if(await disclosure2.isVisible())await disclosure2.click()
+  const list=page.getByRole('list',{name:'Сохранённые замеры'})
+  await expect(list).toContainText('фактическая доза '+grams+' г')
+  await expect(list).toContainText('TDS не записан, EY не рассчитано.')
+  await create(page).click()
+  const dialog=page.getByRole('dialog',{name:'Какую дозу взять для повтора?'})
+  await expect(dialog.getByRole('button',{name:'Фактическая доза: '+grams+' г',exact:true})).toBeVisible()
+  expect(await raw(page)).toEqual(saved)
+  await dialog.getByRole('button',{name:'Фактическая доза: '+grams+' г',exact:true}).click()
+  await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
+  const after=await raw(page)
+  const [r]=JSON.parse(after['brewmate.recipes.v1']!) as Recipe[]
+  expect(r.doseG).toBe(grams);expect(r.waterG).toBe(s.waterG)
+  expect(after['brewmate.logs.v1']).toBe(saved['brewmate.logs.v1'])
+  expect(after['brewmate.extraction-records.v1']).toBe(saved['brewmate.extraction-records.v1'])
+})
+
+test('mass-only actual dose is not treated as plan when Enso suggests less strength',async({page})=>{
+  const {s}=await sourceCup(page,'moccamaster',390,undefined,{doseG:57,waterG:1000,steps:[{duration:300,pourTo:1000}]})
+  const disclosure=page.getByText('Измерения TDS и EY',{exact:true});if(await disclosure.isVisible())await disclosure.click()
+  const add=page.getByRole('button',{name:'Добавить замер',exact:true});if(await add.isVisible())await add.click()
+  await page.getByText(/^Рассчитать EY/).click()
+  await page.getByLabel('Фактическая доза, г (необязательно)',{exact:true}).fill('55')
+  await page.getByRole('button',{name:'Сохранить замер',exact:true}).click()
+  await expect(page.getByRole('status').filter({hasText:/^Замер сохранён на устройстве\.$/})).toBeVisible()
+  const before=await raw(page)
+  await panel(page).getByRole('button',{name:'Да',exact:true}).click()
+  await panel(page).getByRole('button',{name:'Меньше крепости',exact:true}).click()
+  await expect(panel(page).locator('.guided-values')).toHaveCount(0)
+  const control=panel(page).getByRole('group',{name:'Фактическая доза отличается от плана'})
+  await expect(control).toContainText('57 г');await expect(control).toContainText('55 г')
+  const repeat=control.getByRole('button',{name:'Выбрать дозу для контрольной чашки',exact:true})
+  expect(await raw(page)).toEqual(before)
+  await repeat.click()
+  const dialog=page.getByRole('dialog',{name:'Какую дозу взять для повтора?'})
+  await dialog.getByRole('button',{name:'Фактическая доза: 55 г',exact:true}).click()
+  await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
+  const after=await raw(page),[r]=JSON.parse(after['brewmate.recipes.v1']!) as Recipe[]
+  expect(r.doseG).toBe(55);expect(r.waterG).toBe(s.waterG);expect(r.steps).toEqual(s.steps)
+  expect(after['brewmate.logs.v1']).toBe(before['brewmate.logs.v1'])
+  expect(after['brewmate.extraction-records.v1']).toBe(before['brewmate.extraction-records.v1'])
 })
