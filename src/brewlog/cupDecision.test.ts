@@ -540,7 +540,14 @@ it('only explicit actual flow and matching sensory evidence permit a directional
   expect(proposeTasteTrial(source,{...fast,liked:[]},grinder,timing)).toMatchObject({kind:'manual-grind',field:'grind',actionLabel:'Заварить пробу · помол мельче'})
   expect(proposeTasteTrial(source,{...fast,liked:[]},grinder,{kind:'ordinary',planS:180,timerS:181})).toMatchObject({kind:'manual-grind',actionLabel:'Заварить пробу · помол мельче'})
   expect(proposeTasteTrial(source,{...slow,liked:[],flow:'unknown'},grinder,timing)).toMatchObject({kind:'none',repeatTiming:true})
-  expect(proposeTasteTrial(source,{...slow,liked:[]},{...grinder,profileId:'01234567-1234-4321-8123-456789abcdee'},timing)).toMatchObject({kind:'none',title:'Сначала нужна исходная настройка помола'})
+  for(const current of [undefined,{...grinder,profileId:undefined},{...grinder,profileId:'01234567-1234-4321-8123-456789abcdee'},
+    {...grinder,id:'eureka-drogheria'},{...grinder,label:'Другая'}]){
+    expect(proposeTasteTrial(source,{...slow,liked:[]},current,timing)).toMatchObject({
+      kind:'none',title:'Настройка записана, но совпадение кофемолок не подтверждено',needsGrinder:!!current,
+    })
+  }
+  expect(proposeTasteTrial({...source,grind:{...source.grind,setting:' '}},{...slow,liked:[]},grinder,timing))
+    .toMatchObject({kind:'none',title:'Сначала нужна исходная настройка помола'})
   expect(proposeTasteTrial(source,{...fast,liked:[],clarify:'soft'},grinder,timing)).toMatchObject({kind:'none'})
   expect(proposeTasteTrial({...source,method:'hario-switch'},{...slow,liked:[]},grinder,timing)).toMatchObject({kind:'none'})
   expect(makeTrial(source,'26 кликов','next',200,'grind',grinder)).toMatchObject({doseG:source.doseG,waterG:source.waterG,tempC:source.tempC,steps:source.steps,grind:{...source.grind,setting:'26 кликов'}})

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { BrewLog, Recipe } from '../src/types'
+import { createBrewLogProvenance } from "../src/brewlog/provenance"
 
 const grinder = {id:'timemore-c3-esp',label:'Моя кофемолка',profileId:'01234567-1234-4321-8123-456789abcdef'}
 const water = {name:'Профиль A',gh:60,alkalinity:30,tds:100}
@@ -115,4 +116,45 @@ test('V60 · slow sharp acidity with known grind can be declined or set manually
   await expect(panel.locator('.guided-values:visible')).toHaveCount(0)
   await expect(manual).toBeVisible()
   expect(await snapshot(page)).toEqual(saved)
+})
+
+for(const width of [320,390])for(const same of [true,false])test('V60 · grinder context '+(same?'V02':'V03')+' · '+width,async({page})=>{
+  await page.setViewportSize({width,height:844})
+  const device={...grinder,id:'eureka-drogheria'}
+  const log:BrewLog={id:'context',recipeId:'v',title:'V60',method:'v60',doseG:15,waterG:250,tempC:93,
+    steps:plan.steps,grind:{size:'medium',grinder:device,setting:'6.1'},createdAt:1760000000000,startedAt:1759999820000,durationS:180}
+  log.provenance=createBrewLogProvenance(log,log.createdAt)
+  const current=same?device:{...device,profileId:'11111111-2222-4333-8444-555555555555'}
+  await page.addInitScript(({log,current})=>{
+    localStorage.setItem('brewmate.logs.v1',JSON.stringify([log]))
+    localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:current,calibration:{}}))
+  },{log,current})
+  await page.goto('/#/journal/context')
+  const panel=page.getByRole('region',{name:'Быстрая оценка'})
+  const button=(name:string)=>panel.getByRole('button',{name,exact:true})
+  await expect(button('Да')).toBeVisible()
+  const before=await snapshot(page)
+  await button('Да').click()
+  await button('Меньше горечи').click()
+  await button('Медленнее').click()
+  const answer=panel.locator('.taste-guided')
+  await expect(answer).toContainText('Меньше горечи')
+  if(same){
+    await expect(answer).toContainText('Попробуй помол чуть крупнее')
+    await expect(answer).toContainText('6.1')
+  }else{
+    await expect(answer).toContainText('Настройка записана, но совпадение кофемолок не подтверждено')
+    expect(await answer.innerText()).not.toMatch(/Запиши исходную настройку|6\.1|Попробуй помол/)
+    await expect(answer.locator('input:visible')).toHaveCount(0)
+  }
+  expect(await snapshot(page)).toEqual(before)
+  if(!same){
+    await answer.getByRole('button',{name:'Новая базовая чашка с текущей кофемолкой'}).click()
+    await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
+    const after=await snapshot(page)
+    expect(after['brewmate.logs.v1']).toBe(before['brewmate.logs.v1'])
+    const [recipe]=JSON.parse(after['brewmate.recipes.v1']) as Recipe[]
+    expect(recipe.grind?.grinder).toEqual(current)
+    expect(recipe.grind?.setting).not.toBe('6.1')
+  }
 })

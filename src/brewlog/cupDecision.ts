@@ -516,9 +516,14 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
   const confirmedCoarser = v60 && slower && (answers.improve === 'bitter' || answers.improve === 'astringent')
   const finer = v60 && faster && answers.improve === 'sour' && answers.clarify === 'sharp'
   if (confirmedCoarser || finer) {
-    if (!plan.grind?.setting?.trim() || !canAdjustGrind(plan, grinder)) return {
+    if (!plan.grind?.setting?.trim()) return {
       kind: 'none', title: 'Сначала нужна исходная настройка помола',
       reason: 'Ты описал фактический слив, но исходная настройка той же кофемолки не подтверждена. Не переношу число на чужую шкалу. Запиши исходную настройку, прежде чем менять помол.',
+    }
+    if (!canAdjustGrind(plan, grinder)) return {
+      kind: 'none', title: 'Настройка записана, но совпадение кофемолок не подтверждено',
+      reason: 'Не переношу число на чужую шкалу. Для контрольной чашки укажи настройку текущей кофемолки. Сравни вкус и слив.',
+      needsGrinder: !!grinder,
     }
     const direction = finer ? 'мельче' : 'крупнее'
     return {
