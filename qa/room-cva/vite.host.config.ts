@@ -33,7 +33,7 @@ const fixture: Plugin = {
       }
       try {
         const headers = new Headers({origin})
-        for (const name of ['authorization','x-cupping-organizer','x-bm-room-client','x-bm-stage-ready','content-type']) {
+        for (const name of ['authorization','x-cupping-organizer','x-bm-room-client','x-bm-stage-ready','x-bm-stage-navigation','content-type']) {
           const value = req.headers[name]
           if (typeof value === 'string') headers.set(name,value)
         }

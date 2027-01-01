@@ -3,8 +3,8 @@ import type { CuppingSession } from './types'
 import { CUPPING_METHOD_LABEL } from './cupping/methodLabels'
 import { navigate } from './useRoute'
 import { activeHostedRooms, activeGuestRooms, createRoom, roomAvailability } from './cupping/roomClient'
-import { collectRoomReports } from './cupping/roomReportArchive'
-import { collectExpiredRoomDrafts } from './cupping/roomDraftRecovery'
+import { collectRoomReports, readRoomReportNames } from './cupping/roomReportArchive'
+import { collectClosedRoomDrafts } from './cupping/roomDraftRecovery'
 import { SavedRoomDraftDownload } from './cupping/SavedRoomDraftDownload'
 import { downloadText } from './download'
 import type { RoomRoster } from './cupping/roomWorkflow'
@@ -18,7 +18,7 @@ import { uid } from './storage'
 import './cupping/cuppingList.css'
 
 function readRoomHistory() {
-  try { return collectRoomReports() } catch { return {reports:[],invalid:1} }
+  try { const history = collectRoomReports(); return {...history,reports:history.reports.map(report => ({...report,names:readRoomReportNames(report)}))} } catch { return {reports:[],invalid:1} }
 }
 
 const probeSummary = (record: CvaRecord) => {
@@ -50,9 +50,9 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
   const [hosted,setHosted] = useState(activeHostedRooms)
   const [guestRooms,setGuestRooms] = useState(activeGuestRooms)
   const [history,setHistory] = useState(readRoomHistory)
-  const [expiredDrafts,setExpiredDrafts] = useState(collectExpiredRoomDrafts)
+  const [closedDrafts,setClosedDrafts] = useState(collectClosedRoomDrafts)
   useEffect(() => {
-    const refresh = () => { setHosted(activeHostedRooms()); setGuestRooms(activeGuestRooms()); setHistory(readRoomHistory()); setExpiredDrafts(collectExpiredRoomDrafts()) }
+    const refresh = () => { setHosted(activeHostedRooms()); setGuestRooms(activeGuestRooms()); setHistory(readRoomHistory()); setClosedDrafts(collectClosedRoomDrafts()) }
     window.addEventListener('storage',refresh)
     window.addEventListener('brewmate-room-report',refresh)
     return () => { window.removeEventListener('storage',refresh); window.removeEventListener('brewmate-room-report',refresh) }
@@ -65,7 +65,7 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
     return () => controller.abort()
   },[attempt])
   const retryRooms = () => { setAvailability(null); setAttempt(value => value + 1) }
-  const createShared = async (roster: RoomRoster & {hostTastes?:boolean}, code?:string, accessToken?:string) => {
+  const createShared = async (roster: RoomRoster & {hostTastes?:boolean;participantName?:string}, code?:string, accessToken?:string) => {
     navigate({name:'cupping-room',id:await createRoom(roster,code,accessToken)})
   }
   const guests = guestRooms.filter(id => !hosted.some(room => room.id === id))
@@ -187,14 +187,19 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
 
         {sessions.length === 0 && !probes.records.length && !probes.failed && <p className="small">Пока ничего не сохранено.</p>}
       </section>
-      {expiredDrafts.length > 0 && <section aria-label="Черновики просроченных комнат">
-        <h2>Черновики просроченных комнат</h2>
-        <p className="small">Локальные оценки, не общие итоги комнаты.</p>
-        {expiredDrafts.map(item => <details className="card cp-record" key={item.id}>
-          <summary>{item.names.join(', ')}</summary>
-          <SavedRoomDraftDownload id={item.id} />
-        </details>)}
-      </section>}
+      {(['unsubmitted','expired'] as const).map(reason => {
+        const drafts = closedDrafts.filter(item => item.reason === reason)
+        if (!drafts.length) return null
+        const title = reason === 'expired' ? 'Черновики просроченных комнат' : 'Неотправленные карточки'
+        return <section key={reason} aria-label={title}>
+          <h2>{title}</h2>
+          <p className="small">Локальные оценки, не общие итоги комнаты.</p>
+          {drafts.map(item => <details className="card cp-record" key={item.id}>
+            <summary>{item.names.join(', ')}</summary>
+            <SavedRoomDraftDownload id={item.id} />
+          </details>)}
+        </section>
+      })}
       <section aria-label="История групповых каппингов" className="bmux-lab-group">
         <h2>История групповых каппингов</h2>
         {!history.reports.length && <p className="small">Завершённых групповых каппингов пока нет.</p>}
@@ -202,6 +207,8 @@ export function CuppingList({ sessions, onOpen, onCreate, onDelete }: {
         {history.reports.map(item => <details className="card cp-record" key={item.id}>
           <summary>{item.method === 'sca-103-2024' ? 'CVA-103' : 'CVA-104'} · {item.lots.join(', ')} · {new Date(item.savedAt).toLocaleDateString('ru-RU')}</summary>
           <pre>{item.report}</pre>
+          {item.names.length > 0 && <><p className="small">Имена участников (только на этом устройстве, без экспорта).</p>
+            <ul aria-label="Имена участников">{item.names.map(person => <li key={person.number}>Участник {person.number} · <strong>{person.name}</strong>: {person.submitted ? 'в итогах' : 'не вошёл в итоги'}</li>)}</ul></>}
           <button type="button" className="btn secondary" onClick={() => downloadText('brewmate-cupping-results.txt',item.report,'text/plain;charset=utf-8')}>Скачать итоги</button>
         </details>)}
       </section>

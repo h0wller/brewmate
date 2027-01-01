@@ -17,6 +17,26 @@ describe('SCA-103/104-2024 CVA', () => {
     }
   })
 
+  it('rounds mixed quality ratings to quarter points before applying group statistics', () => {
+    const d = { ...blankCva(), reviewed: true }
+    expect(affectiveScore({ ...d, quality: [6, 5, 5, 5, 5, 5, 5, 5] })).toBe(79.75)
+    expect(affectiveScore({ ...d, quality: [9, 5, 5, 5, 5, 5, 5, 5] })).toBe(81.75)
+    expect(affectiveScore({
+      ...d, quality: Array(8).fill(5),
+      uneven: [true, true, false, false, false],
+      defective: [true, false, false, false, false], defect: 'phenolic',
+    })).toBe(71)
+  })
+
+  it('does not score reviewed cards with incomplete ratings or incorrect array lengths', () => {
+    const d = { ...blankCva(), quality: Array(8).fill(5), reviewed: true }
+    expect(affectiveScore({ ...d, quality: [null, 5, 5, 5, 5, 5, 5, 5] })).toBeNull()
+    expect(affectiveScore({ ...d, quality: [5, 5, 5, 5, 5, 5, 5] })).toBeNull()
+    expect(affectiveScore({ ...d, quality: [5.5, 5, 5, 5, 5, 5, 5, 5] })).toBeNull()
+    expect(affectiveScore({ ...d, uneven: [false, false, false, false] })).toBeNull()
+    expect(affectiveScore({ ...d, defective: [false, false, false, false, false, false] })).toBeNull()
+  })
+
   it('requires explicit review and a consistent identification of defects', () => {
     const d = { ...blankCva(), quality: Array(8).fill(5) }
     const different = [true, false, false, false, false]

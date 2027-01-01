@@ -26,6 +26,9 @@ jobs:
         browser: [chromium, webkit]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -39,10 +42,24 @@ jobs:
         env:
           BROWSER: ${{ matrix.browser }}
         run: npx playwright test --config playwright.room-in-app.config.ts --project="$BROWSER" --trace=retain-on-failure
+      - name: Capture the real named room with the deployed Recipe32 appearance
+        env:
+          BROWSER: ${{ matrix.browser }}
+          VITE_BM_RECIPE_STUDY: '1'
+        run: npx playwright test --config playwright.room-in-app.config.ts --project="$BROWSER" --grep "named room blind until reveal" --output=recipe32-room-results --trace=retain-on-failure
+      - name: Check two-session final journeys with the deployed Recipe32 appearance
+        env:
+          BROWSER: ${{ matrix.browser }}
+          BM_ROOM_JOURNEY: '1'
+          VITE_BM_RECIPE_STUDY: '1'
+        run: npx playwright test --config playwright.room-in-app.config.ts --project="$BROWSER" --grep "@final-correction SCA-103 .* at 320px|@control original invitation .* SCA-104 history at 390px" --output=journey-results --trace=retain-on-failure
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: cupping-room-${{ matrix.browser }}
-          path: test-results/
+          path: |
+            test-results/
+            recipe32-room-results/
+            journey-results/
           if-no-files-found: ignore
           retention-days: 7

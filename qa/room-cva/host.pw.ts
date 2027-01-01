@@ -72,6 +72,7 @@ test('cancel, denial, invalid session, both formats, guest QR and revocation',as
   const guest = await browser.newPage()
   try {
     await guest.goto(invitation)
+    await guest.getByRole('textbox',{name:'Имя или псевдоним'}).fill('Гость тест')
     await button(guest,'Войти участником').click()
     await expect(guest.getByText('Вы в комнате. Ожидаем ведущего.')).toBeVisible()
     await expect(page.getByText('Дегустаторы: 1 из 3')).toBeVisible()
@@ -179,6 +180,7 @@ test('revoked organizer cannot create again but can finish existing room with tw
     const guests = await Promise.all(guestContexts.map(c => c.newPage()))
     for (const guest of guests) {
       await guest.goto(invite)
+      await guest.getByRole('textbox',{name:'Имя или псевдоним'}).fill('Гость тест')
       await button(guest,'Войти участником').click()
       await expect(guest.getByText('Вы в комнате. Ожидаем ведущего.')).toBeVisible()
     }
@@ -241,7 +243,13 @@ test('revoked organizer cannot create again but can finish existing room with tw
     for (const page of [host,...guests]) {
       const results=page.getByRole('region',{name:'Итоги сессии'})
       await expect(results).toBeVisible()
-      for(const lot of ['Кения','Руанда']) await expect(results.getByText(lot+':',{exact:false}).filter({hasText:'карточек 2 из 2'})).toBeVisible()
+      for (const lot of ['Кения','Руанда']) {
+        const card = results.getByRole('article').filter({has:page.getByRole('heading',{name:lot + ':',exact:true})})
+        await expect(card).toBeVisible()
+        const meta = card.locator('.room-result-meta')
+        await expect(meta).toBeVisible()
+        await expect(meta).toHaveText('карточек 2 из 2 · разброс ' + '10,5')
+      }
       await button(page,'Завершить и выйти').click()
       await expect(page.getByRole('heading',{name:'История групповых каппингов'})).toBeVisible()
       await expect(button(page,'Вернуться в мою комнату')).toHaveCount(0)

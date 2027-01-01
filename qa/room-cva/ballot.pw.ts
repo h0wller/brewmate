@@ -91,6 +91,7 @@ test('room setup rejects duplicate lots and preserves ordered names after a fail
   await page.getByRole('textbox', { name: 'Лот 1', exact: true }).fill('Кения')
   const second = page.getByRole('textbox', { name: 'Лот 2', exact: true })
   await second.fill('кения ')
+  await page.getByRole('textbox',{name:'Имя или псевдоним'}).fill('Ведущий тест')
   const create = page.getByRole('button', { name: 'Создать комнату' })
   await create.click()
   await expect(page.getByRole('alert')).toContainText('разные названия')
@@ -101,7 +102,7 @@ test('room setup rejects duplicate lots and preserves ordered names after a fail
   await expect(second).toHaveValue('Руанда')
   await create.click()
   await expect(page.getByLabel('Тестовый запрос')).toHaveText(JSON.stringify({
-    method: 'sca-104-2024', lots: ['Кения', 'Руанда'], target: 3, hostTastes: true,
+    method: 'sca-104-2024', lots: ['Кения', 'Руанда'], target: 3, hostTastes: true, participantName:'Ведущий тест',
   }))
 })
 

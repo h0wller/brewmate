@@ -115,6 +115,16 @@ export function advanceRoomStage(room:RoomWorkflow, expectedIndex:unknown, now:n
   return {ok:true,room:{...room,manualStage:{index:stage.index+1,at:now}}}
 }
 
+/** Re-enter the previous presentation stage without rewinding physical time. */
+export function previousRoomStage(room:RoomWorkflow, expectedIndex:unknown, now:number):Result {
+  const stage=room.manualStage
+  if(!stage || !room.setup.manualSteps || !validClock(now)) return {ok:false,reason:'invalid'}
+  if(expectedIndex!==stage.index || stage.index===0 || now<stage.at) return {ok:false,reason:'stale-stage'}
+  if(room.timing?.pausedAt!=null) return {ok:false,reason:'timer-paused'}
+  if(room.members.some(member=>member.submitted)) return {ok:false,reason:'submitted'}
+  return {ok:true,room:{...room,manualStage:{index:stage.index-1,at:now}}}
+}
+
 export function roomClock(room: RoomWorkflow, serverNow: number) {
   if (room.startedAt === null || !validClock(serverNow)) return null
   const paused = room.timing?.pausedAt != null

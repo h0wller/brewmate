@@ -30,6 +30,8 @@ async function openRoom(host:Page,browser:Browser,baseURL:string|undefined,metho
     for (const [i,lot] of lots.entries()) await entry.getByRole('textbox',{name:'Лот '+(i+1),exact:true}).fill(lot)
     await entry.getByRole('spinbutton',{name:'Число дегустаторов'}).fill('2')
     await expect(entry.getByRole('checkbox',{name:'Я тоже оцениваю кофе'})).toBeChecked()
+    await expect(entry.getByText('До раскрытия имя видно только вам. После — ведущему и отправившим оценки. История с именами, экспорт без имён.',{exact:true})).toBeVisible()
+    if (await entry.getByRole('checkbox',{name:'Я тоже оцениваю кофе'}).isChecked()) await entry.getByRole('textbox',{name:'Имя или псевдоним'}).fill('Ведущий тест')
     await entry.getByRole('button',{name:'Создать комнату'}).click()
     const invite=await readInvite(host)
     const guest=await context.newPage()
@@ -46,10 +48,12 @@ async function openRoom(host:Page,browser:Browser,baseURL:string|undefined,metho
       await join.click()
       await expect(guest).toHaveURL(invite)
     } else await guest.goto(invite)
+    await expect(guest.getByText('До раскрытия имя видно только вам. После — ведущему и отправившим оценки. История с именами, экспорт без имён.',{exact:true})).toBeVisible()
     if(!join) {
       await expect(guest.getByRole('button',{name:'Войти участником'})).toBeVisible()
       return {context,guest,invite}
     }
+    await guest.getByRole('textbox',{name:'Имя или псевдоним'}).fill('Гость тест')
     await guest.getByRole('button',{name:'Войти участником'}).click()
     await expect(host.getByText('Дегустаторы: 2 из 2')).toBeVisible()
     await host.getByRole('button',{name:'Начать каппинг'}).click()
@@ -97,6 +101,8 @@ async function assertReturned(host:Page,guest:Page,method:Method,pausedAt:string
 async function assertHidden(host:Page,guest:Page) {
   for (const page of [host,guest]) {
     await expect(results(page)).toHaveCount(0)
+    await expect(page.getByText('Ведущий тест',{exact:true})).toHaveCount(0)
+    await expect(page.getByText('Гость тест',{exact:true})).toHaveCount(0)
     await expect(page.getByRole('button',{name:'Скачать итоги',exact:true})).toHaveCount(0)
     await expect(page.getByRole('button',{name:'Скопировать итоги',exact:true})).toHaveCount(0)
   }
@@ -170,9 +176,11 @@ async function sendCard(page:Page) {
 
 async function resultHistory(page:Page,method:Method,count:number) {
   await expect(results(page)).toContainText('В итогах '+count+' из 2 карточек.')
+  for (const name of ['Ведущий тест','Гость тест']) await expect(results(page).getByText(name,{exact:true})).toBeVisible()
   const [file]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Скачать итоги',exact:true}).click()])
   const report=await readFile(await file.path(),'utf8')
   expect(report).toContain('В итогах '+count+' из 2 карточек.')
+  expect(report).not.toMatch(/Ведущий тест|Гость тест/)
   for(const [i,lot] of lots.entries()) expect(report).toContain('Лот '+(i+1)+': '+lot+' · карточек: '+count+' из 2')
   await page.getByRole('button',{name:'Завершить и выйти'}).click()
   const history=page.getByRole('region',{name:'История групповых каппингов'})
@@ -182,6 +190,7 @@ async function resultHistory(page:Page,method:Method,count:number) {
   try {
     await history.getByText(method.replace('SCA','CVA')+' · Кения, Руанда',{exact:false}).click()
     await expect(history).toContainText('В итогах '+count+' из 2 карточек.')
+    for (const name of ['Ведущий тест','Гость тест']) await expect(history.getByText(name,{exact:true})).toBeVisible()
     const [download]=await Promise.all([page.waitForEvent('download'),history.getByRole('button',{name:'Скачать итоги',exact:true}).click()])
     expect(await readFile(await download.path(),'utf8')).toBe(report)
     await expect(page.getByRole('region',{name:'Незавершённые комнаты'})).toHaveCount(0)
@@ -249,7 +258,7 @@ for(const method of methods) for(const width of [320,390]){
       await measuredAroma(guest,method).selectOption('5')
       if(method==='SCA-103') {
         const correction=guest.getByRole('button',{name:'Аромат напитка',exact:true})
-        if(await correction.getAttribute('aria-pressed')==='true') await correction.click()
+        if(await correction.getAttribute('aria-pressed')==='true') await guest.getByRole('button',{name:'Вернуться к итоговым оценкам',exact:true}).click()
       }
       await expect(ballot(guest).getByText('Заполнено лотов: 2 из 2')).toBeVisible()
       await sendCard(guest)
@@ -258,6 +267,47 @@ for(const method of methods) for(const width of [320,390]){
     } finally { await context.close() }
   })
 }
+
+// A real-device report: the third pass can show a completed early section
+// while zero final ballots are submitted. Returning must be a named action.
+for (const width of [320,390]) test(`@final-correction SCA-103 assigns two complete cards after early correction at ${width}px`, async({page:host,browser,baseURL})=>{
+  const {context,guest}=await openRoom(host,browser,baseURL,'SCA-103',width)
+  try {
+    await reachFinal(host,guest)
+    await fillCard(host,'SCA-103','7')
+    await fillCard(guest,'SCA-103','5',true)
+    const dry=host.getByRole('button',{name:'Сухой аромат',exact:true})
+    await dry.click()
+    await expect(dry).toHaveAttribute('aria-pressed','true')
+    await expect(ballot(host).getByText('Лоты с заполненными полями: 2 из 2')).toBeVisible()
+    await expect(host.getByText('Финальные карточки: 0 из 2')).toBeVisible()
+    await expect(reveal(host)).toBeDisabled()
+    await expect(submit(host)).toHaveCount(0)
+    await assertHidden(host,guest)
+    const returnToFinal=(page:Page)=>page.getByRole('button',{name:'Вернуться к итоговым оценкам',exact:true})
+    await expect(returnToFinal(host)).toBeVisible({timeout:5000})
+    await expect(host.getByText('Итоговая карточка: заполнено 2 из 2 лотов.',{exact:false})).toBeVisible()
+    await returnToFinal(host).click()
+    await expect(dry).toHaveAttribute('aria-pressed','false')
+    await expect(host.getByRole('heading',{name:'Отправка итоговой карточки'})).toBeFocused()
+    await expect(ballot(host).getByText('Заполнено лотов: 2 из 2')).toBeVisible()
+    await sendCard(host)
+    await expect(host.getByText('Финальные карточки: 1 из 2')).toBeVisible()
+    await expect(reveal(host)).toBeDisabled()
+    await expect(submit(guest)).toBeDisabled()
+    await guest.getByRole('button',{name:/Руанда.*Аромат напитка/}).click()
+    await expect(measuredAroma(guest,'SCA-103')).toHaveValue('')
+    await measuredAroma(guest,'SCA-103').selectOption('5')
+    await returnToFinal(guest).click()
+    await expect(ballot(guest).getByText('Заполнено лотов: 2 из 2')).toBeVisible()
+    await sendCard(guest)
+    await expect(host.getByText('Финальные карточки: 2 из 2')).toBeVisible()
+    await assertHidden(host,guest)
+    await reveal(host).click()
+    const report=await resultHistory(host,'SCA-103',2)
+    expect(await resultHistory(guest,'SCA-103',2)).toBe(report)
+  } finally { await context.close() }
+})
 
 // SCA-103 needs at least two submitted cards for partial reveal; two tasting
 // contexts only allow partial SCA-104. The existing suite retains SCA-103
@@ -333,6 +383,7 @@ test('@invite-pending invitation cannot leave while room creation is in flight',
     await entry.locator('.cp-invite > summary').click()
     const invitation=entry.getByLabel('Ссылка на комнату',{exact:true})
     await invitation.fill(new URL('/#/cupping-room/'+'a'.repeat(32),page.url()).href)
+    if (await entry.getByRole('checkbox',{name:'Я тоже оцениваю кофе'}).isChecked()) await entry.getByRole('textbox',{name:'Имя или псевдоним'}).fill('Ведущий тест')
     await entry.getByRole('button',{name:'Создать комнату'}).click()
     await pending
     await expect(invitation).toBeDisabled()

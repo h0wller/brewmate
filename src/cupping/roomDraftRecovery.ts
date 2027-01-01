@@ -17,6 +17,12 @@ export function isExpiredRoom(id:string):boolean {
   catch { return false }
 }
 
+/** A previously acknowledged partial reveal is local terminal evidence only. */
+export function isUnsubmittedRoom(id:string):boolean {
+  try { return hasLocalGuestSession(id) && localStorage.getItem(endedPrefix+id) === 'unsubmitted' }
+  catch { return false }
+}
+
 /** No server data or credentials in the export. Preserve the exact existing
  * local bytes, not a reconstruction or a newly associated guest draft. */
 export function readSavedRoomDraft(id:string,lots?:readonly string[]) {
@@ -31,17 +37,18 @@ export function readSavedRoomDraft(id:string,lots?:readonly string[]) {
   } catch { return undefined }
 }
 
-/** Only rooms already confirmed expired; do not list active or unrelated drafts. */
-export function collectExpiredRoomDrafts() {
-  const drafts:{id:string;names:string[]}[] = []
+/** Never expose an active or unrelated guest draft in the closed-room list. */
+export function collectClosedRoomDrafts() {
+  const drafts:{id:string;names:string[];reason:'expired'|'unsubmitted'}[] = []
   try {
     for (let i=0;i<localStorage.length;i++) {
       const key = localStorage.key(i)
       if (!key?.startsWith(endedPrefix)) continue
       const id = key.slice(endedPrefix.length)
-      if (!isExpiredRoom(id)) continue
+      const reason = localStorage.getItem(key)
+      if (reason !== 'expired' && reason !== 'unsubmitted') continue
       const draft = readSavedRoomDraft(id)
-      if (draft) drafts.push({id,names:draft.names})
+      if (draft) drafts.push({id,names:draft.names,reason})
     }
   } catch { /* Leave unavailable raw bytes untouched. */ }
   return drafts.sort((a,b)=>a.id.localeCompare(b.id))

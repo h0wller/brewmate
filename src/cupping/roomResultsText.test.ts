@@ -11,6 +11,7 @@ const view:LobbyView = {
 test('exports disclosed quality aggregates without inventing spread or including individual cards',() => {
   expect(roomResultsText(view)).toContain('Кения мытой обработки · карточек: 1 из 2 · среднее: 0')
   expect(roomResultsText(view)).not.toMatch(/разброс|979|18/)
+  expect(roomResultsText({...view,ownParticipantName:'Личное имя'})).toBe(roomResultsText(view))
   expect(roomResultsText({...view,revealed:false})).toBeNull()
   expect(roomResultsText({...view,results:undefined})).toBeNull()
 })
@@ -44,4 +45,18 @@ test('reports coverage per lot without counting unsubmitted cards as zero scores
   expect(report).toContain('Лот 2: Б · карточек: 0 из 2 · среднее: нет данных')
   expect(report).toContain('Лот 3: В · карточек: 2 из 2 · среднее: 80 · разброс: 0')
   expect(report).not.toContain('из 4')
+})
+
+test('formats a nonterminating mean from complete CVA-104 cards and excludes descriptive metrics', () => {
+  const report = roomResultsText({...view,joined:4,target:4,results:[
+    {name:'Кения',count:3,mean:240.5/3,spread:2.75},
+    {name:'Руанда',count:3,mean:229/3,spread:8},
+  ], descriptiveResults:[{
+    name:'Не выводить',count:3,intensity:[{section:'Интенсивность',count:3,mean:6,range:null}],tags:[],
+  }]})
+  expect(report).toContain('В итогах 3 из 4 карточек.')
+  expect(report).toContain('Неотправленные карточки не учитываются.')
+  expect(report).toContain('Лот 1: Кения · карточек: 3 из 4 · среднее: 80,17 · разброс: 2,75')
+  expect(report).toContain('Лот 2: Руанда · карточек: 3 из 4 · среднее: 76,33 · разброс: 8')
+  expect(report).not.toMatch(/Не выводить|CVA-103|Интенсивность/)
 })

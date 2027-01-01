@@ -36,6 +36,32 @@ function loopbackRoomFixture(): Plugin {
       const route = cuppingLobbyHttp({service,origin, authorizeHost:async () => true})
       server.middlewares.use(async (req,res,next) => {
         const requested = new URL(req.url ?? '/',origin)
+        // One isolated in-memory store per browser test. The 24-room guard
+        // remains in force within each test; only the loopback fixture can reset.
+        if (requested.pathname === '/__bm-qa-room-reset') {
+          if (requested.search || req.method !== 'POST' || req.headers.host !== new URL(origin).host ||
+              req.socket.remoteAddress !== '127.0.0.1' || req.headers['x-bm-qa-room-reset'] !== '1') {
+            res.writeHead(403).end();return
+          }
+          storage.clear();res.writeHead(204,{'cache-control':'no-store'}).end();return
+        }
+        // Synthetic local OAuth provider: a genuine HTTP 302 for WebKit.
+        // Never allow an arbitrary return URL or a remote request.
+        if (requested.pathname === '/auth/v1/authorize') {
+          const outcome = requested.searchParams.get('qa_outcome')
+          const expected = origin+'/?bm_room_host=1'
+          if (req.method !== 'GET' || req.headers.host !== new URL(origin).host ||
+              req.socket.remoteAddress !== '127.0.0.1' ||
+              !['google','custom:telegram'].includes(requested.searchParams.get('provider')??'') ||
+              requested.searchParams.get('redirect_to') !== expected ||
+              requested.searchParams.get('code_challenge_method') !== 's256' ||
+              !requested.searchParams.get('code_challenge') ||
+              (outcome !== 'cancel' && outcome !== 'success')) {
+            res.writeHead(400);res.end();return
+          }
+          res.writeHead(302,{location:expected+(outcome==='cancel'?'&error=access_denied':'&code=synthetic-code'),'cache-control':'no-store'})
+          res.end();return
+        }
         if (requested.pathname !== '/api/cupping-room') { next(); return }
         if (req.headers.host !== new URL(origin).host || req.socket.remoteAddress !== '127.0.0.1') {
           res.writeHead(403);res.end();return
@@ -56,7 +82,7 @@ function loopbackRoomFixture(): Plugin {
             chunks.push(chunk)
           }
           const path = requested.searchParams.get('path') ?? ''
-          if (!/^\/rooms(?:\/[a-f0-9]{32}(?:\/(?:join|join-host|start|advance|pause|resume|submit|reveal|ready|cancel))?)?$/.test(path)) {
+          if (!/^\/rooms(?:\/[a-f0-9]{32}(?:\/(?:join|join-host|start|advance|previous|pause|resume|submit|reveal|ready|cancel))?)?$/.test(path)) {
             res.writeHead(404);res.end();return
           }
           const response = await route(new Request(origin+'/api/cupping'+path,{method,headers,body:total ? Buffer.concat(chunks).toString('utf8') : undefined}))
