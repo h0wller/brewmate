@@ -1,5 +1,8 @@
 import { fromDose, scaleSteps } from '../recipeScale'
 import { sameGrinderProfile } from '../grinders/grind'
+import { findGrinder } from '../grinders/catalog'
+import { getGrinderScale } from '../grinders/presets'
+import { parseActualSetting } from '../grind/setting'
 import type { BrewLog, Grind, Recipe } from '../types'
 import { repeatPlanFromLog, type RepeatPlan } from './repeatPlan'
 import { waterSnapshot, type WaterSnapshot } from '../water/profiles'
@@ -65,13 +68,33 @@ export function sameSetting(left: string, right: string) {
   return key(left) === key(right)
 }
 
+/** Only expand spelling equivalence on one identified physical scale.
+ * Keep raw text and legacy guard semantics; never infer a setting or convert units. */
+export function sameSettingOnProfile(left: string, right: string, saved?: Grind['grinder'], current?: Grind['grinder']) {
+  if (sameSetting(left, right)) return true
+  if (!sameGrinderProfile(saved, current)) return false
+  const model = findGrinder(saved?.id)
+  // Filter logs do not record the Red Clix mode. Do not equate its alternate notation.
+  if (!model || model.id === 'comandante-c40') return false
+  const scale = getGrinderScale(model.id)
+  // Drogheria has manual divisions but no preset scale; accept only whole division notation.
+  const divisions = /^(?:\d+(?:[.,]\d+)?|[.,]\d+)\s*(?:дел\.?|делени(?:е|я|й)|divisions?)?$/iu
+  if (!scale && (model.id !== 'eureka-drogheria' || !divisions.test(left.trim()) || !divisions.test(right.trim()))) return false
+  if (scale?.unit === 'мкм') return false
+  const a = parseActualSetting(left, scale), b = parseActualSetting(right, scale)
+  if (a === null || b === null || a < 0 || a !== b || scale?.unit === 'кл.' && !Number.isSafeInteger(a)) return false
+  const range = scale?.dialRange?.match(/^(\d+(?:\.\d+)?)\s*[–-]\s*(\d+(?:\.\d+)?)(?=\s|$)/)
+  // Non-numeric catalogue scales do not establish numeric equivalence.
+  return range ? a >= Number(range[1]) && a <= Number(range[2]) : !scale && model.id === 'eureka-drogheria'
+}
+
 export function validChange(plan: RepeatPlan, field: TrialField, value: TrialValue,
   grinder?: Grind['grinder'], sourceWater?: WaterSnapshot, confirmedSameGrinder = false) {
   if (field === 'pourSteps') return (value === 'more' || value === 'fewer') && proposeV60PourExperiment(plan, value).kind === 'experiment'
   if (field === 'waterPlan') return plan.method === 'v60' && !!waterSnapshot(value) && !sameWaterRecord(sourceWater, value)
   if (field === 'grind') {
     return canAdjustGrind(plan, grinder, confirmedSameGrinder) && typeof value === 'string' && value.trim().length > 0 &&
-      value.length <= 200 && !sameSetting(plan.grind?.setting ?? '', value)
+      value.length <= 200 && !sameSettingOnProfile(plan.grind?.setting ?? '', value, plan.grind?.grinder, grinder)
   }
   if (field === 'doseOnlyG') {
     // New guided fallback must have a complete readable source plan. The

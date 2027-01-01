@@ -6,7 +6,7 @@ import type { BrewLog, Recipe } from './types'
 import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
 import { GRINDER_KEY, loadProfile, grindFor } from './grinders/profile'
 import { grinderLabel, migrateGrind, sameGrinderProfile } from './grinders/grind'
-import { canAdjustGrind, canOpenGuidedTrial, sameSetting, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove, type TasteFlow, assessTasteTiming, pourTrialDirection, proposeSwitchTimingRepeat, switchDelayChoices, type SwitchDelayPhase, unconfirmedMoccamasterDuration, proposeMoccamasterTimingRepeat, moccamasterDelayChoices, type MoccamasterDelayPhase, hasSlowSharpAcidity, hasBodyStrengthConflict, assessBodyStrengthGate, bodyStrengthQuestion, bodyStrengthChoices, type BodyStrengthChoice } from './brewlog/cupDecision'
+import { canAdjustGrind, canOpenGuidedTrial, sameSettingOnProfile, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove, type TasteFlow, assessTasteTiming, pourTrialDirection, proposeSwitchTimingRepeat, switchDelayChoices, type SwitchDelayPhase, unconfirmedMoccamasterDuration, proposeMoccamasterTimingRepeat, moccamasterDelayChoices, type MoccamasterDelayPhase, hasSlowSharpAcidity, hasBodyStrengthConflict, assessBodyStrengthGate, bodyStrengthQuestion, bodyStrengthChoices, type BodyStrengthChoice } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { assessWaterTrial, sameWaterRecord, waterTrialMessage } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
@@ -618,7 +618,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const duplicateFor = (f: TrialField, v: typeof value, pendingTrials = resumeTrial?.recipes) => pendingTrials?.find(r =>
     f === 'waterPlan' ? sameWaterRecord(r.waterTrialTarget, waterSnapshot(v))
       : f === 'pourSteps' ? pourTrialDirection(plan,repeatPlanFromLog(r)) === v
-      : f === 'grind' ? sameSetting(r.grind?.setting ?? '', String(v))
+      : f === 'grind' ? sameSettingOnProfile(r.grind?.setting ?? '', String(v), r.grind?.grinder, plan.grind?.grinder)
         : f === 'waterG' ? r.doseG === plan.doseG && r.waterG === v
           : f === 'doseOnlyG' ? r.doseG === v && r.waterG === plan.waterG
             // Same dose with the water left alone is a different experiment on Switch.

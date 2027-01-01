@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrewLog } from '../types'
-import { assessBodyStrengthGate, hasBodyStrengthConflict, proposeMoccamasterTimingRepeat, unconfirmedMoccamasterDuration, moccamasterDelayChoices, proposeSwitchTimingRepeat, switchDelayChoices, pourTrialDirection, assessTasteTiming, DECISION_CLEARED_VALUE, decisionKey, isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial, validChange } from './cupDecision'
+import { assessBodyStrengthGate, hasBodyStrengthConflict, proposeMoccamasterTimingRepeat, unconfirmedMoccamasterDuration, moccamasterDelayChoices, proposeSwitchTimingRepeat, switchDelayChoices, pourTrialDirection, assessTasteTiming, DECISION_CLEARED_VALUE, decisionKey, isLinkedGrindTrial, makeTrial, linkSource, readDecision, saveDecision, switchTrialField, trialSource, unfinishedTrials, proposeTasteTrial, validChange, sameSettingOnProfile } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
 import { createBrewLogProvenance } from './provenance'
 import { largestClosedPour } from './switchCapacity'
@@ -771,4 +771,34 @@ it.each(['v60','hario-switch','moccamaster'] as const)('cooling advice preserves
   const noAroma=proposeTasteTrial({...plan,method},{liked:[],improve:'low-sweetness'})
   expect(withAroma).toMatchObject({kind:'none',reason:expect.stringMatching(/сравни.*сладост.*аромат/i)})
   expect(noAroma).toMatchObject({kind:'none',reason:expect.not.stringMatching(/аромат/i)})
+})
+
+
+it('recognizes alternative spellings only on the confirmed physical scale', () => {
+  const profile = { id: 'eureka-drogheria', label: 'Моя', profileId: '01234567-1234-4321-8123-456789abcdef' }
+  for (const equivalent of ['6,10', '6.10', '6.1 деления']) {
+    expect(sameSettingOnProfile('6.1', equivalent, profile, profile)).toBe(true)
+    for (const method of ['v60', 'moccamaster', 'hario-switch'] as const) {
+      const source = {...plan, method, grind: {grinder:profile, setting:'6.1'}}
+      expect(validChange(source, 'grind', equivalent, profile)).toBe(false)
+      expect(validChange(source, 'grind', '6.2', profile)).toBe(true)
+    }
+  }
+  for (const other of ['6.2', '6.1 мкм', '6.1 клика', '≈6.1', 'примерно 6.1'])
+    expect(sameSettingOnProfile('6.1', other, profile, profile)).toBe(false)
+  for (const other of [undefined, {...profile, profileId:undefined}, {...profile,profileId:'11111111-2222-4333-8444-555555555555'}, {...profile,label:'eureka-drogheria'}])
+    expect(sameSettingOnProfile('6.1','6.10',profile,other)).toBe(false)
+  const clicks={...profile,id:'timemore-c3-esp'}
+  expect(sameSettingOnProfile('24','24 клика',clicks,clicks)).toBe(true)
+  expect(sameSettingOnProfile('24','0-8-0',clicks,clicks)).toBe(true)
+  expect(sameSettingOnProfile('24.5','24,50',clicks,clicks)).toBe(false)
+  expect(sameSettingOnProfile('91','91 кликов',clicks,clicks)).toBe(false)
+  for (const id of ['wilfa-svart','baratza-forte-bg']) {
+    const nonNumeric = {...profile,id}
+    expect(sameSettingOnProfile('24','24 деления',nonNumeric,nonNumeric)).toBe(false)
+    expect(sameSettingOnProfile('999999','999999 делений',nonNumeric,nonNumeric)).toBe(false)
+  }
+  const red={...profile,id:'comandante-c40'}
+  expect(sameSettingOnProfile('24','24.0',red,red)).toBe(false)
+  expect(sameSettingOnProfile('24 клика','24 КЛИКА',red,red)).toBe(true)
 })
