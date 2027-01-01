@@ -920,7 +920,10 @@ test('espresso · legacy V4 unknown basket stays visible without repeat',async({
   expect(await page.evaluate(k=>localStorage.getItem(k),key)).toBe(raw)
 })
 
-test('espresso · R7 · record actual repeat from a confirmed goal draft',async({page})=>{
+for(const [goal,preserve,goalText,keepText] of [
+  ['sweetness','strength','Больше сладости','Сохранить крепость на вкус'],
+  ['dry','sweetness','Меньше сухости','Сохранить сладость'],
+])test('espresso · R7 · record actual repeat from a confirmed goal draft'+(goal==='dry'?' dry':''),async({page})=>{
   await page.addInitScript(c=>{
     localStorage.setItem('brewmate.beans.v1',JSON.stringify([c.lot]))
     localStorage.setItem('brewmate.water-profiles.v1',JSON.stringify([c.water]))
@@ -958,8 +961,8 @@ test('espresso · R7 · record actual repeat from a confirmed goal draft',async(
   await row.getByRole('button',{name:'Сравнить две чашки по цели'}).click()
   const panel=row.getByRole('group',{name:/Сравнение двух чашек по цели/})
   await panel.getByLabel('Исходная чашка').selectOption(shots[0].id)
-  await panel.getByLabel('Цель сравнения').selectOption('sweetness')
-  await panel.getByLabel('Что сохранить').selectOption('strength')
+  await panel.getByLabel('Цель сравнения').selectOption(goal)
+  await panel.getByLabel('Что сохранить').selectOption(preserve)
   await panel.getByLabel('Результат по цели').selectOption('better')
   await panel.getByLabel('Сохранение свойства').selectOption('preserved')
   const confirm=panel.getByRole('checkbox',{name:/Условия сопоставимы/})
@@ -976,7 +979,7 @@ test('espresso · R7 · record actual repeat from a confirmed goal draft',async(
   await plan.fill('34,5')
   expect(await bytes()).toBe(saved)
   expect(JSON.parse(saved).goalObservations).toMatchObject([{
-    sourceId:shots[0].id,childId:shots[1].id,goal:'sweetness',preserve:'strength',verdict:'better',preserved:'preserved',
+    sourceId:shots[0].id,childId:shots[1].id,goal,preserve,verdict:'better',preserved:'preserved',
   }])
   const draft=memory.getByRole('group',{name:'Следующий эспрессо'})
   await expect(draft).toContainText('Машина · M · Корзина · B')
@@ -1018,14 +1021,30 @@ test('espresso · R7 · record actual repeat from a confirmed goal draft',async(
   await openAgain()
   await go.click()
   await expect(repeat).toContainText('34,5 г')
-  await expect(repeat).toContainText('Больше сладости')
-  await expect(repeat).toContainText('Сохранить крепость на вкус')
+  await expect(repeat).toContainText(goalText)
+  await expect(repeat).toContainText(keepText)
+  const choice=page.getByLabel('Цель',{exact:true})
+  await expect(choice.locator('option:checked')).toHaveText(goalText)
+  if(goal==='dry'){
+    await page.getByText('Условия шота',{exact:true}).click()
+    await page.getByLabel('Машина',{exact:true}).fill('Other')
+    await expect(repeat).toHaveCount(0)
+    await expect(choice).toHaveValue('unknown')
+    await openAgain()
+    await go.click()
+  }
   for(const name of ['dose','beverage','seconds','tds'])await expect(page.locator(`input[name="${name}"]`)).toHaveValue('')
   await expect(page.getByLabel('Лот зерна')).toHaveValue('')
   await repeat.getByRole('button',{name:'Использовал эти условия'}).click()
   await page.getByLabel('Фактическая доза, г').fill('18')
   await page.getByLabel('Масса напитка, г',{exact:true}).fill('34,2')
   await page.getByRole('button',{name:'Разобрать чашку',exact:true}).click()
+  if(goal==='dry'){
+    const answer=page.locator('.espresso-result[role=status]')
+    await expect(answer).toContainText(/сухост/i)
+    await expect(answer).toContainText(/сладост/i)
+    await expect(answer).not.toContainText(/Выбери|гореч|резкост|→/)
+  }
   expect(await bytes()).toBe(saved)
   await page.getByRole('button',{name:'Сохранить исходную чашку'}).evaluate(el=>{(el as HTMLElement).click();(el as HTMLElement).click()})
   await expect(page.getByText('Исходная чашка сохранена.')).toBeVisible()
@@ -1036,6 +1055,7 @@ test('espresso · R7 · record actual repeat from a confirmed goal draft',async(
   expect(after.shots).toHaveLength(3)
   expect(after.shots[2]).toMatchObject({doseG:18,beverageG:34.2,seconds:null,tdsPercent:null,context:shots[1].context})
   expect(after.shots[2]).not.toHaveProperty('trialOf')
+  expect(after.shots[2]).not.toHaveProperty('goal')
   for(const item of [...shots,...JSON.parse(saved).goalObservations])expect(raw).toContain(JSON.stringify(item))
   expect(after.goalObservations).toEqual(JSON.parse(saved).goalObservations)
 })
