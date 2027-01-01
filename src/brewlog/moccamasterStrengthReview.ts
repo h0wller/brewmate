@@ -34,6 +34,8 @@ function exactDoseOnlyStrengthPlan(cup:BrewLog,method:DoseOnlyMethod,automaticMa
 }
 
 export function exactMoccamasterStrengthPlan(cup:BrewLog){return exactDoseOnlyStrengthPlan(cup,'moccamaster')}
+// V8 uses the exact machine plan but allows the explicit automatic-temperature sentinel.
+export function exactMoccamasterSweetnessPlan(cup:BrewLog){return exactDoseOnlyStrengthPlan(cup,'moccamaster',true)}
 export function exactSwitchStrengthPlan(cup:BrewLog){return exactDoseOnlyStrengthPlan(cup,'hario-switch')}
 
 /** A durable Switch record needs a literal setting in the model's own unit.

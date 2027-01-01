@@ -1,4 +1,4 @@
-import {expect,it} from 'vitest'
+import {expect,it,vi,afterEach} from 'vitest'
 import type {BrewLog} from '../types'
 import {createBrewLogProvenance} from './provenance'
 import {sourceKey} from './cupDecision'
@@ -71,7 +71,7 @@ it('checks method, dose-only, explicit actual water and profile instead of accep
   }
 })
 
-it('reader-only V8 is not a candidate or blocker for valid other-method history',async()=>{
+it('V8 remains isolated from other methods and rejects missing lot',async()=>{
  const {prepareTemperatureMemory}=await import('./temperatureOutcomeMemory')
  const item=await entry(),map=snapshot(),full=new Map(map).set(key,item.raw)
  const repeat=cup('repeat',30,c.createdAt+301000)
@@ -79,6 +79,86 @@ it('reader-only V8 is not a candidate or blocker for valid other-method history'
  full.set(LOGS,JSON.stringify([repeat,c,s]))
  for(const method of ['v60','hario-switch','moccamaster'] as const){
   for(const goal of ['low-sweetness','too-strong'] as const)
-   expect(prepareTemperatureMemory({...repeat,method},goal,{},full).kind).toBe('none')
+   expect(prepareTemperatureMemory({...repeat,method},goal,{},full).kind).toBe(method==='moccamaster'&&goal==='low-sweetness'?'blocked':'none')
  }
+})
+
+import {readMoccaSweetnessHistory,verifyMoccaSweetnessHistory,saveMoccaSweetness} from './moccamasterSweetnessStorage'
+import {prepareTemperatureMemory,verifyTemperatureMemory,temperatureMemoryStillCurrent} from './temperatureOutcomeMemory'
+afterEach(()=>vi.unstubAllGlobals())
+function writer(){
+ const data=snapshot()
+ const set=vi.fn((k:string,v:string)=>data.set(k,v))
+ vi.stubGlobal('localStorage',{get length(){return data.size},key:(i:number)=>[...data.keys()][i]??null,getItem:(k:string)=>data.get(k)??null,setItem:set})
+ vi.stubGlobal('navigator',{locks:{request:async(_:unknown,_opts:unknown,fn:(lock:unknown)=>unknown)=>fn({})}})
+ return {data,set,request:{pair,result:'better' as const,aroma:'preserved' as const,stillCurrent:()=>true}}
+}
+it.each(['better','same','unknown','worse'] as const)('stores %s once and never overwrites a different assessment',async result=>{
+ const f=writer(),request={...f.request,result}
+ expect(await saveMoccaSweetness(request)).toBe('saved')
+ const saved=new Map(f.data)
+ expect(await classifyOutcomeEntry({key,raw:saved.get(key)!},saved,crypto)).toBe('active')
+ expect(await saveMoccaSweetness(request)).toBe('saved')
+ expect(await saveMoccaSweetness({...request,aroma:'lost'})).toBe('conflict')
+ expect(f.data).toEqual(saved)
+ expect(f.set).toHaveBeenCalledTimes(1)
+})
+it('rejects changed bytes while hashing and does not claim a refused write',async()=>{
+ const {request,data,set}=writer()
+ const pending=saveMoccaSweetness(request)
+ data.delete(link)
+ expect(await pending).toBe('stale')
+ expect(set).not.toHaveBeenCalled()
+ data.set(link,snapshot().get(link)!)
+ set.mockImplementation(()=>{throw Error('quota')})
+ expect(await saveMoccaSweetness(request)).toBe('uncertain')
+ expect(data).toEqual(snapshot())
+})
+it('requires verified positive evidence, exact current context and no competing verdict',async()=>{
+ const {data:map,request}=writer(),n=cup('n',30,Date.now()+301000)
+ map.set(LOGS,JSON.stringify([n,c,s])).set(sourceKey(n.recipeId!),JSON.stringify([s.id,s.createdAt,'repeat']))
+ map.set('brewmate.beans.v1',JSON.stringify([{id:s.beanId,roastDate:s.beanRoastDate}]))
+ const read=()=>prepareTemperatureMemory(n,'low-sweetness',{},new Map(map))
+ for(const [result,aroma] of [['same','preserved'],['unknown','preserved'],['worse','preserved'],['better','lost'],['better','unknown']]){
+  map.set(key,(await entry(result,aroma)).raw)
+  expect(read().kind).toBe('blocked')
+ }
+ map.set(key,(await entry()).raw)
+ const candidate=read()
+ if(candidate.kind!=='candidate')throw Error(candidate.kind)
+ expect(await verifyTemperatureMemory(candidate,crypto)).toBe(true)
+ expect(temperatureMemoryStillCurrent(candidate,n,'low-sweetness',{},map)).toBe(true)
+ const a=cup('other-source',30,c.createdAt+301000)
+ const b=cup('other-child',31,a.createdAt+301000)
+ map.set(LOGS,JSON.stringify([n,b,a,c,s])).set(sourceKey(b.recipeId!),JSON.stringify([a.id,a.createdAt]))
+ expect(await saveMoccaSweetness({...request,pair:{...pair,source:anchor(a),child:anchor(b)},result:'worse'})).toBe('saved')
+ expect(read().kind).toBe('conflict')
+ map.set(DELETED,JSON.stringify({[a.id]:b.createdAt+1}))
+ expect(read().kind).toBe('candidate')
+ map.delete(GRINDER)
+ expect(temperatureMemoryStillCurrent(candidate,n,'low-sweetness',{},map)).toBe(false)
+ expect(read().kind).toBe('blocked')
+})
+it('only presents a single verified live V8 for this exact child',async()=>{
+ const {data}=writer()
+ const read=()=>readMoccaSweetnessHistory(pair.child)
+ expect(read().kind).toBe('none')
+ const item=await entry('worse','lost')
+ data.set(key,item.raw)
+ expect(readMoccaSweetnessHistory(pair.source).kind).toBe('none')
+ expect(readMoccaSweetnessHistory({...pair.child,startedAt:c.startedAt+1}).kind).toBe('none')
+ const history=read()
+ if(history.kind!=='candidate')throw Error(history.kind)
+ expect(await verifyMoccaSweetnessHistory(history)).toBe(true)
+ const pending=verifyMoccaSweetnessHistory(history)
+ data.delete(link)
+ expect(await pending).toBe(false)
+ const stale=read()
+ if(stale.kind!=='candidate')throw Error(stale.kind)
+ expect(await verifyMoccaSweetnessHistory(stale)).toBe(false)
+ data.set(link,snapshot().get(link)!)
+ data.set(key,'broken')
+ expect(read().kind).toBe('blocked')
+ data.set(key,item.raw).set(key.replace('"s"','"another"'),item.raw)
+ expect(read().kind).toBe('blocked')
 })

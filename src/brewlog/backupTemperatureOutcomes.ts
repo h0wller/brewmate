@@ -1,4 +1,4 @@
-import {parseMoccaSweetnessOutcome,verifyMoccaSweetnessOutcome} from './moccamasterSweetnessOutcome'
+import {parseMoccaSweetnessOutcome,verifyMoccaSweetnessOutcome,moccaSweetnessCanonical,type MoccaSweetnessOutcome} from './moccamasterSweetnessOutcome'
 import {switchSweetnessCanonical,type SwitchSweetnessOutcome,parseSwitchSweetnessOutcome,verifySwitchSweetnessOutcome} from './switchSweetnessOutcome'
 import { parseBackupJson, MAX_BACKUP_FILE_BYTES } from '../backup'
 import { readPersonalBackup, planPersonalRestore } from '../backupPersonal'
@@ -96,6 +96,9 @@ function parents(snapshot:Snapshot):Parents {
   // Never infer a usable grinder from a malformed projection.
   const grinder=object(profile)&&stableJson(profile)===stableJson(normalized)?normalized.grinder:undefined
   return {logs,deleted:deleted as Record<string,number>,grinder}
+}
+export function moccaSweetnessProof(facts:Omit<MoccaSweetnessOutcome,'witness'>,key:string,snapshot:Snapshot){
+  return moccaSweetnessCanonical(facts,key,snapshot,parents(snapshot))
 }
 export function switchSweetnessProof(facts:Omit<SwitchSweetnessOutcome,'witness'>,key:string,snapshot:Snapshot){
   return switchSweetnessCanonical(facts,key,snapshot,parents(snapshot))

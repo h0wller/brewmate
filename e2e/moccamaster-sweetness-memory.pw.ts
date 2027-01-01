@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import type { BrewLog, Recipe } from '../src/types'
 
@@ -11,7 +12,7 @@ const plan: Recipe = {
   steps: [{ duration: 300, pourTo: 500 }], createdAt: 1,
 }
 // A manual single-dose sweetness trial is a separate goal, not strength review.
-for(const scenario of ['positive','negative','unknown','skip','changed water','changed goal'] as const)test('Moccamaster durable sweetness · '+scenario,async({page},info)=>{
+for(const scenario of ['positive','negative','unknown','same','lost','skip','changed water','changed goal'] as const)test('Moccamaster durable sweetness · '+scenario,async({page,browser,baseURL},info)=>{
   const activePlan={...plan,tempC:0}
   const matched=scenario!=='changed water'&&scenario!=='changed goal'
   await page.setViewportSize({width:390,height:844})
@@ -57,10 +58,11 @@ for(const scenario of ['positive','negative','unknown','skip','changed water','c
   await button('Да, цель была той же').click();await expect(panel).toContainText('30 → 31 г')
   await button('Подтверждаю условия').click();await expect(verdict).toBeVisible()
 
-  const answer=scenario==='unknown'?'Не знаю':scenario==='negative'?'Меньше':'Больше'
-  const aromaAnswer=scenario==='negative'?'Стал слабее':scenario==='unknown'?'Не знаю':'Сохранился'
+  const answer=scenario==='unknown'?'Не знаю':scenario==='negative'?'Меньше':scenario==='same'?'Так же':'Больше'
+  const aromaAnswer=scenario==='negative'||scenario==='lost'?'Стал слабее':scenario==='unknown'?'Не знаю':'Сохранился'
   await verdict.getByRole('button',{name:answer,exact:true}).click()
   await expect(aroma).toBeVisible()
+  await expect(button('Сохранить результат')).toHaveCount(0)
   await aroma.getByRole('button',{name:aromaAnswer,exact:true}).click()
   expect(await snapshot()).toEqual(before)
   await panel.screenshot({path:info.outputPath('before-save.png')})
@@ -80,9 +82,69 @@ for(const scenario of ['positive','negative','unknown','skip','changed water','c
   await expect(historical).toContainText('Аромат: '+aromaAnswer)
   const saved=await snapshot()
   for(const [key,value] of Object.entries(before))expect(saved[key]).toBe(value)
-  expect(saved).not.toEqual(before)
+  const key=Object.keys(saved).find(k=>k.startsWith('brewmate.temperature-outcome.v8.'))!
+  expect(saved).toEqual({...before,[key]:saved[key]})
+  expect(JSON.parse(JSON.parse(saved[key]).recordRaw)).toMatchObject({version:8,result:scenario==='unknown'?'unknown':scenario==='negative'?'worse':scenario==='same'?'same':'better',aroma:scenario==='unknown'?'unknown':scenario==='negative'||scenario==='lost'?'lost':'preserved'})
   await page.reload()
   await expect(historical).toContainText('Сладость: '+answer)
   await expect(historical).toContainText('Аромат: '+aromaAnswer)
   expect(await snapshot()).toEqual(saved)
+  await expect(button('Сохранить результат')).toHaveCount(0)
+  if(scenario==='negative'){
+    await page.goto('/#/settings')
+    const region=page.getByRole('region',{name:'Резервная копия'})
+    const download=page.waitForEvent('download')
+    await region.getByRole('button',{name:'Скачать копию',exact:true}).click()
+    const path=info.outputPath('moccamaster-v8.json');await(await download).saveAs(path)
+    expect(JSON.parse(await readFile(path,'utf8')).data.temperatureOutcomes.active).toContainEqual({key,raw:saved[key]})
+    const dest=await browser.newContext({baseURL,viewport:{width:320,height:740}})
+    try{
+      const p=await dest.newPage();await p.goto('/#/settings')
+      const notice=p.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+      await p.getByRole('region',{name:'Резервная копия'}).locator('input[type=file]').setInputFiles(path)
+      await expect.poll(()=>p.evaluate(k=>localStorage.getItem(k),key)).toBe(saved[key])
+      await p.goto('/#/journal/'+child.id)
+      await expect(p.getByRole('region',{name:'Сохранённый результат сравнения сладости Moccamaster'})).toContainText('Сладость: Меньше')
+      await expect(p.getByRole('region',{name:'Сохранённый результат сравнения сладости Moccamaster'})).toContainText('Аромат: Стал слабее')
+    }finally{await dest.close()}
+    await page.goto('/#/journal/'+child.id)
+  }
+  await page.clock.fastForward(86400000)
+  if(await page.locator('html').getAttribute('data-recipe-study')==='recipe32'){
+    await page.goto('/#/journal/'+source.id)
+    await page.clock.fastForward(1000)
+    await button('Создать рецепт').click()
+  }else{
+    await page.goto('/#/journal')
+    await page.getByRole('button',{name:'Сравнить чашки',exact:true}).click()
+    const comparison=page.getByRole('region',{name:'Сравнение чашек'})
+    await comparison.getByRole('combobox',{name:'Первая чашка',exact:true}).selectOption(child.id)
+    await comparison.getByRole('combobox',{name:'Вторая чашка',exact:true}).selectOption(source.id)
+    await comparison.getByRole('button',{name:'Повторить план Б'}).click()
+  }
+  const dialog=page.getByRole('dialog',{name:'Какую воду взять для повтора?'})
+  if(await dialog.isVisible())await dialog.getByRole('button',{name:/^План:/}).click()
+  await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
+  await brew('profile:a');await freshGoal('Больше сладости')
+  const baseline=await snapshot(),[n,...older]=JSON.parse(baseline['brewmate.logs.v1']) as BrewLog[]
+  expect(older).toEqual([child,source])
+  expect(n).toMatchObject({doseG:30,tempC:0,waterG:500,grind:plan.grind})
+  expect(baseline['brewmate.trial-source.v1.'+n.recipeId]).toBe(JSON.stringify([source.id,source.createdAt,'repeat']))
+  const memory=panel.getByRole('region',{name:'Предыдущая сопоставимая проба Moccamaster'})
+  if(scenario!=='positive'){
+    await expect(panel).toContainText('Нет однозначного подтверждения')
+    await expect(memory.getByRole('button',{name:'Да, сопоставимы'})).toHaveCount(0)
+    expect(await snapshot()).toEqual(baseline);return
+  }
+  await expect(memory).toContainText(/сладост/i)
+  await expect(memory.getByRole('button',{name:'Попробовать 31 г',exact:true})).toHaveCount(0)
+  await memory.getByRole('button',{name:'Да, сопоставимы',exact:true}).click()
+  await expect(memory.getByRole('button',{name:'Попробовать 31 г',exact:true})).toBeVisible()
+  expect(await snapshot()).toEqual(baseline)
+  await memory.getByRole('button',{name:'Попробовать 31 г',exact:true}).click()
+  await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
+  const after=await snapshot(),[next,...prior]=JSON.parse(after['brewmate.recipes.v1']) as Recipe[]
+  expect(next).toMatchObject({doseG:31,tempC:0,waterG:500,grind:plan.grind,steps:plan.steps})
+  expect(prior).toEqual(JSON.parse(baseline['brewmate.recipes.v1']))
+  expect(after['brewmate.logs.v1']).toBe(baseline['brewmate.logs.v1'])
 })
