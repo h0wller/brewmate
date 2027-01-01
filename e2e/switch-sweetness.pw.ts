@@ -9,7 +9,7 @@ const plan:Recipe={id:'switch-sweetness-plan',title:'Switch · сравнени�
 const panel=(page:Page)=>page.getByRole('region',{name:'Быстрая оценка'})
 const button=(page:Page,name:string)=>panel(page).getByRole('button',{name,exact:true})
 const raw=(page:Page)=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).sort().map(key=>[key,localStorage.getItem(key)!])))
-for(const mode of ['same','water','goal','context','stale','source-goal'])test('Switch sweetness · '+mode,async({page})=>{
+async function linkedPair(page:Page,mode:string){
   await page.setViewportSize({width:390,height:844})
   await page.addInitScript(({plan,lot,water,other})=>{
     if(localStorage.getItem('brewmate.recipes.v1'))return
@@ -65,6 +65,11 @@ for(const mode of ['same','water','goal','context','stale','source-goal'])test('
   expect(before['brewmate.trial-source.v1.'+c.recipeId]).toBe(JSON.stringify([s.id,s.createdAt]))
   const yes=button(page,'Да, цель была той же')
   const verdict=panel(page).getByRole('group',{name:'Сладость по сравнению с исходной чашкой'})
+  return {before,c,s,yes,verdict,brew}
+}
+
+for(const mode of ['same','water','goal','context','stale','source-goal'])test('Switch sweetness · '+mode,async({page})=>{
+  const {before,yes,verdict}=await linkedPair(page,mode)
   if(mode!=='same'&&mode!=='stale'){
     await expect(yes).toHaveCount(0)
     await expect(verdict).toHaveCount(0)
@@ -98,3 +103,88 @@ for(const mode of ['same','water','goal','context','stale','source-goal'])test('
   await expect(verdict).toHaveCount(0)
   expect(await raw(page)).toEqual(before)
 })
+
+for(const mode of ['unknown','skip','lost','water','goal','profile','positive']){
+  test('Switch sweetness memory · '+mode,async({page})=>{
+    const {before,c,s,yes,verdict,brew}=await linkedPair(page,mode)
+    const save=button(page,'Сохранить результат')
+    if(mode==='water'||mode==='goal'){
+      await expect(yes).toHaveCount(0)
+      await expect(verdict).toHaveCount(0)
+    }else{
+      await yes.click()
+      await button(page,'Подтверждаю условия').click()
+      if(mode==='skip')await button(page,'Не сравнивать сейчас').click()
+      else if(mode==='unknown')await verdict.getByRole('button',{name:'Не знаю',exact:true}).click()
+      else{
+        await verdict.getByRole('button',{name:'Больше',exact:true}).click()
+        const aroma=panel(page).getByRole('group',{name:'Аромат по сравнению с исходной чашкой'})
+        await aroma.getByRole('button',{name:mode==='lost'?'Стал слабее':'Сохранился',exact:true}).click()
+        await expect(panel(page)).toContainText(mode==='lost'?'Аромат стал слабее':'аромат сохранился')
+        if(mode==='profile'){
+          const k='brewmate.grinder.v1'
+          const changed=JSON.stringify({grinder:{...grinder,profileId:'22222222-2222-4222-8222-222222222222'},calibration:{}})
+          const tab=await page.context().newPage()
+          await tab.goto('/#/recipes')
+          await tab.evaluate(([key,value])=>localStorage.setItem(key,value),[k,changed])
+          await expect(verdict).toHaveCount(0)
+          await expect(save).toHaveCount(0)
+          expect(await raw(page)).toEqual({...before,[k]:changed})
+          await tab.close()
+          return
+        }
+      }
+    }
+    expect(await raw(page)).toEqual(before)
+    if(mode!=='positive'){
+      await expect(save).toHaveCount(0)
+      return
+    }
+
+    // First missing user action. Do not assume a storage version or seed a verdict.
+    await expect(save).toBeVisible()
+    await save.click()
+    await expect(panel(page)).toContainText('Результат сохранён')
+    await page.reload()
+    const saved=await raw(page)
+    for(const [key,value] of Object.entries(before))expect(saved[key]).toBe(value)
+    expect(saved).not.toEqual(before)
+    await page.clock.fastForward(86400000)
+    if(await page.locator('html').getAttribute('data-recipe-study')==='recipe32'){
+      await page.goto('/#/journal/'+s.id)
+      await page.clock.fastForward(1000)
+      await button(page,'Создать рецепт').click()
+    }else{
+      await page.goto('/#/journal')
+      await page.getByRole('button',{name:'Сравнить чашки',exact:true}).click()
+      const comparison=page.getByRole('region',{name:'Сравнение чашек'})
+      await comparison.getByLabel('Первая чашка',{exact:true}).selectOption(c.id)
+      await comparison.getByLabel('Вторая чашка',{exact:true}).selectOption(s.id)
+      await comparison.getByRole('button',{name:'Повторить план Б'}).click()
+    }
+    const dialog=page.getByRole('dialog',{name:'Какую воду взять для повтора?'})
+    if(await dialog.isVisible())await dialog.getByRole('button',{name:/^План:/}).click()
+    await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
+    await brew(false)
+    const baseline=await raw(page)
+    const [n,...older]=JSON.parse(baseline['brewmate.logs.v1']) as BrewLog[]
+    expect(older).toEqual([c,s])
+    expect(n).toMatchObject({beanId:lot.id,waterSnapshot:water,grind:s.grind,doseG:23,waterG:383,tempC:93,steps:plan.steps})
+    expect(baseline['brewmate.trial-source.v1.'+n.recipeId]).toBe(JSON.stringify([s.id,s.createdAt,'repeat']))
+    const memory=panel(page).getByRole('region',{name:'Предыдущая сопоставимая проба Switch'})
+    await expect(memory).toContainText(/сладост/i)
+    await expect(memory).toContainText(/аромат/i)
+    const apply=memory.getByRole('button',{name:/^Попробовать .*клик/})
+    await expect(apply).toHaveCount(0)
+    await memory.getByRole('button',{name:'Да, сопоставимы',exact:true}).click()
+    await expect(apply).toHaveText('Попробовать 25 кликов')
+    expect(await raw(page)).toEqual(baseline)
+    await apply.click()
+    await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
+    const after=await raw(page)
+    const [next,...prior]=JSON.parse(after['brewmate.recipes.v1']) as Recipe[]
+    expect(next).toMatchObject({method:plan.method,beanId:lot.id,waterPlan:water,grind:c.grind,doseG:23,waterG:383,tempC:93,steps:plan.steps})
+    expect(prior).toEqual(JSON.parse(baseline['brewmate.recipes.v1']))
+    expect(after['brewmate.logs.v1']).toBe(baseline['brewmate.logs.v1'])
+  })
+}
