@@ -70,6 +70,20 @@ describe('measurementContext', () => {
     expect(text).toContain('неподдерживаемом формате')
     expect(text).toContain('без привязки')
   })
+  it('keeps differing readings and instrument types separate without a numeric conclusion', () => {
+    const other=record('measure-3',1.32)
+    other.measurement.readings[0].instrument='other-refractometer'
+    stubStorage([record('measure-1',1.4),record('measure-2',1.55),other])
+    const text=measurementContext(cup)
+    expect(text).toContain('TDS напитка 1,4%')
+    expect(text).toContain('TDS напитка 1,55%')
+    expect(text).toContain('TDS напитка 1,32%')
+    expect(text).toContain('Значения TDS различаются')
+    expect(text).toContain('Указаны разные типы рефрактометра')
+    expect(text).toContain('Не усредняю отдельные записи')
+    expect(text).not.toContain('1,42%')
+    expect(localStorage.setItem).not.toHaveBeenCalled()
+  })
   it('bounds multiple observations, never declares a winner and separates them', () => {
     stubStorage(Array.from({length: 7}, (_, i) => record('measurement-' + i, 1 + i/10)))
     const text = measurementContext(cup)
