@@ -438,12 +438,19 @@ for (const { width, colorScheme } of [
     await page.goto('/#/journal/a11y-cup')
     const consent = page.getByRole('button', { name: 'Понятно', exact: true })
     if (await consent.isVisible()) await consent.click()
-    for (const name of ['Детали заваривания', 'Измерения TDS и EY', 'Рассчитать EY · доза по плану 65 г, не подтверждена', 'DiFluid R2 по Bluetooth']) {
+    for (const name of ['Детали заваривания', 'Измерения TDS и EY', 'Рассчитать EY или записать массы · доза по плану 65 г, не подтверждена', 'DiFluid R2 по Bluetooth']) {
       const summary = page.getByText(name, { exact: true })
       await summary.focus()
       await page.keyboard.press('Enter')
       await expect(summary.locator('..')).toHaveAttribute('open', '')
       await expect(summary).toBeFocused()
+      if (name.startsWith('Рассчитать EY или записать массы')) {
+        const dose = page.getByLabel('Фактическая доза, г (необязательно)', { exact: true })
+        await expect(dose).toHaveValue('')
+        await expect(dose).toHaveAttribute('placeholder', 'По плану: 65 г')
+        await page.keyboard.press('Tab')
+        await expect(dose).toBeFocused()
+      }
     }
     await expect(page.getByText('Сохранённая масса: 850 г (источник не подтверждён)')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
