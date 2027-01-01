@@ -11,9 +11,10 @@ identified context, the same lot/roast date, water snapshot, physical grinder
 profile, machine, basket, temperature, pressure and dose, and the same actual
 beverage mass. Time and TDS are measured outcome facts, not changed brew
 parameters, so they may differ and are displayed as recorded values. Only the
-recorded grind setting text may differ. Missing or unknown settings,
-unchanged settings, changed output together with grind, or any other changed
-condition block the single-parameter claim.
+recorded grind setting value may differ; the same numeric value in another
+spelling or dial notation is still the same setting. Missing or unknown
+settings, unchanged settings, changed output together with grind, or any other
+changed condition block the single-parameter claim.
 
 The panel shows the factual setting and measured differences without deriving
 microns, causality or a numeric plan. The user explicitly chooses a goal,

@@ -37,6 +37,13 @@ it('requires only the grind setting to differ, with same dose and output and oth
   ])expect(recordedGrindPairState(base,changed)).toEqual({kind:'changed-conditions'})
   expect(recordedGrindPairState(base,child({beverageG:35}))).toEqual({kind:'changed-output'})
   expect(recordedGrindPairState(base,child({}, {}, '5.1'))).toEqual({kind:'same-setting'})
+  // Same numeric setting in a different spelling is still no grind trial.
+  for(const spelling of ['5,1',' 5.1 ','5.10'])expect(recordedGrindPairState(base,child({}, {}, spelling))).toEqual({kind:'same-setting'})
+  const zp6={id:'1zpresso-zp6',label:'ZP6',profileId:'01234567-1234-4321-8123-456789abcdef'}
+  const dialBase={...base,context:{...context,grind:{grinder:zp6,setting:'1-4-5'}}}
+  const dialChild={...child(),context:{...context,grind:{grinder:zp6,setting:'135'}}}
+  expect(recordedGrindPairState(dialBase,dialChild)).toEqual({kind:'same-setting'})
+  expect(recordedGrindPairState(dialBase,{...dialChild,context:{...context,grind:{grinder:zp6,setting:'1-4-6'}}})).toEqual({kind:'ready'})
   expect(recordedGrindPairState(base,child({}, {}, '5.1', {grinder:{...context.grind.grinder,profileId:'11111111-2222-4333-8444-555555555555'}}))).toEqual({kind:'changed-conditions'})
 })
 
@@ -89,7 +96,8 @@ it('separates the chosen goal from the preserved quality',()=>{
     expect(grindComparisonCheck(input({goal,preserve:goal as GrindComparisonInput['preserve']}))).toContain('совпадает с целью')
   }
   expect(grindComparisonCheck(input({goal:'bitter',preserve:'low-bitterness'}))).toContain('совпадает с целью')
-  expect(grindComparisonCheck(input({goal:'dry',preserve:'sweetness'}))).toContain('Сохранить сладость')
+  expect(grindComparisonCheck(input({goal:'dry',preserve:'sweetness'}))).toContain('свойство «сладость»')
+  expect(grindComparisonCheck(input({goal:'dry',preserve:'sweetness',preserved:'preserved'}))).toContain('Свойство «сладость» не ухудшилось')
 })
 
 it('reports only the user verdict by the chosen goal without causality or numeric plan',()=>{

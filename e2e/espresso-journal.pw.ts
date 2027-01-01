@@ -1216,7 +1216,7 @@ for(const width of [320,390])test('espresso grind pair · two recorded cups via 
   expect(await status.innerText()).not.toContain('Меньше горечи')
   await confirm.check()
   await expect(status).toContainText('Меньше горечи')
-  await expect(status).toContainText('Сохранить сладость')
+  await expect(status).toContainText('Свойство «сладость» не ухудшилось')
   await expect(status).toContainText('не доказательство')
   await expect(status).toContainText('не рекомендация Enso')
   expect(await status.innerText()).not.toMatch(/\d/)
@@ -1275,11 +1275,12 @@ test('espresso grind pair · controls for single changed variable and unknown se
     ['different water','Условия различаются',base,make({context:ctx({water:{...context.water,gh:80}})})],
     ['different beans','Условия различаются',base,make({context:ctx({lot:{...context.lot,roastDate:'2025-03-01'}})})],
     ['different grinder profile','Условия различаются',base,make({context:ctx({},'5.2',{grinder:{...context.grind.grinder,profileId:'11111111-2222-4333-8444-555555555555'}})})],
-    ['two variables output','Вместе с помолом изменился выход',base,make({beverageG:35})],
-    ['two variables dose','Условия различаются',base,make({doseG:19})],
+    ['two variables output','Вместе с помолом изменился выход',base,make({context:ctx(),beverageG:35})],
+    ['two variables dose','Условия различаются',base,make({context:ctx(),doseG:19})],
     ['unknown setting','Нужны подтверждённые условия',base,make({context:{...context,grind:{grinder:context.grind.grinder}}})],
     ['unknown machine','Нужны подтверждённые условия',base,make({context:ctx({machine:'не знаю'})})],
     ['same setting','Настройка помола не изменилась',base,make({context:ctx({},'5.1')})],
+    ['same setting different spelling','Настройка помола не изменилась',base,make({context:ctx({},'5,1')})],
   ]
   await page.goto('/#/journal')
   const replace=(value:string)=>page.evaluate(({key,value})=>localStorage.setItem(key,value),{key,value})

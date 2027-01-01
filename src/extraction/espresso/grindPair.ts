@@ -1,8 +1,18 @@
 import {stableJson} from '../../sync/merge'
+import {parseActualSetting} from '../../grind/setting'
+import {getGrinderScale} from '../../grinders/presets'
 import {formatReported} from './format'
 import {completeShotContext} from './shotOutcome'
 import type {EspressoShotV1} from './shotJournal'
-import {pairGoals,preserveChoices,preserveLabels,type GoalVerdict,type PairGoal,type PreserveChoice,type PreservedResult} from './goalPair'
+import {pairGoals,preserveChoices,type GoalVerdict,type PairGoal,type PreserveChoice,type PreservedResult} from './goalPair'
+
+const preserveNames:Record<PreserveChoice,string> = {
+  none:'',
+  sweetness:'сладость',
+  'low-bitterness':'низкая горечь',
+  pleasant:'приятные свойства',
+  strength:'крепость на вкус',
+}
 
 // Transient comparison of two recorded shots where only the recorded grind
 // setting changed. Never writes journal/outcome observations or a recipe.
@@ -29,7 +39,11 @@ export function recordedGrindPairState(source:EspressoShotV1|null,child:Espresso
   // Same lot, water, physical grinder/profile, machine, basket, temperature,
   // pressure and dose; only the recorded grind setting may differ.
   if(source.doseG!==child.doseG||stableJson(withoutSetting(source))!==stableJson(withoutSetting(child)))return {kind:'changed-conditions'}
-  if(source.context!.grind!.setting===child.context!.grind!.setting)return {kind:'same-setting'}
+  const scale=getGrinderScale(source.context!.grind!.grinder.id)
+  const before=parseActualSetting(source.context!.grind!.setting,scale)
+  const after=parseActualSetting(child.context!.grind!.setting,scale)
+  if(before===null||after===null)return {kind:'incomplete'}
+  if(before===after)return {kind:'same-setting'}
   if(source.beverageG!==child.beverageG)return {kind:'changed-output'}
   return {kind:'ready'}
 }
@@ -40,7 +54,7 @@ export function grindPairMessage(state:GrindPairState):string {
   if(state.kind==='incomplete')return 'Нужны подтверждённые условия обеих чашек: известная физическая кофемолка с настройкой, лот, вода, машина, корзина, температура и давление.'
   if(state.kind==='changed-conditions')return 'Условия различаются: другой лот, вода, физическая кофемолка, машина, корзина, температура, давление или доза. Это не проба одного помола.'
   if(state.kind==='same-setting')return 'Настройка помола не изменилась — это не проба помола.'
-  if(state.kind==='changed-output')return 'Вместе с помолом изменился выход — это две переменные, не проба одного помола. Сравнивай пару с одинаковым выходом.'
+  if(state.kind==='changed-output')return 'Вместе с помолом изменился выход — это две переменные, не проба одного помола. Для пробы одного помола нужен одинаковый фактический выход.'
   return 'Записи совпадают по условиям, кроме настройки помола. Время и TDS — измеренные результаты, а не изменённые условия. Это ручная пара по помолу, а не доказательство причины.'
 }
 
@@ -69,14 +83,14 @@ export function grindComparisonCheck(input:GrindComparisonInput):string {
   if(!preserveChoices(input.goal).includes(input.preserve))return 'Это свойство совпадает с целью. Выбери другое свойство для сохранения или «Не оценивать сохранение».'
   if(!input.verdict)return 'Оцени результат по выбранной цели: лучше, так же, хуже или не знаю?'
   if(input.preserve==='strength'&&!input.preserved)return 'Крепость на вкус сохранилась, изменилась или не знаешь? Оцени её отдельно от показаний TDS.'
-  if(input.preserve!=='none'&&!input.preserved)return `Оцени, сохранилось ли свойство «${preserveLabels[input.preserve]}»: сохранилось, ухудшилось или не знаю?`
+  if(input.preserve!=='none'&&!input.preserved)return `Оцени, сохранилось ли свойство «${preserveNames[input.preserve]}»: сохранилось, ухудшилось или не знаю?`
   if(!input.confirmed)return 'Подтверди одинаковую подготовку, что изменился только помол и чашки сравнивались при похожей температуре.'
   if(input.verdict==='unknown')return 'Результат по выбранной цели отмечен как «Не знаю». Вывод о паре не делаем; параметры не меняй.'
   if(input.preserve!=='none'&&input.preserved==='unknown')return 'Сохранение свойства отмечено как «Не знаю». Вывод о паре не делаем; параметры не меняй.'
   const goal=pairGoals.find(([value])=>value===input.goal)
   if(!goal)return 'Выбери цель сравнения.'
   const goalLabel=goal[1]
-  const keep=input.preserve==='none'?null:preserveLabels[input.preserve]
+  const keep=input.preserve==='none'?null:preserveNames[input.preserve]
   const lost=input.preserve==='strength'?'Крепость на вкус изменилась.':`Свойство «${keep}» ухудшилось.`
   const kept=input.preserve==='strength'?'Крепость на вкус сохранилась.':`Свойство «${keep}» не ухудшилось.`
   if(input.verdict==='better'){
