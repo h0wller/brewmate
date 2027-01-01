@@ -1,5 +1,5 @@
 import type { BrewLog, BrewLogProvenanceFieldV1, BrewTaste, WeightSample } from '../types'
-import { calculateCupExtraction, readExtractionMeasurement } from '../extraction/measurement'
+import { calculateCupExtraction, readExtractionMeasurement, readMassObservation } from '../extraction/measurement'
 import type { ExtractionRecord } from '../extraction/records'
 import { matchesExtractionRecordCup } from '../extraction/records'
 import { hasHiddenGrindFieldsInObject, sameGrinderProfile } from '../grinders/grind'
@@ -116,7 +116,7 @@ function windowChange(
 }
 
 function measurementFor(log: BrewLog, records: readonly ExtractionRecord[], selected?: string): BrewMeasurementEvidence {
-  const related = records.filter(record => record.logId === log.id)
+  const related = records.filter(record => record.logId === log.id && !(matchesExtractionRecordCup(record, log) && readMassObservation(record.measurement)))
   if (!related.length && selected === undefined) return { status: 'unavailable' }
   if (selected === undefined && related.length > 1) return { status: 'choose-record' }
   const matching = selected === undefined ? related : related.filter(record => record.id === selected)

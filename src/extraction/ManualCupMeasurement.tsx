@@ -8,7 +8,7 @@ import { measurementFromR2 } from './bleMeasurement'
 import { notifyExtractionHistoryChanged, readExtractionHistory } from './history'
 import { measurementFromDraft, emptyManualDraft, parseDecimal } from './manualDraft'
 import type { Instrument } from './manualDraft'
-import { calculateCupExtraction, readExtractionMeasurement } from './measurement'
+import { calculateCupExtraction, readExtractionMeasurement, readMassObservation } from './measurement'
 import type { ExtractionRecord } from './records'
 import { setMeasurementDraftActive } from './measurementDraftActivity'
 import { useR2LabCapture } from './readonlyLab/useR2LabCapture'
@@ -329,6 +329,8 @@ export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusR
   const savedMeasurements = history.records.length > 0 && <ul className="extraction-history" aria-label="Сохранённые замеры" role={studySurface ? 'list' : undefined}>
       {history.records.map((r, i) => {
         const measurement = readExtractionMeasurement(r.measurement)
+        const masses = readMassObservation(r.measurement)
+        if (masses) return <li key={r.id}>Замер {i + 1}: фактическая доза <strong>{formatMeasurementNumber(masses.actualDryDose.grams)} г</strong>{masses.beverageMass && <> · напиток {formatMeasurementNumber(masses.beverageMass.grams)} г</>}; со слов пользователя. TDS не записан, EY не рассчитано.</li>
         if (!measurement) return <li key={r.id}>Замер {i + 1}: формат не поддерживается, запись сохранена.</li>
         const reading = measurement.readings[measurement.selectedReadingIndex]
         const yieldPercent = calculateCupExtraction(measurement)?.yieldPercent

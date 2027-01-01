@@ -1,6 +1,6 @@
 import { parseEspressoBackup } from '../../src/extraction/espresso/shotBackup'
 import { readExtractionRecords, matchesExtractionRecordCup } from '../../src/extraction/records'
-import { calculateCupExtraction, readExtractionMeasurement } from '../../src/extraction/measurement'
+import { calculateCupExtraction, readExtractionMeasurement, readMassObservation } from '../../src/extraction/measurement'
 import { hasUserReportedBrewLogField, sanitizeBrewLogProvenance } from '../../src/brewlog/provenance'
 import { normalizeGrind } from '../../src/grinders/grind'
 import { waterSnapshot } from '../../src/water/profiles'
@@ -120,6 +120,8 @@ export function loadSnapshot(text: string, options: { includeNotes?: boolean } =
       const observations = related.map(record => {
         if (!parent || !matchesExtractionRecordCup(record, parent)) return { observationId: record.id, status: 'unverified_cup_identity' }
         const m = readExtractionMeasurement(record.measurement)
+        const masses = readMassObservation(record.measurement)
+        if (masses) return { observationId: record.id, status: 'stored_observation', tds: null, actualDryDose: masses.actualDryDose, beverageMass: masses.beverageMass, extraction: null }
         if (!m) return { observationId: record.id, status: 'unsupported_measurement' }
         const r = m.readings[m.selectedReadingIndex]
         return {

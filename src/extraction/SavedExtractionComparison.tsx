@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { BrewLog } from '../types'
-import { calculateCupExtraction, readExtractionMeasurement } from './measurement'
+import { calculateCupExtraction, readExtractionMeasurement, readMassObservation } from './measurement'
 import { readExtractionHistory } from './history'
 import { formatMeasurementNumber, formatMeasurementDelta, formatMeasurementSource } from './measurementFormat'
 import './savedExtractionComparison.css'
@@ -40,16 +40,17 @@ export function SavedExtractionComparison({ first, second, picked, onPick }: {
     const matching = wanted ? history.records.find(record => record.id === wanted) : undefined
     const record = matching ?? (!wanted && history.records.length === 1 ? history.records[0] : undefined)
     const measurement = readExtractionMeasurement(record?.measurement)
+    const masses = readMassObservation(record?.measurement)
     const reading = measurement ? measurement.readings[measurement.selectedReadingIndex] : null
     return {
-      number: record && measurement ? history.records.indexOf(record) + 1 : null,
+      number: record && (measurement || masses) ? history.records.indexOf(record) + 1 : null,
       tds: reading ? reading.tdsPercent : null,
-      source: reading ? formatMeasurementSource(reading) : null,
+      source: reading ? formatMeasurementSource(reading) : masses ? 'Со слов пользователя' : null,
       ey: calculateCupExtraction(measurement)?.yieldPercent ?? null,
-      dose: measurement?.actualDryDose?.grams ?? null,
-      mass: measurement?.beverageMass?.grams ?? null,
-      opaque: Boolean(record && !measurement),
-      missingSaved: Boolean(wanted && (!matching || !measurement)),
+      dose: (measurement ?? masses)?.actualDryDose?.grams ?? null,
+      mass: (measurement ?? masses)?.beverageMass?.grams ?? null,
+      opaque: Boolean(record && !measurement && !masses),
+      missingSaved: Boolean(wanted && (!matching || (!measurement && !masses))),
     }
   })
   const delta = (key: 'tds' | 'ey') => {
@@ -79,7 +80,8 @@ export function SavedExtractionComparison({ first, second, picked, onPick }: {
             {history.records.map((r, n) => {
               const m = readExtractionMeasurement(r.measurement)
               const reading = m ? m.readings[m.selectedReadingIndex] : null
-              return <option key={r.id} value={r.id} disabled={!m}>Замер {n + 1} · {asPercent(reading?.tdsPercent ?? null)}{reading ? ' · ' + formatMeasurementSource(reading) : ''}</option>
+              const masses = readMassObservation(r.measurement)
+              return <option key={r.id} value={r.id} disabled={!m && !masses}>Замер {n + 1} · {masses ? 'массы без TDS' : asPercent(reading?.tdsPercent ?? null)}{reading ? ' · ' + formatMeasurementSource(reading) : ''}</option>
             })}
           </select>
         </label>}
@@ -102,7 +104,7 @@ export function SavedExtractionComparison({ first, second, picked, onPick }: {
     </table>
     <p className="small" role="status">Вторая минус первая: TDS {delta('tds')}; EY {delta('ey')}</p>
     <p className="small">{pair.some(row => row.number !== null && row.ey === null)
-      ? 'EY не рассчитано для замеров без подтверждённых фактических масс или с недопустимым результатом. '
+      ? 'EY не рассчитано для замеров без TDS, подтверждённых фактических масс или с недопустимым результатом. '
       : ''}EY рассчитывается для собранного напитка по фактической дозе и массе напитка. Сравнение не меняет записи.</p>
   </div>
 }

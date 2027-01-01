@@ -261,3 +261,12 @@ it('read-only display uses precisely the existing timer source, including explic
     expect(JSON.stringify(log)).toBe(before)
   }
 })
+
+it('a validated anchored mass-only report cannot be selected as TDS or hide a real TDS reading',()=>{
+  const log = recorded()
+  const mass = {...extraction(log,'mass'),measurement:{version:2,actualDryDose:{grams:14,source:'user_reported',recordedAtMs:log.createdAt+1}}}
+  const tds = extraction(log,'tds')
+  expect(analyzeBrewEvidence(log,{extractionRecords:[mass]}).measurement).toEqual({status:'unavailable'})
+  expect(analyzeBrewEvidence(log,{extractionRecords:[mass,tds]}).measurement).toMatchObject({status:'recorded',recordId:'tds',tdsPercent:1.3})
+  expect(analyzeBrewEvidence(log,{extractionRecords:[mass,tds],measurementRecordId:'mass'}).measurement).toEqual({status:'invalid'})
+})

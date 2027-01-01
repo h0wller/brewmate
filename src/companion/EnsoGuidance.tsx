@@ -6,7 +6,7 @@ import { isValidBeanRecipeSelection } from './selection'
 import { isWaterTdsBand, waterTdsBandFromKey, WATER_TDS_BAND_LABEL } from '../water/tds'
 import { waterAdvice } from './scenarios/waterSettings'
 import { readExtractionHistory } from '../extraction/history'
-import { calculateCupExtraction, readExtractionMeasurement } from '../extraction/measurement'
+import { calculateCupExtraction, readExtractionMeasurement, readMassObservation } from '../extraction/measurement'
 import { hasUserReportedBrewLogField } from '../brewlog/provenance'
 import { loadSkillLevel, showHints, SKILL_LEVEL_CHANGED } from './level'
 import './enso.css'
@@ -40,6 +40,7 @@ export function cupHint(log: BrewLog, measurementSurface = false): EnsoHint | nu
     return measurement ? [measurement] : []
   })
   if (!known.length) {
+    if (records.some(record => readMassObservation(record.measurement))) return measurementSurface ? null : {message:'Фактическая доза сохранена со слов пользователя. TDS не записан, EY не рассчитан.'}
     if (records.length || unanchored) return {message:'Нет замеров напитка с подтверждённой привязкой и поддерживаемым форматом.'}
     const water = waterHint(log.waterTdsBand, 'Сохранённая категория: ')
     if (measurementSurface) return water

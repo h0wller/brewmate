@@ -40,6 +40,12 @@ export interface ExtractionMeasurementV1 {
   actualDryDose?: ReportedMass
   beverageMass?: ReportedMass
 }
+/** Separate actual-mass report: no instrument reading and no calculated EY. */
+export interface MassObservationV2 {
+  version: 2
+  actualDryDose: ReportedMass
+  beverageMass?: ReportedMass
+}
 export interface CupExtraction {
   method: 'recovered-beverage-solids-v1'
   tdsPercent: number
@@ -110,6 +116,23 @@ function isBleReading(value: unknown): value is BleTdsReading {
 function isReportedMass(value: unknown): value is ReportedMass {
   return isRecord(value) && own(value, 'source') === 'user_reported' &&
     isPositiveNumber(own(value, 'grams')) && isTimestamp(own(value, 'recordedAtMs'))
+}
+
+const exactKeys = (value: UnknownRecord, keys: string[]) =>
+  (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null) &&
+  Reflect.ownKeys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))
+
+/** V1 remains unchanged. V2 has its own strict reader; it cannot masquerade
+ * as a TDS measurement. The outer immutable record already preserves opaque
+ * versions on old clients. Reading never migrates or writes anything. */
+export function readMassObservation(value: unknown): MassObservationV2 | null {
+  if (!isRecord(value) || own(value, 'version') !== 2 ||
+      !exactKeys(value, Object.hasOwn(value, 'beverageMass') ? ['version','actualDryDose','beverageMass'] : ['version','actualDryDose'])) return null
+  const dose = own(value, 'actualDryDose'), beverage = own(value, 'beverageMass')
+  const validMass = (mass: unknown): mass is ReportedMass =>
+    isReportedMass(mass) && exactKeys(mass as unknown as UnknownRecord, ['grams','source','recordedAtMs'])
+  if (!validMass(dose) || (Object.hasOwn(value, 'beverageMass') && !validMass(beverage))) return null
+  return value as unknown as MassObservationV2
 }
 
 /** Read-only validation of a JSON-like measurement. Never coerce, migrate,

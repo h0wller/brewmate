@@ -1326,3 +1326,41 @@ test('manual final readback must match the immutable observation, not only its I
   await expect(panel.getByRole('alert')).toContainText('конфликт идентификаторов')
   expect(await page.evaluate(key=>localStorage.getItem(key),measurements)).toBe(raw)
 })
+
+test('mass-only V2 and TDS V1 restore together without invented readings or rewrite', async ({ browser, page, baseURL }) => {
+  const reported = {...record(a,1.2),measurement:{version:2,actualDryDose:{grams:14,source:'user_reported',recordedAtMs:99},beverageMass:{grams:210,source:'user_reported',recordedAtMs:99}}}
+  const ordinary = [reported, record(b,1.4)]
+  const saved = JSON.stringify(ordinary)
+  const { readFile } = await import('node:fs/promises')
+  await seed(page,saved)
+  await page.goto('/#/settings')
+  const consent=page.getByRole('button',{name:'Понятно',exact:true});if(await consent.isVisible())await consent.click()
+  const [file]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:/Скачать копию/}).click()])
+  const bytes=await readFile((await file.path())!)
+  expect(JSON.parse(bytes.toString())).toMatchObject({app:'brewmate-measurements-backup',data:{extractionRecords:ordinary}})
+  const fresh=await browser.newContext({baseURL})
+  try {
+    const target=await fresh.newPage()
+    await target.goto('/#/settings')
+    const notice=target.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+    const upload=async()=>{
+      const [chooser]=await Promise.all([target.waitForEvent('filechooser'),target.getByRole('button',{name:/Загрузить из файла/}).click()])
+      await chooser.setFiles({name:'mass-only.json',mimeType:'application/json',buffer:bytes})
+      await expect(target.getByText(/В файле:.*замеров напитка 2/)).toBeVisible()
+    }
+    await upload()
+    const snap=()=>target.evaluate(({journal,measurements})=>[localStorage.getItem(journal),localStorage.getItem(measurements)],{journal,measurements})
+    const confirmed=await snap()
+    expect(JSON.parse(confirmed[1]!)).toEqual(ordinary)
+    await target.reload();await upload();expect(await snap()).toEqual(confirmed)
+    await target.goto('/#/journal')
+    await target.getByRole('button',{name:'Сравнить чашки',exact:true}).click()
+    await target.getByRole('combobox',{name:'Первая чашка',exact:true}).selectOption('A')
+    await target.getByRole('combobox',{name:'Вторая чашка',exact:true}).selectOption('B')
+    const table=target.getByRole('table',{name:'Сохранённые измерения чашек'})
+    await expect(table.getByRole('row',{name:/Фактическая доза/}).getByRole('cell')).toHaveText(['14 г','—'])
+    await expect(table.getByRole('row',{name:/TDS напитка/}).getByRole('cell')).toHaveText(['—','1,4%'])
+    await expect(table.getByRole('row',{name:/Расчётный EY/}).getByRole('cell')).toHaveText(['—','—'])
+    expect(await snap()).toEqual(confirmed)
+  } finally {await fresh.close()}
+})
