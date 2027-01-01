@@ -449,7 +449,8 @@ const panelOf = (page: Page) => page.getByRole('region', { name: 'Быстрая
 const offer = (page: Page) => panelOf(page).getByText('Проверить прямо сейчас · если чашка ещё есть', { exact: true })
 const snapshot = (page: Page) => page.evaluate(() => Object.fromEntries(Object.keys(localStorage).sort().map(k => [k, localStorage.getItem(k)])))
 
-async function measure(page: Page, tds: string) {
+async function measure(page: Page, tds: string, instrument?: 'difluid-r2'|'other-refractometer') {
+  if(instrument)await page.getByRole('combobox',{name:'Рефрактометр',exact:true}).selectOption(instrument)
   await page.getByLabel('TDS напитка, %').fill(tds)
   const masses = page.locator('details.extraction-masses')
   if (!(await masses.getAttribute('open') !== null)) await masses.locator('summary').click()
@@ -459,8 +460,8 @@ async function measure(page: Page, tds: string) {
 }
 const records = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.extraction-records.v1') ?? '[]').length)
 
-async function brew(page: Page, readings: string[]) {
-  await page.setViewportSize({ width: 390, height: 844 })
+async function brew(page: Page, readings: string[], width=390, instruments?: ('difluid-r2'|'other-refractometer')[]) {
+  await page.setViewportSize({ width, height: width===320?568:844 })
   await page.addInitScript(({ plan, grinder }) => {
     if (localStorage.getItem('brewmate.recipes.v1')) return
     localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder, calibration: {} }))
@@ -483,7 +484,7 @@ async function brew(page: Page, readings: string[]) {
     const disclosure=page.getByText('Измерения TDS и EY', { exact: true });if(await disclosure.isVisible())await disclosure.click()
     for (const [i, tds] of readings.entries()) {
       const add=page.getByRole('button',{name:'Добавить замер',exact:true});if(await add.isVisible())await add.click()
-      await measure(page, tds)
+      await measure(page, tds, instruments?.[i])
       await expect.poll(() => records(page)).toBe(i + 1)
     }
     if (readings[0] === '1,73') await expect(page.locator('body')).toContainText('28,31')
@@ -531,6 +532,47 @@ for (const [name, readings] of [['TDS 1,73', ['1,73']], ['no measurement', []], 
     const likedSummary=panelOf(page).locator('details.taste-liked > summary');if(!await likedSummary.isVisible())await panelOf(page).locator('.guided-goal-choice > summary').click();if(!await panelOf(page).getByRole('button',{name:'Крепость',exact:true}).isVisible())await likedSummary.click();await panelOf(page).getByRole('button',{name:'Крепость',exact:true}).click();await expect(offer(page)).toHaveCount(0);expect(await snapshot(page)).toEqual(before)
   })
 }
+
+for(const width of [320,390]) test(`Moccamaster metrology · conflicting mixed instruments · ${width}px`,async({page},info)=>{
+  test.setTimeout(30000)
+  await brew(page,['1,40','1,55','1,32'],width,['difluid-r2','difluid-r2','other-refractometer'])
+  const before=await snapshot(page)
+  const stored=JSON.parse(before['brewmate.extraction-records.v1']!)
+  expect(stored.map((r:{measurement:{readings:{instrument:string;tdsPercent:number}[]}})=>r.measurement.readings[0])).toEqual([
+    expect.objectContaining({instrument:'difluid-r2',tdsPercent:1.4}),
+    expect.objectContaining({instrument:'difluid-r2',tdsPercent:1.55}),
+    expect.objectContaining({instrument:'other-refractometer',tdsPercent:1.32}),
+  ])
+  const list=page.getByRole('list',{name:'Сохранённые замеры'})
+  await expect(list).toContainText('1,4%')
+  await expect(list).toContainText('1,55%')
+  await expect(list).toContainText('1,32%')
+  await expect(list).toContainText('DiFluid R2, вручную')
+  await expect(list).toContainText('Другой рефрактометр, вручную')
+  await pick(page,'Меньше сухости')
+  await expect(offer(page)).toBeVisible()
+  await offer(page).click()
+  await expect(panelOf(page)).toContainText('Несколько замеров: не выбираю автоматически.')
+  await expect(panelOf(page).getByText(/Записанный TDS.*после разбавления примерно/)).toHaveCount(0)
+  await expect(panelOf(page)).toContainText('Это проба концентрации, не диагноз сухости.')
+  expect(await snapshot(page)).toEqual(before)
+  const hint=page.getByText('Перепроверить замер DiFluid R2',{exact:true})
+  await expect(hint).toBeVisible()
+  await expect(hint.locator('..')).not.toHaveAttribute('open','')
+  await hint.focus()
+  await page.keyboard.press('Enter')
+  const help=hint.locator('..')
+  await expect(help).toHaveAttribute('open','')
+  await expect(help).toContainText('чистую воду комнатной температуры')
+  await expect(help).toContainText('не менее 3 секунд')
+  await expect(help.getByRole('link',{name:'Руководство DiFluid R2'})).toHaveAttribute('href','https://digitizefluid.com/blogs/difluid-resources/r2-extract-user-manual')
+  await help.scrollIntoViewIfNeeded()
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBe(0)
+  await help.screenshot({path:info.outputPath('measurement-help.png')})
+  expect(await snapshot(page)).toEqual(before)
+  await page.reload()
+  expect(await snapshot(page)).toEqual(before)
+})
 
 test('Moccamaster dryness · control: liked strength, no dilution offer', async ({ page }) => {
   await brew(page, ['1,73'])
