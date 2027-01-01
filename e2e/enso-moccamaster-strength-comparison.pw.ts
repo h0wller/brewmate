@@ -174,3 +174,57 @@ for (const { scenario, width } of scenarios) {
     }
   })
 }
+
+// A manual single-dose sweetness trial is a separate goal, not strength review.
+for(const scenario of ['same pair','automatic temp','changed water','changed goal'] as const)test('Moccamaster sweetness · manual dose trial · '+scenario,async({page},info)=>{
+  const activePlan=scenario==='automatic temp'?{...plan,tempC:0}:plan
+  const matched=scenario==='same pair'||scenario==='automatic temp'
+  await page.setViewportSize({width:390,height:844})
+  await page.addInitScript(({plan,lot,water,changedWater})=>{
+    if(localStorage.getItem('brewmate.recipes.v1'))return
+    localStorage.setItem('brewmate.beans.v1',JSON.stringify([lot]))
+    localStorage.setItem('brewmate.water-profiles.v1',JSON.stringify([{...water,id:'a'},{...changedWater,id:'b'}]))
+    localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:plan.grind?.grinder,calibration:{}}))
+    localStorage.setItem('brewmate.recipes.v1',JSON.stringify([plan]))
+  },{plan:activePlan,lot,water,changedWater})
+  const panel=page.getByRole('region',{name:'Быстрая оценка'}),button=(name:string)=>panel.getByRole('button',{name,exact:true})
+  const snapshot=()=>page.evaluate(()=>Object.fromEntries(Object.entries(localStorage)))
+  const freshGoal=async(goal:string,aroma=false)=>{
+    if(await button('Да').isVisible())await button('Да').click()
+    else if(await button('Доработать').isVisible())await button('Доработать').click()
+    if(aroma){const summary=panel.locator('details.taste-liked > summary'),choice=panel.getByRole('button',{name:'Аромат',exact:true});if(!await choice.isVisible())await summary.click();await choice.click();await expect(choice).toHaveAttribute('aria-pressed','true')}
+    if(!await button(goal).isVisible())await panel.locator('.guided-goal-choice > summary').click()
+    await button(goal).click()
+  }
+  const brew=async(id:string)=>{
+    await page.getByRole('combobox',{name:/Вода для этой чашки/}).selectOption(id)
+    await page.clock.fastForward(1000);await page.getByRole('button',{name:'Старт',exact:true}).click();await page.clock.fastForward(300000)
+    await expect(page.getByRole('timer')).toHaveText('5:00')
+    const finish=page.getByRole('button',{name:'Завершить заваривание',exact:true});if(await finish.isVisible())await finish.click()
+    await page.getByRole('button',{name:/Записать в журнал/}).click();await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+  }
+  await page.goto('/#/recipes');const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+  await page.getByText(plan.title,{exact:true}).click();await page.clock.install();await page.clock.pauseAt((await page.evaluate(()=>Date.now()))+1000)
+  await brew('profile:a');await freshGoal(scenario==='changed goal'?'Меньше крепости':'Больше сладости')
+  const first=(JSON.parse((await snapshot())['brewmate.logs.v1']) as BrewLog[])[0]
+  await panel.locator('details.taste-manual > summary').click();await panel.getByLabel('Новая доза кофе, г').fill('31');await button('Создать пробу с новой дозой').click()
+  await brew(scenario==='changed water'?'profile:b':'profile:a');await freshGoal('Больше сладости',matched)
+  const before=await snapshot(),[child,source]=JSON.parse(before['brewmate.logs.v1']) as BrewLog[]
+  expect(source).toEqual(first);expect(child).toMatchObject({doseG:31,waterG:500,tempC:activePlan.tempC,grind:plan.grind,steps:plan.steps});expect(before['brewmate.trial-source.v1.'+child.recipeId]).toBe(JSON.stringify([source.id,source.createdAt]))
+  expect(child.waterSnapshot).toEqual(scenario==='changed water'?changedWater:water)
+  const verdict=panel.getByRole('group',{name:'Сладость по сравнению с исходной чашкой'}),aroma=panel.getByRole('group',{name:'Аромат по сравнению с исходной чашкой'})
+  await expect(panel.locator('.guided-values')).toHaveCount(0)
+  if(!matched){
+    if(scenario==='changed goal'&&await button('Нет или не помню').isVisible()){await button('Нет или не помню').click();await expect(button('Сравнить снова')).toBeVisible()}
+    await expect(button('Подтверждаю условия')).toHaveCount(0);await expect(verdict).toHaveCount(0);expect(await snapshot()).toEqual(before);return
+  }
+  await expect(button('Да, цель была той же')).toBeVisible();await expect(verdict).toHaveCount(0)
+  await button('Да, цель была той же').click();await expect(panel).toContainText('30 → 31 г')
+  await button('Подтверждаю условия').click();await expect(verdict).toBeVisible()
+  await verdict.getByRole('button',{name:'Больше',exact:true}).click();await expect(aroma).toBeVisible()
+  await aroma.getByRole('button',{name:'Стал слабее',exact:true}).click();await expect(panel).toContainText('Не считаю пару безусловным улучшением.')
+  await aroma.getByRole('button',{name:'Не знаю',exact:true}).click();await expect(aroma.getByRole('button',{pressed:true})).toHaveText('Не знаю')
+  await expect(panel).toContainText('Оценка временная');await expect(panel).toContainText('Сохранение аромата не подтверждено.');await expect(button('Сохранить результат')).toHaveCount(0);expect(await snapshot()).toEqual(before)
+  await panel.screenshot({path:info.outputPath('sweetness-comparison.png')})
+  await button('Не сравнивать сейчас').click();await expect(verdict).toHaveCount(0);await expect(aroma).toHaveCount(0);await expect(button('Сравнить снова')).toBeVisible();expect(await snapshot()).toEqual(before)
+})
