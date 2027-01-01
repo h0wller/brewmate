@@ -497,8 +497,8 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
         }
       }
       const targets = next.steps.map((step, i) => `${plan.steps[i].pourTo} → ${step.pourTo} г`).join(' · ')
-      note = `Вода нарастающим итогом по шагам (было → станет): ${targets}.`
-      if (bothKnown && before !== after) note += ` Закрытый залив: ${before} → ${after} г (максимум за одно закрытие клапана).`
+      note = `Вода по шагам (накопительно): ${targets}.`
+      if (bothKnown && before !== after) note += ` Закрытый залив: ${before} → ${after} г (максимум за одно закрытие).`
     }
     return {
       kind: 'trial', field, value, title,

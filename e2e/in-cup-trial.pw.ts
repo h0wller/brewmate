@@ -273,8 +273,11 @@ for (const width of [320,390]) for (const method of ['v60','hario-switch'] as co
 })
 
 // A marked taste becomes the goal only on an explicit «Да», and Enso stays beside that advice.
-for (const width of [320,390]) test(`weak Switch cup gets automatic advice ${width}`,async({page,context,baseURL},info)=>{
+for (const {width,wideFont} of [{width:320,wideFont:false},{width:390,wideFont:false},{width:320,wideFont:true}]) test(`weak Switch cup gets automatic advice ${width}${wideFont?' · wider system font':''}`,async({page,context,baseURL},info)=>{
  const forbidden=await open(page,context,baseURL!,sw,width)
+ // A wider Linux fallback reproduced the CI overlap in both engines.
+ // Do not change text sizes or scroll to the CTA before measuring.
+ if (wideFont) await page.addStyleTag({content:'html, body, .cup-decision, .cup-decision * { font-family: "DejaVu Sans", sans-serif !important }'})
  await section(page).getByRole('button',{name:'Нет',exact:true}).click()
  await page.getByRole('button',{name:'Водянисто',exact:true}).click()
  await section(page).getByRole('button',{name:'Да',exact:true}).click()
@@ -285,6 +288,20 @@ for (const width of [320,390]) test(`weak Switch cup gets automatic advice ${wid
  await expect(next).toBeInViewport({ratio:1})
  const bottom=async()=>{const box=(await next.boundingBox())!;return box.y+box.height}
  expect(await bottom()).toBeLessThanOrEqual((await page.getByRole('navigation').last().boundingBox())!.y)
+ const proposal = section(page).locator('.guided-proposal')
+ await expect(proposal).toContainText('383 → 364 г · 383 → 364 г')
+ await expect(proposal).toContainText('Закрытый залив: 383 → 364 г')
+ await expect(proposal).toContainText('время шагов и клапан')
+ for (const action of [next, proposal.getByRole('button',{name:'Не сейчас',exact:true})]) {
+   const box = (await action.boundingBox())!
+   expect(box.height).toBeGreaterThanOrEqual(44)
+   expect(box.y + box.height).toBeLessThanOrEqual((await page.getByRole('navigation').last().boundingBox())!.y)
+   expect(await action.evaluate(el => {
+     const box = el.getBoundingClientRect()
+     return el.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2))
+   })).toBe(true)
+ }
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
  // Enso is drawn only in recipe-study builds.
  if(await page.evaluate(()=>document.documentElement.dataset.recipeStudy==='recipe32')){
    await page.waitForTimeout(7000)

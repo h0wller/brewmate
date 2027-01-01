@@ -1365,7 +1365,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const briefReason = trialProposal && (effectiveImprove === 'too-strong' || effectiveImprove === 'too-weak')
     ? trialProposal.field === 'doseOnlyG' ? 'Меньше кофе, вода и клапан те же: проверим крепость. Залив не растёт. Помол по плану не меняется.'
       : numericField === 'doseG' ? (trialProposal.value < plan.doseG ? 'Меньше кофе при той же воде: проверим крепость.' : 'Больше кофе при той же воде: проверим насыщенность и тело.')
-      : numericField === 'waterG' ? (trialProposal.value < plan.waterG ? 'Меньше воды при той же дозе: проверим насыщенность и тело.' : 'Больше воды при той же дозе: проверим крепость.')
+      : numericField === 'waterG' ? (trialProposal.value < plan.waterG ? (trialProposal.capacity ? 'Сравни насыщенность и тело.' : 'Меньше воды при той же дозе: проверим насыщенность и тело.') : 'Больше воды при той же дозе: проверим крепость.')
         : trialProposal.why
     : trialProposal?.why
   // Recipe32: the chosen goal and before/after values already explain the action.
@@ -1686,7 +1686,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
           className={'chip' + (clarify === option.value ? ' on' : '')}
           aria-pressed={clarify === option.value} onClick={() => {setClarify(option.value);if(hasSlowSharpAcidity(plan,{...tasteAnswers,clarify:option.value}))setExperimentPick(undefined)}}>{option.label}</button>)}
       </fieldset>}
-      {!experiment && trialProposal && guidedFirst && <div className="taste-trial guided-proposal">
+      {!experiment && trialProposal && guidedFirst && <div className={"taste-trial guided-proposal" + (trialProposal.capacity ? " switch-water-proposal" : "")}>
         {proposalHeader(study ? studyTitle ?? trialProposal.title : trialProposal.title, tried.length > 0)}
         {guidedFirst && numericField ? <div className="guided-parameter">
           <span>{numericField === 'doseG' ? 'Кофе' : numericField === 'waterG' ? 'Вода' : 'Температура'}</span>
