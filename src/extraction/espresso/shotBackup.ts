@@ -1,7 +1,7 @@
 import {MAX_BACKUP_FILE_BYTES} from '../../backup'
 import {parseBagBackup,history,assertBagCupAnchors} from '../../bagBackup'
 import {inspectRawJsonFidelity} from '../../rawJsonInspection'
-import {parseShotJournal} from './shotJournal'
+import {parseShotJournal,readJournal} from './shotJournal'
 
 const app='brewmate-measurements-backup'
 const invalid=()=>new Error('Раздел резервной копии эспрессо повреждён или несовместим. Исходный файл сохранён.')
@@ -60,19 +60,38 @@ function validateV6(wire:string,espressoShots:string,ledger:string){
   const root=JSON.parse(wire)
   assertBagCupAnchors(ledger,(root.app===app?root.data:root).logs)
 }
+const hasGrindMemory=(espressoShots:string)=>readJournal(espressoShots).grindObservations.length>0
 export function parseEspressoBackup(text:string){
   if(inspectRawJsonFidelity(text)!=='ok')return {...parseBagBackup(text),espressoShots:null}
   const root=checked(text)
+  // New V7/V8 envelopes are the only place for a V5 grind journal; legacy
+  // V5/V6 readers reject such a journal before any import write.
+  if(record(root)&&root.app===app&&root.version===8){
+    const {wire,ledger,espressoShots}=root
+    if(Object.keys(root).sort().join(',')!=='app,espressoShots,ledger,version,wire'||
+      typeof wire!=='string'||typeof ledger!=='string'||typeof espressoShots!=='string')throw invalid()
+    if(!hasGrindMemory(espressoShots))throw invalid()
+    validateV6(wire,espressoShots,ledger)
+    return {...legacyOnly(wire),ledger,espressoShots}
+  }
+  if(record(root)&&root.app===app&&root.version===7){
+    if(Object.keys(root).sort().join(',')!=='app,espressoShots,version,wire'||
+      typeof root.wire!=='string'||typeof root.espressoShots!=='string')throw invalid()
+    if(!hasGrindMemory(root.espressoShots))throw invalid()
+    checkedInner(root.wire)
+    return {...legacyOnly(root.wire),espressoShots:root.espressoShots}
+  }
   if(record(root)&&root.app===app&&root.version===6){
     const {wire,ledger,espressoShots}=root
     if(Object.keys(root).sort().join(',')!=='app,espressoShots,ledger,version,wire'||
       typeof wire!=='string'||typeof ledger!=='string'||typeof espressoShots!=='string')throw invalid()
+    if(hasGrindMemory(espressoShots))throw invalid()
     validateV6(wire,espressoShots,ledger)
     return {...legacyOnly(wire),ledger,espressoShots}
   }
   if(record(root)&&root.app===app&&root.version===5){
     if(Object.keys(root).sort().join(',')!=='app,espressoShots,version,wire'||typeof root.wire!=='string'||typeof root.espressoShots!=='string')throw invalid()
-    parseShotJournal(root.espressoShots)
+    if(hasGrindMemory(root.espressoShots))throw invalid()
     checkedInner(root.wire)
     return {...legacyOnly(root.wire),espressoShots:root.espressoShots as string}
   }
@@ -81,14 +100,15 @@ export function parseEspressoBackup(text:string){
 export function wrapEspressoBackup(wire:string,espressoShots:string,ledger?:string){
   // Export can preserve protected recovery-only envelopes that ordinary
   // import must reject. Their validation belongs to existing export path.
+  const grind=hasGrindMemory(espressoShots)
   checkedInner(wire)
-  parseShotJournal(espressoShots)
   if(ledger!==undefined)validateV6(wire,espressoShots,ledger)
   else {
     const inner=JSON.parse(wire)
     if(inner.version===4&&assertShotUses(inner.ledger,espressoShots))throw invalid()
   }
-  const text=JSON.stringify({app,version:ledger===undefined?5:6,wire,espressoShots,ledger})
+  const version=grind?(ledger===undefined?7:8):(ledger===undefined?5:6)
+  const text=JSON.stringify({app,version,wire,espressoShots,ledger})
   if(new TextEncoder().encode(text).length>MAX_BACKUP_FILE_BYTES)throw invalid()
   checked(text)
   return text

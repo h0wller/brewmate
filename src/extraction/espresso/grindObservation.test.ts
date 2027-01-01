@@ -41,7 +41,7 @@ describe('V5 grind comparison reader (no writer in this checkpoint)',()=>{
   it('reads exact V1–V4 journals without migrating or deleting grind memory on legacy merge',()=>{
     const {context:_,...contextless}=source
     const v1=appendShot(null,contextless)
-    const v2=appendShot(null,source)
+    const v2=appendShot(appendShot(null,source),trial)
     const v3=appendOutcome(v2,sharp)
     for(const raw of [null,v1,v2,v3,v4()]){
       expect(readJournal(raw).grindObservations).toEqual([])
@@ -74,6 +74,10 @@ describe('V5 grind comparison reader (no writer in this checkpoint)',()=>{
     expect(()=>readJournal(wire([{...grindEntry,sourceId:'source',pair:stableJson([dialSource,dialEqual])}],[dialSource,dialEqual]))).toThrow()
     const dialChild={...child,context:{...child.context,grind:{grinder:zp6,setting:'1-4-6'}}}
     expect(recordedGrind(wire([{...grindEntry,pair:stableJson([dialSource,dialChild])}],[dialSource,dialChild]))).toBe(true)
+    const unknownGrinder={...grinder,id:'unknown-grinder',label:'Неизвестная'}
+    const unknownSource={...source,context:{...context,grind:{grinder:unknownGrinder,setting:'5.1'}}}
+    const unknownEqual={...child,context:{...child.context,grind:{...child.context.grind,grinder:unknownGrinder,setting:'5,1'}}}
+    expect(()=>readJournal(wire([{...grindEntry,pair:stableJson([unknownSource,unknownEqual])}],[unknownSource,unknownEqual]))).toThrow()
 
     const variant=(patch:(c:EspressoShotV1)=>EspressoShotV1)=>{
       const next=patch(child)
@@ -144,7 +148,7 @@ describe('V5 grind comparison reader (no writer in this checkpoint)',()=>{
     expect(appendGoalObservation(nextGoal,unknownGoal)).toBe(nextGoal)
     expect(()=>appendGoalObservation(nextGoal,{...unknownGoal,verdict:'worse'})).toThrow()
     const nextShot=appendShot(withGoal,{...source,id:'next',recordedAt:400})
-    expect(readJournal(nextShot).shots).toHaveLength(3)
+    expect(readJournal(nextShot).shots).toHaveLength(4)
     expect(readJournal(nextShot).grindObservations).toEqual([grindEntry])
     expect(JSON.parse(nextShot).version).toBe(5)
     expect(appendShot(nextShot,{...source,id:'next',recordedAt:400})).toBe(nextShot)

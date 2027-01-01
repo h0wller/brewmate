@@ -11,6 +11,7 @@ import {CoolingComparison} from './CoolingComparison'
 import {GoalComparison} from './GoalComparison'
 import {GrindComparison} from './GrindComparison'
 import {goalObservationKey,type GoalObservation} from './goalObservation'
+import {grindObservationKey,type GrindObservation} from './grindObservation'
 import {goalRepeatIndex} from './goalRepeat'
 import {pairGoals,preserveLabels} from './goalPair'
 import {JournalTrial} from './JournalTrial'
@@ -63,6 +64,7 @@ export function EspressoJournal({state}:{state:EspressoJournalState}){
         {c?.lot&&<ShotBag key={JSON.stringify(shot)} shot={shot} beanName={c.lot.name}/>}
         {!shot.trialOf&&<SweetnessComparison current={shot} shots={ordered} label={shotLabel}/>}
         <SavedGoalObservations entries={state.goalObservations.filter(o=>o.childId===shot.id)} shots={ordered} repeats={goalRepeats}/>
+        <SavedGrindObservations entries={state.grindObservations.filter(o=>o.childId===shot.id)} shots={ordered}/>
         <GoalComparison current={shot} shots={ordered} label={shotLabel} refresh={state.refresh}/>
         <GrindComparison current={shot} shots={ordered} label={shotLabel}/>
         <CoolingComparison/>
@@ -94,6 +96,23 @@ function ShotBag({shot,beanName}:{shot:EspressoShotV1;beanName:string}){
     <button type="button" className="btn secondary" aria-expanded={open} onClick={()=>setOpen(!open)}>Пачка кофе</button>
     {open&&<BagEntry shot={shot} beanName={beanName}/>}
   </>
+}
+
+function SavedGrindObservations({entries,shots}:{entries:GrindObservation[];shots:EspressoShotV1[]}){
+  if(!entries.length)return null
+  return <section aria-label="Сохранённые наблюдения по помолу" className="small">
+    <h3>Сохранённые наблюдения по помолу</h3>
+    <ul>{entries.map(entry=>{
+      const source=shots.find(shot=>shot.id===entry.sourceId)!
+      const goal=pairGoals.find(([value])=>value===entry.goal)![1]
+      const verdict={better:'Лучше',same:'Так же',worse:'Хуже',unknown:'Не знаю'}[entry.verdict]
+      const preserved=entry.preserved===null?null:entry.preserved==='unknown'?'Не знаю':entry.preserve==='strength'
+        ?entry.preserved==='preserved'?'Сохранилась':'Изменилась'
+        :entry.preserved==='preserved'?'Сохранилось':'Ухудшилось'
+      return <li key={grindObservationKey(entry)}>Исходная: {format(source.doseG)} → {format(source.beverageG)} г от {timestamp(source.recordedAt)}. Изменён только помол. {goal}: {verdict}.{preserved&&<> {preserveLabels[entry.preserve]}: {preserved}.</>}</li>
+    })}</ul>
+    <p>Это наблюдение по ручной паре, не доказательство причины и не новый рецепт.</p>
+  </section>
 }
 
 function SavedGoalObservations({entries,shots,repeats}:{entries:GoalObservation[];shots:EspressoShotV1[];repeats:ReturnType<typeof goalRepeatIndex>}){
