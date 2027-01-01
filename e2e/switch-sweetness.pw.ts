@@ -9,7 +9,7 @@ const plan:Recipe={id:'switch-sweetness-plan',title:'Switch · сравнени�
 const panel=(page:Page)=>page.getByRole('region',{name:'Быстрая оценка'})
 const button=(page:Page,name:string)=>panel(page).getByRole('button',{name,exact:true})
 const raw=(page:Page)=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).sort().map(key=>[key,localStorage.getItem(key)!])))
-for(const mode of ['same','water','goal','context'])test('Switch sweetness · '+mode,async({page})=>{
+for(const mode of ['same','water','goal','context','stale','source-goal'])test('Switch sweetness · '+mode,async({page})=>{
   await page.setViewportSize({width:390,height:844})
   await page.addInitScript(({plan,lot,water,other})=>{
     if(localStorage.getItem('brewmate.recipes.v1'))return
@@ -47,7 +47,7 @@ for(const mode of ['same','water','goal','context'])test('Switch sweetness · '+
       await aroma.click()
       await expect(aroma).toHaveAttribute('aria-pressed','true')
     }
-    const goal=button(page,second&&mode==='goal'?'Меньше крепости':'Больше сладости')
+    const goal=button(page,(second&&mode==='goal'||!second&&mode==='source-goal')?'Меньше крепости':'Больше сладости')
     if(!await goal.isVisible())await panel(page).locator('.guided-goal-choice > summary').click()
     await goal.click()
   }
@@ -65,7 +65,7 @@ for(const mode of ['same','water','goal','context'])test('Switch sweetness · '+
   expect(before['brewmate.trial-source.v1.'+c.recipeId]).toBe(JSON.stringify([s.id,s.createdAt]))
   const yes=button(page,'Да, цель была той же')
   const verdict=panel(page).getByRole('group',{name:'Сладость по сравнению с исходной чашкой'})
-  if(mode!=='same'){
+  if(mode!=='same'&&mode!=='stale'){
     await expect(yes).toHaveCount(0)
     await expect(verdict).toHaveCount(0)
     expect(await raw(page)).toEqual(before)
@@ -74,6 +74,19 @@ for(const mode of ['same','water','goal','context'])test('Switch sweetness · '+
   await expect(yes).toBeVisible()
   await yes.click()
   await button(page,'Подтверждаю условия').click()
+  if(mode==='stale'){
+    await expect(verdict).toBeVisible()
+    const tab=await page.context().newPage()
+    await tab.goto('/#/recipes')
+    await tab.evaluate(()=>localStorage.removeItem('brewmate.grinder.v1'))
+    await expect(verdict).toHaveCount(0)
+    await expect(panel(page)).toContainText('Не могу подтвердить сопоставимость чашек')
+    const expected={...before}
+    delete expected['brewmate.grinder.v1']
+    expect(await raw(page)).toEqual(expected)
+    await tab.close()
+    return
+  }
   await verdict.getByRole('button',{name:'Больше',exact:true}).click()
   const aroma=panel(page).getByRole('group',{name:'Аромат по сравнению с исходной чашкой'})
   await aroma.getByRole('button',{name:'Не знаю',exact:true}).click()
