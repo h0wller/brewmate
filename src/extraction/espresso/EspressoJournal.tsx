@@ -1,4 +1,4 @@
-import {GrindRepeat} from './GrindRepeat'
+import {GrindRepeat} from './GrindRepeatPanel'
 import {grindRepeats} from './grindRepeat'
 import {BagEntry} from '../../BagEntry'
 import {formatReported as format,formatTrialTarget} from './format'
