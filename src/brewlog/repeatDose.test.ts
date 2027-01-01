@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest'
 import type {BrewLog} from '../types'
 import type {ExtractionRecord} from '../extraction/records'
-import {doseChoiceStillCurrent,repeatDoseContext} from './repeatDose'
+import {doseChoiceStillCurrent,repeatDoseContext,planDosesComparable} from './repeatDose'
 
 const log:BrewLog={id:'cup',title:'V60',method:'v60',doseG:15,waterG:250,tempC:93,steps:[{duration:180,pourTo:250}],startedAt:1,createdAt:180001,durationS:180}
 const anchor={createdAt:log.createdAt,startedAt:log.startedAt}
@@ -35,4 +35,19 @@ describe('repeat using recorded actual dry dose',()=>{
     expect(doseChoiceStillCurrent(log,context,choice)).toBe(false)
     expect(doseChoiceStillCurrent(log,context,{...choice,chosen:15})).toBe(true)
   })
+})
+
+it('rejects a known mismatch or conflict in any cup of a plan-based comparison',()=>{
+  const child={...log,id:'child',doseG:14.3},current={...log,id:'current'}
+  const attached=(cup:BrewLog,grams:number,id='dose-'+cup.id)=>({...record(id,grams),logId:cup.id})
+  const exact=[attached(log,15),attached(child,14.3),attached(current,15)]
+  expect(planDosesComparable(snapshot([]),log,child,current)).toBe(true)
+  expect(planDosesComparable(snapshot(exact),log,child,current)).toBe(true)
+  for(const cup of [log,child,current]){
+    const mismatch=attached(cup,cup.doseG-1,'mismatch')
+    expect(planDosesComparable(snapshot([mismatch]),log,child,current)).toBe(false)
+    expect(planDosesComparable(snapshot([...exact,mismatch]),log,child,current)).toBe(false)
+    expect(planDosesComparable(snapshot([...exact,mismatch],new Map([[mismatch.id,anchor]])),log,child,current)).toBe(true)
+  }
+  expect(planDosesComparable(snapshot([{...attached(log,13),logId:'unrelated'},{...attached(child,13),cupAnchor:{...anchor,startedAt:99}}]),log,child,current)).toBe(true)
 })

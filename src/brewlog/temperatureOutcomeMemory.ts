@@ -20,8 +20,11 @@ import { hasSwitchWaterSelection } from './provenance'
 import { exactMoccamasterStrengthPlan, exactMoccamasterSweetnessPlan, exactSwitchStrengthPlan, exactSwitchStrengthSetting } from './moccamasterStrengthReview'
 import { actualCupWater } from './actualWater'
 
+import { EXTRACTION_RECORDS_KEY, parseExtractionSnapshot } from '../extraction/storedHistoryReader'
+import { planDosesComparable } from './repeatDose'
+
 const PREFIX='brewmate.temperature-outcome.'
-const EXTRA=['brewmate.recipes.v1','brewmate.beans.v1','brewmate.water-profiles.v1']
+const EXTRA=['brewmate.recipes.v1','brewmate.beans.v1','brewmate.water-profiles.v1',EXTRACTION_RECORDS_KEY]
 type StoredRecord=NonNullable<ReturnType<typeof protectedRecordFor>>
 type MemoryRecord=Exclude<StoredRecord['record'],{version:4|5|7|8}>
 const legacyEntry=(entry:{key:string;stored:StoredRecord|undefined}):entry is {key:string;stored:StoredRecord & {record:MemoryRecord}}=>!!entry.stored&&entry.stored.record.version!==4&&entry.stored.record.version!==5&&entry.stored.record.version!==7&&entry.stored.record.version!==8
@@ -85,6 +88,7 @@ function prepareMachineMemory(log:BrewLog,goal:TasteImprove|undefined,observatio
     const source=find(record.pair.source),child=find(record.pair.child),current=find(outcomeAnchor(log))
     if(!source||!child||!current||source.id===current.id||child.id===current.id||child.createdAt>=current.startedAt||record.recordedAt>=current.startedAt||
       stableJson(migrateGrind(current))!==stableJson(log)||trialSource(current,live,get)?.id!==source.id||linkRaw!==JSON.stringify([source.id,source.createdAt,'repeat'])||!canOpenGuidedTrial(readDecision(current,get)))return blocked
+    if(!planDosesComparable(parseExtractionSnapshot(get(EXTRACTION_RECORDS_KEY)),source,child,current))return blocked
     const n=repeatPlanFromLog(current),s=repeatPlanFromLog(source),c=repeatPlanFromLog(child)
     if(!n||!s||!c||!(isSwitch?exactSwitchStrengthPlan(current):record.version===8?exactMoccamasterSweetnessPlan(current):exactMoccamasterStrengthPlan(current))||!samePlan(n,s)||assessTasteTiming(current,n).kind!=='ordinary'||current.waterTrialTarget)return blocked
     if(isSwitch&&(!hasSwitchWaterSelection(current)||!exactSwitchStrengthSetting(current)))return blocked
@@ -173,6 +177,7 @@ export function prepareTemperatureMemory(log:BrewLog,goal:TasteImprove|undefined
     if(!source||!child||!current||source.id===current.id||child.id===current.id||child.createdAt>current.startedAt||record.recordedAt>current.startedAt||(goal==='astringent'&&record.recordedAt===current.startedAt)||(version===3&&(child.createdAt===current.startedAt||record.recordedAt===current.startedAt))||
        stableJson(migrateGrind(current))!==stableJson(log)||trialSource(current,live,get)?.id!==source.id||
        linkRaw!==JSON.stringify([source.id,source.createdAt,'repeat'])||!canOpenGuidedTrial(readDecision(current,get)))return blocked
+    if(!planDosesComparable(parseExtractionSnapshot(get(EXTRACTION_RECORDS_KEY)),source,child,current))return blocked
     const n=repeatPlanFromLog(current),s=repeatPlanFromLog(source),c=repeatPlanFromLog(child)
     if(!n||!s||!c||!samePlan(n,s)||assessTasteTiming(current,n).kind!=='ordinary'||current.waterTrialTarget)return blocked
     // An initially different, fully known actual water record is a new

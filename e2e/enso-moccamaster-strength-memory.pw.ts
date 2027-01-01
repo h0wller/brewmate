@@ -97,3 +97,52 @@ test('Moccamaster V4 invalidation after reaffirmation blocks action without chan
  expect(await snapshot(page)).toEqual({...before,'brewmate.logs.v1':raw})
  await expect(panel(page).locator('.guided-values')).toHaveCount(0)
 })
+
+// A valid later manual measurement can contradict the plan of either old cup.
+// Synthetic sidecar fixtures use the exact anchors of cups brewed through UI.
+async function reportDose(page:Page,cup:BrewLog,grams:number){
+ await page.evaluate(({cup,grams})=>{
+   const k='brewmate.extraction-records.v1',records=JSON.parse(localStorage.getItem(k)??'[]')
+   const recordedAtMs=Date.now()
+   records.push({version:1,id:'qa-dose-'+cup.id,logId:cup.id,cupAnchor:{createdAt:cup.createdAt,startedAt:cup.startedAt},measurement:{version:1,readings:[{source:'manual',instrument:'other-refractometer',tdsPercent:1.3,recordedAtMs}],selectedReadingIndex:0,actualDryDose:{grams,source:'user_reported',recordedAtMs}}})
+   localStorage.setItem(k,JSON.stringify(records))
+ },{cup,grams})
+}
+test('historical dose mismatch blocks falsely directional pair after reload',async({page})=>{
+ const {s,c}=await pair(page,'same')
+ // Source planned 30 but actual 28, child plan/actual 28.5: increase, not reduction.
+ await reportDose(page,s,28);await reportDose(page,c,28.5)
+ await page.reload()
+ if(await button(page,'Да').isVisible())await button(page,'Да').click()
+ if(await button(page,'Меньше крепости').isVisible())await button(page,'Меньше крепости').click()
+ const before=await snapshot(page)
+ await expect(panel(page).getByText('Не могу подтвердить сопоставимость чашек. Проверь условия перед новой пробой.',{exact:true})).toBeVisible()
+ await expect(button(page,'Да, цель была той же')).toHaveCount(0)
+ await expect(panel(page).locator('.guided-values')).toHaveCount(0)
+ expect(await snapshot(page)).toEqual(before)
+})
+test('historical dose mismatch after confirmation blocks save without writing',async({page})=>{
+ const {s,key}=await pair(page,'same')
+ await button(page,'Да, цель была той же').click();await button(page,'Подтверждаю условия').click()
+ await verdict(page).getByRole('button',{name:'Меньше',exact:true}).click()
+ await reportDose(page,s,28)
+ const before=await snapshot(page)
+ await save(page).click()
+ await expect(panel(page).getByRole('alert')).toContainText(/Сравнение изменилось|сопоставимость/)
+ expect((await snapshot(page))[key]).toBeUndefined()
+ expect(await snapshot(page)).toEqual(before)
+})
+test('historical dose mismatch after memory reaffirmation blocks reuse without writing',async({page})=>{
+ const {s,c,key}=await pair(page,'same');await savePrior(page,key,'better')
+ await repeatSource(page,s)
+ await memory(page).getByRole('button',{name:'Да, сопоставимы',exact:true}).click()
+ const action=memory(page).getByRole('button',{name:/^Попробовать 28[.,]5 г$/})
+ await expect(action).toBeVisible()
+ await reportDose(page,c,29)
+ const before=await snapshot(page)
+ await action.click()
+ await expect(page).toHaveURL(/#\/journal\/[^/]+$/)
+ await expect(panel(page).getByRole('alert')).toContainText(/Сравнение изменилось|недоступно/)
+ expect(await snapshot(page)).toEqual(before)
+ await expect(memory(page)).toHaveCount(0)
+})

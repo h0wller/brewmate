@@ -29,3 +29,9 @@ export function doseChoiceStillCurrent(log: BrewLog, context: RepeatDoseContext,
   return context.kind !== 'none' && choice.planned === log.doseG && context.witness === choice.witness &&
     (choice.chosen === choice.planned || (context.kind === 'different' && choice.chosen === context.actual))
 }
+
+/** A plan-based comparison may not learn from a cup with a known different
+ * or conflicting actual dose. Missing historical reports remain unknown. */
+export function planDosesComparable(snapshot: Snapshot, ...cups: BrewLog[]): boolean {
+  return cups.every(cup => repeatDoseContext(cup,snapshot).kind === 'none')
+}

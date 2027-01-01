@@ -221,3 +221,17 @@ it('recognized separate Moccamaster V4 never affects a V60 memory; malformed V4 
  map.set(plan.key,'{"future":true}')
  expect(prepareTemperatureMemory(n,'bitter',report,map).kind).toBe('blocked')
 })
+
+it('current memory must reject a known dose mismatch in each historical or current cup without changing old evidence',async()=>{
+  const map=snapshot();const key=await record(map)
+  const value=candidate(map);expect(await verifyTemperatureMemory(value,crypto.subtle)).toBe(true)
+  const measurement=(cup:BrewLog,grams:number)=>JSON.stringify([{id:'measurement-'+cup.id,logId:cup.id,version:1,cupAnchor:{createdAt:cup.createdAt,startedAt:cup.startedAt},measurement:{version:1,readings:[{source:'manual',instrument:'other-refractometer',tdsPercent:1.3,recordedAtMs:cup.createdAt+1}],selectedReadingIndex:0,actualDryDose:{grams,source:'user_reported',recordedAtMs:cup.createdAt+1}}}])
+  for(const cup of [s,c,n]){
+    const changed=new Map(map).set('brewmate.extraction-records.v1',measurement(cup,cup.doseG-1))
+    expect(prepareTemperatureMemory(n,'bitter',report,changed).kind).toBe('blocked')
+    expect(temperatureMemoryStillCurrent(value,n,'bitter',report,changed)).toBe(false)
+    expect(changed.get(key)).toBe(map.get(key))
+    expect(prepareTemperatureMemory(n,'bitter',report,new Map(map).set('brewmate.extraction-records.v1',measurement(cup,cup.doseG))).kind).toBe('candidate')
+  }
+  expect(prepareTemperatureMemory(n,'bitter',report,new Map(map).set('brewmate.extraction-records.v1','{invalid')).kind).toBe('blocked')
+})
