@@ -42,7 +42,11 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
   },[memoryAnswer])
   const ordinaryTrial=result?.kind==='trial'&&selection?.kind==='none'
   const historical=result?.kind==='trial'&&selection?.kind==='candidate'?selection:null
-  const analysisMessage=result?.kind==='trial'&&!ordinaryTrial
+  // Dryness is a comparison goal only. Keep the numerical review neutral.
+  const dryPlan=plan?.goal==='dry'?plan:null
+  const analysisMessage=dryPlan&&result?.kind==='goal'
+    ?`По замерам нельзя определить причину сухости. При похожей температуре сравни две чашки. Стало ли меньше сухости? Удалось ли ${preserveLabels[dryPlan.preserve].toLowerCase()}?`
+    :result?.kind==='trial'&&!ordinaryTrial
     ?selection?.kind==='blocked'?selection.message:memory.snapshot?.answer==='confirmed'
       ?'Условия отмечены сопоставимыми. Прошлая оценка не доказывает текущий вкус.'
       :memory.snapshot?.answer==='skip'?'Сопоставимость не подтверждена. Пока не меняй выход.':'Сначала проверь сопоставимость с прежней пробой; пока не меняй выход.'
@@ -95,7 +99,8 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
       </div>)}
       <div className="espresso-field">
         <label htmlFor={id+'-goal'}>Цель</label>
-        <select id={id+'-goal'} name="goal" className="select" value={values.goal} onChange={event=>{setPlan(null);change('goal',event.target.value as EspressoGoal)}}>
+        <select id={id+'-goal'} name="goal" className="select" value={dryPlan?'dry':values.goal} onChange={event=>{setPlan(null);change('goal',event.target.value as EspressoGoal)}}>
+          {dryPlan&&<option disabled value="dry">Меньше сухости</option>}
           {goals.map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select>
       </div>
