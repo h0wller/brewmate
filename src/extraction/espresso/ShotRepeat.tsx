@@ -1,3 +1,4 @@
+import {espressoMasses} from './review'
 import {RepeatNavigation} from './repeatPlan'
 import {useContext,useEffect,useState} from 'react'
 import {GRINDER_KEY} from '../../grinders/profile'
@@ -55,8 +56,12 @@ function Setup({shot,pair,observation,cancel}:Props&{cancel:()=>void}){
   const personal=c?.grind?.grinder.label
   const savedGrinder=model?(personal&&personal!==model?`${model} · профиль «${personal}»`:model):personal??'неизвестно'
   const savedWater=c?.water?`${c.water.name}${c.water.gh!==undefined?`, GH ${c.water.gh}`:''}${c.water.alkalinity!==undefined?`, KH ${c.water.alkalinity}`:''}`:'неизвестна'
+  const masses=plan&&observation?espressoMasses(plan.dose,plan.output):null
+  const invalidDose=!!masses&&!masses.dose
+  const invalidOutput=!!masses&&!masses.beverage
+  const invalidPlan=invalidDose||invalidOutput
   function transfer(){
-    if(!observation||!plan||!navigation||stale)return
+    if(!observation||!plan||!navigation||stale||invalidPlan)return
     function verify(){
       verifySelection(current)
       if(!observation||!goalRepeatStart(localStorage.getItem(ESPRESSO_SHOTS_KEY),shot,observation,current,Date.now()))
@@ -94,10 +99,11 @@ function Setup({shot,pair,observation,cancel}:Props&{cancel:()=>void}){
     {stale?<p role="alert">Не удалось подтвердить эту пробу и текущие профили. Проверь журнал и условия заново.</p>:plan?
       <div className="espresso-save">
         <p>Черновик по фактической пробе. Изменения не сохраняются. После пролива внеси реальные замеры отдельно.</p>
-        <label className="espresso-field">Плановая доза, г<input className="input" inputMode="decimal" value={plan.dose} onChange={e=>setPlan({...plan,dose:e.target.value})}/></label>
-        <label className="espresso-field">Плановый выход, г<input className="input" inputMode="decimal" value={plan.output} onChange={e=>setPlan({...plan,output:e.target.value})}/></label>
+        <label className="espresso-field">Плановая доза, г<input className="input" inputMode="decimal" aria-invalid={invalidDose} value={plan.dose} onChange={e=>setPlan({...plan,dose:e.target.value})}/></label>
+        <label className="espresso-field">Плановый выход, г<input className="input" inputMode="decimal" aria-invalid={invalidOutput} value={plan.output} onChange={e=>setPlan({...plan,output:e.target.value})}/></label>
         <p>{observation?`При похожей температуре снова сравни: ${goalLabel?.toLowerCase()}? Удалось ли ${preserveLabel}? Одна оценка не доказывает причину.`:'При похожей температуре сравни: меньше ли резкости? Сохранился ли приятный вкус?'}</p>
-        {observation&&navigation&&<button type="button" className="btn" onClick={transfer}>Перейти к замерам</button>}
+        {invalidPlan&&<p role="alert">Введи положительное число с точностью до трёх знаков после запятой. {invalidDose&&'Доза — до 500 г. '}{invalidOutput&&'Выход — до 1000 г.'}</p>}
+        {observation&&navigation&&<button type="button" className="btn" disabled={invalidPlan} onClick={transfer}>Перейти к замерам</button>}
       </div>:
       <div className="espresso-save">
         <label className="espresso-field">Лот для повтора<select className="select" value={lot} onChange={e=>setLot(e.target.value)}>

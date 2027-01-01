@@ -22,6 +22,9 @@ function positive(text:string,max:number):number|null {
   const n=Number(text.trim().replace(',','.'))
   return Number.isFinite(n)&&n>0&&n<=max?n:NaN
 }
+export function espressoMasses(doseText:string,outputText:string){
+  return {dose:positive(doseText,500),beverage:positive(outputText,1000)}
+}
 /** Stable numerical proposal contract v1. Keep this helper unchanged for
  * validation of persisted v1 proposal links if future advice diverges. */
 export function espressoOutputTrialV1(dose:number,beverage:number):number|null {
@@ -31,7 +34,8 @@ export function espressoOutputTrialV1(dose:number,beverage:number):number|null {
   return targetG>beverage&&targetG<=1000?targetG:null
 }
 export function reviewEspresso(input:EspressoInput):EspressoReview {
-  const dose=positive(input.dose,500),beverage=positive(input.beverage,1000),time=positive(input.seconds,3600),tds=positive(input.tds,100)
+  const {dose,beverage}=espressoMasses(input.dose,input.beverage)
+  const time=positive(input.seconds,3600),tds=positive(input.tds,100)
   const empty:Stats={ratio:null,ey:null,seconds:null,tds:null}
   if([dose,beverage,time,tds].some(Number.isNaN))return {...empty,kind:'invalid',message:'Проверь положительные фактические значения и TDS в процентах.'}
   const ratio=dose!==null&&beverage!==null?beverage/dose:null

@@ -1116,6 +1116,16 @@ for(const invalid of ['', '-1'])test('espresso · R7 · refuses invalid plan out
   expect(await bytes()).toBe(saved)
   await expect(repeat).toHaveCount(0,{timeout:1500})
   await expect(plan).toHaveValue(invalid)
+  await expect(draft.getByRole('alert')).toContainText('Выход')
+  const dose=draft.getByLabel('Плановая доза, г')
+  await plan.fill('34.5')
+  for(const bad of ['0','abc','500,001']){
+    await dose.fill(bad)
+    await expect(go).toBeDisabled()
+    await expect(draft.getByRole('alert')).toContainText('Доза')
+  }
+  await dose.fill('18.0')
+  await expect(go).toBeEnabled()
   await plan.fill('34,5')
   await go.click()
   await expect(repeat).toContainText('34,5 г')

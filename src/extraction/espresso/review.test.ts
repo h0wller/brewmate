@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest'
-import {reviewEspresso} from './review'
+import {espressoMasses,reviewEspresso} from './review'
 
 const sample={dose:'15,5',beverage:'33,8',seconds:'25',tds:'9,76',goal:'sharp' as const,conditions:true,strength:'allow' as const,now:1700000000000}
 describe('espresso review: actual measurements, not filter plans',()=>{
@@ -30,4 +30,14 @@ describe('espresso review: actual measurements, not filter plans',()=>{
     expect(reviewEspresso({...sample,tds:''}).ey).toBeNull()
     expect(reviewEspresso({...sample,goal:'unknown'}).kind).toBe('goal')
   })
+})
+
+it('shares the decimal mass limits between repeat drafts and shot review',()=>{
+  for(const value of ['','0','-1','18 g','1e2','1.0001']){
+    expect(espressoMasses(value,'34').dose).toBeFalsy()
+    expect(espressoMasses('18',value).beverage).toBeFalsy()
+  }
+  expect(espressoMasses('18.125','34,5')).toEqual({dose:18.125,beverage:34.5})
+  expect(espressoMasses('500','1000')).toEqual({dose:500,beverage:1000})
+  expect(espressoMasses('500,001','1000.001')).toEqual({dose:NaN,beverage:NaN})
 })
