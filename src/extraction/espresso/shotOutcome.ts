@@ -19,7 +19,20 @@ function recordedContext(c:EspressoShotV1['context']){
     c.machine&&c.basket&&c.temperatureC&&c.pressureBar)
 }
 
+// Only entire labels denote missing equipment. Preserve the original strings
+// for exact comparisons, storage and export.
+const unknownEquipment=new Set([
+  'не знаю','не помню','неизвестно','неизвестна','неизвестная','не указано','не указана','нет данных',
+  'unknown','not known','not specified','i don’t know',"i don't know","don't know",'n/a','?','-','—',
+])
+const identified=(label:string|undefined)=>!!label?.trim()&&!unknownEquipment.has(label.trim().toLowerCase().replace(/\s+/gu,' '))
+
 export function completeShotContext(c:EspressoShotV1['context']){
+  return identified(c?.machine)&&identified(c?.basket)&&readableV4Context(c)
+}
+
+// Frozen V4 reader. Old observations still require their original dial checks.
+export function readableV4Context(c:EspressoShotV1['context']){
   if(!recordedContext(c)||!c?.grind?.setting)return false
   const {setting,grinder}=c.grind
   const scale=getGrinderScale(grinder.id)

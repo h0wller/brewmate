@@ -12,13 +12,13 @@ const conflict=()=>Error('Для этой пары и цели уже сохра
 const record=(x:unknown):x is Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x)
 export const goalObservationKey=(entry:GoalObservation)=>stableJson([entry.sourceId,entry.childId,entry.goal,entry.preserve])
 const cap=10000
-export function validateGoalObservations(shots:EspressoShotV1[], entries:unknown[]):GoalObservation[]{
+export function validateGoalObservations(shots:EspressoShotV1[], entries:unknown[],mode:'read'|'compare'='compare'):GoalObservation[]{
   if(entries.length>cap)throw invalid()
   const rows=new Map(shots.map(row=>[row.id,row])),seen=new Set<string>()
   return entries.map(item=>{
     if(!record(item)||typeof item.sourceId!=='string'||typeof item.childId!=='string')throw invalid()
     const source=rows.get(item.sourceId),child=rows.get(item.childId)
-    if(!source||!child||recordedPairState(source,child).kind!=='ready')throw invalid()
+    if(!source||!child||recordedPairState(source,child,mode).kind!=='ready')throw invalid()
     if(item.goal!=='bitter'&&item.goal!=='dry'&&item.goal!=='sweetness')throw invalid()
     const goal=item.goal,preserve=item.preserve as PreserveChoice
     if(!preserveChoices(goal).includes(preserve))throw invalid()

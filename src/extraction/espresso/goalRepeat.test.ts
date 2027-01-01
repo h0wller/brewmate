@@ -1,3 +1,6 @@
+import {parseEspressoBackup,wrapEspressoBackup} from './shotBackup'
+import {goalObservationDraft} from './goalObservation'
+import {recordedPairState} from './goalPair'
 import {expect,it} from 'vitest'
 import {stableJson} from '../../sync/merge'
 import {goalRepeatIndex,goalRepeatStart} from './goalRepeat'
@@ -47,4 +50,29 @@ it('fresh action rejects changed snapshots, current profiles, missing or tampere
   expect(start(JSON.stringify({version:2,shots:[a,b]}))).toBeNull()
   const damaged=JSON.parse(raw);damaged.shots[0].seconds=23;expect(start(JSON.stringify(damaged))).toBeNull()
   expect(start(wire([entry(a,b,{preserved:'lost'})]))).toBeNull()
+})
+
+it.each(['machine','basket'] as const)('unknown %s preserves V4 bytes but cannot authorize a new comparison or repeat',field=>{
+  const core=JSON.stringify({app:'brewmate',version:1,logs:[],recipes:[],beans:[],deleted:{}})
+  for(const label of [' Не   ЗНАЮ ','неизвестна','Не указана','UNKNOWN','N/A','—','?']){
+    const current={...context,[field]:label}
+    const first={...a,context:current},second={...b,context:current}
+    const o=entry(first,second)
+    const original=JSON.stringify({version:2,shots:[first,second]})
+    const saved=JSON.stringify({version:4,shots:[first,second],outcomes:[],goalObservations:[o]})
+    expect(recordedPairState(first,second).kind).toBe('incomplete')
+    expect(goalObservationDraft(first,second,{...o,confirmed:true,preserved:'preserved'})).toBeNull()
+    expect(()=>appendGoalObservation(original,o)).toThrow()
+    expect(readJournal(saved).goalObservations).toEqual([o])
+    expect(parseEspressoBackup(wrapEspressoBackup(core,saved)).espressoShots).toBe(saved)
+    expect(decision(saved,o)?.kind).toBe('blocked')
+    expect(start(saved,second,o,current)).toBeNull()
+  }
+})
+it('matches whole labels only and keeps exact equipment snapshots',()=>{
+  const current={...context,machine:'La Marzocco Linea Mini — Unknown Lab',basket:'IMS B70 18 g'}
+  const first={...a,context:current},second={...b,context:current},o=entry(first,second)
+  const raw=wire([o],[first,second])
+  expect(start(raw,second,o,current)).toEqual({doseG:b.doseG,outputG:b.beverageG})
+  expect(start(raw,second,o,{...current,basket:'IMS B70 20 g'})).toBeNull()
 })

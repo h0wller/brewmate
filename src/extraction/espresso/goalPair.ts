@@ -1,6 +1,6 @@
 import {stableJson} from '../../sync/merge'
 import type {EspressoShotV1} from './shotJournal'
-import {completeShotContext} from './shotOutcome'
+import {completeShotContext,readableV4Context} from './shotOutcome'
 
 // Transient comparison of two recorded shots by a chosen goal. This never
 // writes journal/outcome records and never derives recipe values from TDS/EY.
@@ -35,10 +35,11 @@ export type PairState =
   |{kind:'same-output'}
   |{kind:'ready';direction:'increase'|'decrease'}
 
-export function recordedPairState(source:EspressoShotV1|null,child:EspressoShotV1):PairState {
+export function recordedPairState(source:EspressoShotV1|null,child:EspressoShotV1,mode:'read'|'compare'='compare'):PairState {
   if(!source)return {kind:'pick'}
   if(source.id===child.id||source.recordedAt>=child.recordedAt)return {kind:'order'}
-  if(!completeShotContext(source.context)||!completeShotContext(child.context))return {kind:'incomplete'}
+  const eligible=mode==='read'?readableV4Context:completeShotContext
+  if(!eligible(source.context)||!eligible(child.context))return {kind:'incomplete'}
   // Exact saved snapshot equality proves same lot, water, physical grinder and
   // setting, machine, basket, temperature and pressure; dose is checked apart.
   if(stableJson(source.context)!==stableJson(child.context)||source.doseG!==child.doseG)return {kind:'changed-conditions'}

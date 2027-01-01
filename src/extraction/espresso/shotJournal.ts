@@ -81,7 +81,7 @@ export function readJournal(raw:string|null):{shots:EspressoShotV1[];outcomes:Sh
   const shots=validateShots(value.shots)
   if(value.version===4){
     if(!exact(value,['version','shots','outcomes','goalObservations'])||!Array.isArray(value.outcomes)||!Array.isArray(value.goalObservations)||!value.goalObservations.length)throw invalid()
-    return {shots,outcomes:validateOutcomes(shots,value.outcomes,'read'),goalObservations:validateGoalObservations(shots,value.goalObservations)}
+    return {shots,outcomes:validateOutcomes(shots,value.outcomes,'read'),goalObservations:validateGoalObservations(shots,value.goalObservations,'read')}
   }
   if(value.version===3){
     if(!exact(value,['version','shots','outcomes'])||!Array.isArray(value.outcomes)||!value.outcomes.length)throw invalid()

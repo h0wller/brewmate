@@ -899,3 +899,23 @@ test('espresso · unknown machine text cannot establish a repeatable pair',async
   expect(await bytes()).toBe(before)
   await expect(panel.getByRole('button',{name:'Сохранить оценку пары'})).toBeDisabled()
 })
+
+test('espresso · legacy V4 unknown basket stays visible without repeat',async({page})=>{
+  const old={...context,basket:' UNKNOWN '}
+  const first={...source,context:old},second={...first,id:'second',recordedAt:200,beverageG:34}
+  const pair=[first,second]
+  const raw=JSON.stringify({version:4,shots:pair,outcomes:[],goalObservations:[{
+    version:1,sourceId:first.id,childId:second.id,pair:stableJson(pair),goal:'sweetness',preserve:'strength',
+    verdict:'better',preserved:'preserved',preparationAndTastingConfirmed:true,onlyOutputChanged:true,
+  }]})
+  await page.addInitScript(({key,raw})=>localStorage.setItem(key,raw),{key,raw})
+  await page.goto('/#/journal')
+  const notice=page.getByRole('button',{name:'Понятно',exact:true})
+  if(await notice.isVisible())await notice.click()
+  const row=page.locator('.espresso-journal details').first()
+  await row.locator('summary').click()
+  const memory=row.getByRole('region',{name:'Сохранённые оценки пары'})
+  await expect(memory).toContainText('Начни с контрольной чашки')
+  await expect(memory.getByRole('button',{name:/Повторить по оценке/})).toHaveCount(0)
+  expect(await page.evaluate(k=>localStorage.getItem(k),key)).toBe(raw)
+})
