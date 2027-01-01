@@ -24,11 +24,37 @@ confirmation, or when conditions cannot be confirmed, the text stays
 descriptive and gives no recommendation. `unknown` never equals `same`.
 Nothing is auto-saved or turned into a recipe.
 
-## Not enabled: future persistence contract
+## R9-A compatibility reader (checkpoint only)
 
-Long-term memory for a grind pair would need a separate explicit journal/wire
-contract (changed variable = grind setting, anchors of both immutable cups,
-confirmation, chosen goal/preservation/verdict, and validation against exact
-context differences) plus backup compatibility. This is not part of R8 and
-must not be added to V4 or the current backup versions without a separate
-decision. STOP before enabling any grind observation persistence.
+R9-A reads and exposes explicitly recorded historical grind observations. It
+does not create a grind observation, learn advice, auto-save, repeat from this
+memory, or change a recipe. The R8 comparison remains transient.
+
+- Inner espresso journal V5 is strictly `{version:5, shots, outcomes,
+  goalObservations, grindObservations}`; the grind array is nonempty. Every
+  observation has its own V1 `changed: "grind"` discriminant, exact two-shot
+  anchor, confirmed preparation/tasting, goal, preservation choice, verdict
+  (including unknown), and separate preservation result. `onlyOutputChanged`
+  belongs exclusively to the older V4 outcome type. A semantically identical
+  spelling or dial value is not a grind trial. The durable V5 reader also
+  requires an identified physical grinder through the existing profile rule;
+  an unknown catalogue ID or the default model label cannot establish it.
+- Outer measurement backups V7/V8 alone transport an inner V5 journal. V7
+  wraps an existing V1–V4 core wire (including filter-only ledger V4); V8
+  contains the same V1–V3 core and an independently validated shot-linked
+  ledger. V5/V6 outer envelopes must reject an inner V5 journal. These outer
+  numbers are independent of temperature-outcome versions V7/V8.
+- V1–V4 journals and outer V1–V6 exports/imports retain their original format
+  and validation. Read or no-op retry never upgrades bytes. Exact duplicate
+  observations are idempotent on merge; conflicts and changed shot identities
+  fail before writes. Other shot writes retain an already-imported V5 journal.
+- Read-only journal history shows the two actual recorded settings, goal,
+  verdict and preserved quality. No evidence is promoted to a new recipe or
+  personal learning. Read-only MCP accepts the new envelopes but exposes only
+  the existing filter projection.
+- Before any future writer, R9-A must be an accepted rollback reader floor.
+  A pre-R9 client rejects the new envelopes before changing existing bytes;
+  do not roll writer-enabled deployments back below the accepted floor.
+
+STOP before enabling a grind-observation writer or recommendation. R9-B needs
+a separate product decision and an explicitly gated writer/learning test.
