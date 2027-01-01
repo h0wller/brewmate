@@ -6,7 +6,7 @@ import {ShotFields} from './ShotFields'
 import {ShotStopwatch} from './ShotStopwatch'
 import {useShotStopwatch} from './useShotStopwatch'
 import {useContext,useEffect,useId,useRef,useState} from 'react'
-import {espressoGoalLabels,reviewEspresso,type EspressoInput,type EspressoReview,type EspressoGoal,type StrengthChoice} from './review'
+import {espressoGoalLabels,reviewEspresso,type EspressoInput,type EspressoReview,type EspressoGoal,type StrengthChoice,type SharpTiming} from './review'
 import {evidenceForContextClaim} from '../../../experiments/enso-knowledge/knowledgeCore'
 import {EspressoTrialComparisonForm} from './EspressoTrialComparison'
 import {useEspressoShotSave} from './useEspressoShotSave'
@@ -21,6 +21,7 @@ const strengthChoices:ReadonlyArray<{value:StrengthChoice;label:string}>=[
   {value:'unknown',label:'Не знаю'},{value:'preserve',label:'Сохранить крепость'},{value:'allow',label:'Допустимо изменение'},
 ]
 const evidence=evidenceForContextClaim('EC-ESPRESSO-01','espresso')
+const coolingEvidence=evidenceForContextClaim('EC-SENSORY-02','espresso')
 
 export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJournal:()=>void}){
   const navigation=useContext(RepeatNavigation)
@@ -29,7 +30,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
   const [stale,setStale]=useState(false)
   const c=plan?.context
   const id=useId()
-  const [values,setValues]=useState<Omit<EspressoInput,'now'>>({dose:'',beverage:'',seconds:'',tds:'',goal:plan&&plan.goal!=='dry'?plan.goal:'unknown',conditions:false,strength:'unknown'})
+  const [values,setValues]=useState<Omit<EspressoInput,'now'>>({dose:'',beverage:'',seconds:'',tds:'',goal:plan&&plan.goal!=='dry'?plan.goal:'unknown',conditions:false,strength:'unknown',sharpTiming:''})
   const [result,setResult]=useState<EspressoReview|null>(null)
   const shot=useEspressoShotSave(values)
   const memory=useShotReuse()
@@ -44,6 +45,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
   const historical=result?.kind==='trial'&&selection?.kind==='candidate'?selection:null
   // Dryness is a comparison goal only. Keep the numerical review neutral.
   const dryPlan=plan?.goal==='dry'?plan:null
+  const relevantEvidence=values.goal==='sharp'&&(values.sharpTiming==='cooled-only'||values.sharpTiming==='hot-only')?coolingEvidence:evidence
   const analysisMessage=dryPlan&&result?.kind==='goal'
     ?`По замерам нельзя определить причину сухости. При похожей температуре сравни две чашки. Стало ли меньше сухости?`+(dryPlan.preserve==='none'?'':` Удалось ли ${preserveLabels[dryPlan.preserve].toLowerCase()}?`)
     :result?.kind==='trial'&&!ordinaryTrial
@@ -69,7 +71,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
   }
   async function saveSource(){await shot.save(plan?.verify);memory.refreshCurrent()}
   function change<K extends keyof typeof values>(key:K,value:typeof values[K]){
-    setValues(previous=>({...previous,[key]:value,...(key==='conditions'||key==='strength'?{}:{conditions:false,strength:'unknown' as const})}));setResult(null);memory.clear()
+    setValues(previous=>({...previous,[key]:value,...(key==='conditions'||key==='strength'||key==='sharpTiming'?{}:{conditions:false,strength:'unknown' as const}),...(key==='conditions'||key==='strength'||key==='sharpTiming'?{}:{sharpTiming:'' as const})}));setResult(null);memory.clear()
   }
   return <div className="espresso-lab">
     <button type="button" className="link" onClick={onBack}>← Лаборатория</button>
@@ -91,7 +93,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
     <form className="card espresso-form" aria-labelledby={id+'-input'} onSubmit={event=>{event.preventDefault();analyze()}}>
       <h2 id={id+'-input'}>Что получилось</h2>
       <p className="small">Введи реальные массы, не плановую воду. Время и TDS можно оставить пустыми.</p>
-      <ShotFields onEdit={()=>{setPlan(null);change('conditions',false)}} fields={shot.fields} disabled={shot.busy||!!shot.saved}/>
+      <ShotFields onEdit={()=>{setPlan(null);change('conditions',false);change('sharpTiming','')}} fields={shot.fields} disabled={shot.busy||!!shot.saved}/>
       {fields.map(([key,label])=><div key={key} className="espresso-field">
         <label htmlFor={id+key}>{label}</label>
         <input id={id+key} className="input" type="text" inputMode="decimal" name={key} autoComplete="off" value={values[key]} disabled={key==='seconds'&&stopwatch.running} onChange={event=>change(key,event.target.value)}/>
@@ -105,6 +107,15 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
         </select>
       </div>
       {values.goal==='sharp'&&<>
+        <div className="espresso-field">
+          <label htmlFor={id+'-sharp-timing'}>Когда заметна резкость? (необязательно)</label>
+          <select id={id+'-sharp-timing'} className="select" value={values.sharpTiming??''} onChange={event=>change('sharpTiming',event.target.value as SharpTiming)}>
+            <option value="">Не уточнял</option>
+            <option value="hot-only">Только в горячей чашке</option>
+            <option value="cooled-only">Только после остывания</option>
+            <option value="both">И в горячей, и в остывшей</option>
+          </select>
+        </div>
         <div className="espresso-field">
           <label htmlFor={id+'-strength'}>Изменение крепости</label>
           <select id={id+'-strength'} name="strength" className="select" value={values.strength} onChange={event=>change('strength',event.target.value as StrengthChoice)}>
@@ -134,9 +145,9 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
           <p>Доза {formatReported(result.doseG)} г, помол и остальные условия без изменений. Время — результат пробы, а не второй целевой параметр.</p>
           <p className="small">Сравни неприятную резкость и приятные свойства обеих чашек при похожей температуре. Если резкость не уменьшилась или приятный вкус пропал, гипотеза не подтверждена.</p>
         </>}
-        {(ordinaryTrial||result.kind==='control')&&evidence&&<details><summary>Почему так?</summary>
-          <p className="small">{evidence.claim.finding} {evidence.claim.scope} {evidence.claim.limits} {result.kind==='trial'&&'Выход в этой пробе — небольшой эксперимент BrewMate, а не рекомендованное авторами число.'}</p>
-          {Object.values(evidence.sources).map(source=><p key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer">{source.authors} · {source.title}</a></p>)}
+        {(ordinaryTrial||result.kind==='control')&&relevantEvidence&&<details><summary>Почему так?</summary>
+          <p className="small">{relevantEvidence.claim.finding} {relevantEvidence.claim.scope} {relevantEvidence.claim.limits} {result.kind==='trial'&&'Выход в этой пробе — небольшой эксперимент BrewMate, а не рекомендованное авторами число.'}</p>
+          {Object.values(relevantEvidence.sources).map(source=><p key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer">{source.authors} · {source.title}</a></p>)}
         </details>}
       </>}
     </div>

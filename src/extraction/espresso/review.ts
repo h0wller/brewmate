@@ -7,9 +7,10 @@ export const espressoGoalLabels:Record<EspressoGoal,string> = {
   pleasant:'Сохранить приятную кислотность',keep:'Вкус устраивает',
 }
 export type StrengthChoice = 'unknown'|'preserve'|'allow'
+export type SharpTiming = ''|'hot-only'|'cooled-only'|'both'
 export interface EspressoInput {
   dose:string; beverage:string; seconds:string; tds:string; goal:EspressoGoal;
-  conditions:boolean; strength:StrengthChoice; now:number
+  conditions:boolean; strength:StrengthChoice; sharpTiming?:SharpTiming; now:number
 }
 interface Stats { ratio:number|null; ey:number|null; seconds:number|null; tds:number|null }
 export type EspressoReview = Stats & ({kind:'invalid'|'measure'|'goal'|'keep'|'control';message:string}|
@@ -50,6 +51,9 @@ export function reviewEspresso(input:EspressoInput):EspressoReview {
   // bitterness/acidity or weak sweetness do not establish which lever to change.
   if(input.goal==='sweetness')return {...stats,kind:'control',message:'Повтори исходный выход при той же дозе, помоле и подготовке. Если хочешь сохранить меньшую горечь, сравни при похожей температуре: стало слаще и не вернулась ли горечь? Для сравнения в журнале укажи условия обоих шотов.'}
   if(input.goal!=='sharp')return {...stats,kind:'control',message:'Повтори исходный выход при той же дозе, помоле и подготовке. Сравни цель при одинаковой температуре — причина пока неизвестна.'}
+  if(input.sharpTiming==='cooled-only'||input.sharpTiming==='hot-only')return {...stats,kind:'control',message:
+    (input.sharpTiming==='cooled-only'?'Резкость проявилась только после остывания.':'Резкость заметна только в горячей чашке.')+
+    ' Это наблюдение о вкусе, не диагноз экстракции. Не меняй рецепт только из-за этого: если можешь повторить те же условия, попробуй одну и ту же чашку горячей и после остывания; сравни резкость и крепость с предыдущей чашкой при похожей температуре.'}
   if(!input.conditions)return {...stats,kind:'control',message:'Нужно подтвердить, что условия можно повторить.'}
   if(input.strength!=='allow')return {...stats,kind:'control',message:input.strength==='preserve'?'Крепость хочется сохранить. Если можешь, измени только распределение кофе перед трамбовкой: попробуй равномернее, дозу, выход, помол и остальные условия не меняй. Это гипотеза, не гарантия. Сравни резкость и крепость при похожей температуре. Если резкость не уменьшилась или крепость изменилась, верни исходную подготовку. Если не можешь отделить эту правку, повтори контроль без изменений.':'Уточни, допустимо ли изменение крепости. Пока не меняй параметры.'}
   // A deliberately conservative product envelope, not an espresso standard.

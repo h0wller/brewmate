@@ -52,3 +52,18 @@ it('shares the decimal mass limits between repeat drafts and shot review',()=>{
   expect(espressoMasses('500','1000')).toEqual({dose:500,beverage:1000})
   expect(espressoMasses('500,001','1000.001')).toEqual({dose:NaN,beverage:NaN})
 })
+
+it('explicit cooled-only sharpness selects a same-cup control, not a directional guess',()=>{
+  for(const strength of ['preserve','allow','unknown'] as const){
+    const result=reviewEspresso({...sample,strength,sharpTiming:'cooled-only'})
+    expect(result.kind).toBe('control')
+    expect(result).not.toHaveProperty('targetG')
+    expect(result.message).toMatch(/только после остывания/)
+    expect(result.message).toMatch(/одну и ту же чашку/)
+    expect(result.ey).toBeCloseTo(9.76*33.8/15.5)
+  }
+  expect(reviewEspresso({...sample,sharpTiming:'cooled-only',goal:'pleasant'}).kind).toBe('keep')
+  expect(reviewEspresso({...sample,sharpTiming:'cooled-only',dose:''}).kind).toBe('measure')
+  expect(reviewEspresso({...sample,sharpTiming:'hot-only'})).toMatchObject({kind:'control',message:expect.stringContaining('только в горячей чашке')})
+  expect(reviewEspresso({...sample,sharpTiming:'both'}).kind).toBe('trial')
+})
