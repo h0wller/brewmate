@@ -856,3 +856,46 @@ for(const width of [320,390])test('espresso R6 · explicit repeat of positive co
   await expect(start).toHaveCount(0);await expect(memory).toContainText('Начни с контрольной чашки без переноса параметров')
   expect(await bytes()).toEqual({...before,[key]:conflict})
 })
+
+test('espresso · unknown machine text cannot establish a repeatable pair',async({page})=>{
+  await page.addInitScript(c=>{
+    localStorage.setItem('brewmate.beans.v1',JSON.stringify([c.lot]))
+    localStorage.setItem('brewmate.water-profiles.v1',JSON.stringify([c.water]))
+    localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:c.grind.grinder,calibration:{}}))
+  },context)
+  for(const output of ['36','34']){
+    await page.goto('/#/lab/espresso')
+    const notice=page.getByRole('button',{name:'Понятно',exact:true})
+    if(await notice.isVisible())await notice.click()
+    await page.getByLabel('Фактическая доза, г').fill('18')
+    await page.getByLabel('Масса напитка, г',{exact:true}).fill(output)
+    await page.getByLabel('Цель',{exact:true}).selectOption('keep')
+    await page.getByText('Условия шота',{exact:true}).click()
+    await page.getByLabel('Лот зерна').selectOption('lot')
+    await page.getByLabel('Профиль воды').selectOption('water')
+    await page.getByLabel(/Молол на/).check()
+    for(const [name,value] of [['Настройка помола','5.1'],['Машина','не знаю'],['Корзина','B'],['Температура, °C','92'],['Давление, бар','9']]){
+      await page.getByLabel(name,{exact:true}).fill(value)
+    }
+    await page.getByRole('button',{name:'Разобрать чашку',exact:true}).click()
+    await page.getByRole('button',{name:'Сохранить исходную чашку'}).click()
+    await page.getByRole('button',{name:'Открыть журнал',exact:true}).click()
+    await expect(page.locator('.espresso-journal')).toBeVisible()
+  }
+  const bytes=()=>page.evaluate(k=>localStorage.getItem(k)!,key)
+  const before=await bytes(),shots=JSON.parse(before).shots
+  expect(shots.map((s:typeof source)=>s.context.machine)).toEqual(['не знаю','не знаю'])
+  const row=page.locator('.espresso-journal details').first()
+  await row.locator('summary').click()
+  await row.getByRole('button',{name:'Сравнить две чашки по цели'}).click()
+  const panel=row.getByRole('group',{name:/Сравнение двух чашек по цели/})
+  await panel.getByLabel('Исходная чашка').selectOption(shots[0].id)
+  await panel.getByLabel('Цель сравнения').selectOption('sweetness')
+  await panel.getByLabel('Что сохранить').selectOption('strength')
+  await panel.getByLabel('Результат по цели').selectOption('better')
+  await panel.getByLabel('Сохранение свойства').selectOption('preserved')
+  const confirm=panel.getByRole('checkbox',{name:/Условия сопоставимы/})
+  if(await confirm.isEnabled())await confirm.check()
+  expect(await bytes()).toBe(before)
+  await expect(panel.getByRole('button',{name:'Сохранить оценку пары'})).toBeDisabled()
+})
