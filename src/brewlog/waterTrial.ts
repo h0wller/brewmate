@@ -7,6 +7,15 @@ export function sameWaterRecord(a: unknown, b: unknown) {
   return JSON.stringify(waterSnapshot(a)) === JSON.stringify(waterSnapshot(b))
 }
 
+// Explanatory only: volume profiles with known GH/alkalinity but no TDS.
+// Mass-based profiles use a different contract; do not request fictitious TDS.
+export function missingRecordedVolumeTds(value:unknown):boolean {
+  const snapshot=waterSnapshot(value)
+  if(!snapshot||snapshot.unit==='mass'||snapshot.gh===undefined||snapshot.alkalinity===undefined||snapshot.tds!==undefined)return false
+  const raw=value as Record<string,unknown>
+  return (raw.unit===undefined||raw.unit==='volume')&&raw.tds===undefined
+}
+
 export const waterTrialMessage = {
   missing: 'Не подтверждено: вода указана не для обеих чашек.',
   mismatch: 'В пробе записана не та вода, что была выбрана для плана.',

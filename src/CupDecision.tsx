@@ -8,7 +8,7 @@ import { GRINDER_KEY, loadProfile, grindFor } from './grinders/profile'
 import { grinderLabel, migrateGrind, sameGrinderProfile } from './grinders/grind'
 import { canAdjustGrind, canOpenGuidedTrial, sameSettingOnProfile, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove, type TasteFlow, assessTasteTiming, pourTrialDirection, proposeSwitchTimingRepeat, switchDelayChoices, type SwitchDelayPhase, unconfirmedMoccamasterDuration, proposeMoccamasterTimingRepeat, moccamasterDelayChoices, type MoccamasterDelayPhase, hasSlowSharpAcidity, hasBodyStrengthConflict, assessBodyStrengthGate, bodyStrengthQuestion, bodyStrengthChoices, type BodyStrengthChoice } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
-import { assessWaterTrial, sameWaterRecord, waterTrialMessage } from './brewlog/waterTrial'
+import { assessWaterTrial, sameWaterRecord, waterTrialMessage, missingRecordedVolumeTds } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
 import { ExtractionComparison } from './extraction/ExtractionComparison'
 import { SavedExtractionComparison } from './extraction/SavedExtractionComparison'
@@ -40,7 +40,7 @@ import { readExtractionMeasurement } from './extraction/measurement'
 import { repeatDoseContext, planDosesComparable, type RepeatDoseContext } from './brewlog/repeatDose'
 import { navigate } from './useRoute'
 import { SwitchTrialPreview } from './SwitchTrialPreview'
-import { hasUserReportedBrewLogField } from './brewlog/provenance'
+import { hasUserReportedBrewLogField, hasV60SweetnessWaterSelection } from './brewlog/provenance'
 import { TASTE_LABEL } from './brewlog/taste'
 import { findGrinder } from './grinders/catalog'
 import { getGrinderScale } from './grinders/presets'
@@ -615,6 +615,12 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
           : proposeSwitchTimingRepeat(plan,timing,effectiveImprove,switchPhase) ?? proposeMoccamasterTimingRepeat(plan,timing,effectiveImprove,flow,moccaPhase,moccaUnconfirmed) ?? proposeTasteTrial(plan, tasteAnswers, grinder, timing) : undefined
     : undefined
   const source = trialSource(log, history)
+  const waterComparisonSource=guidedOpen&&!sourceChanged&&evidenceInputs.historyReadable&&log.method==='v60'&&effectiveImprove==='low-sweetness'
+    ?trialSource(log,evidenceInputs.history):undefined
+  // Only explain known missing fields on a linked temperature trial.
+  // This is not a new equivalence rule nor a retroactive edit to either cup.
+  const waterTdsGap=waterComparisonSource?.method==='v60'&&waterComparisonSource.tempC+1===log.tempC&&review?.kind!=='confirm'
+    ? [hasV60SweetnessWaterSelection(waterComparisonSource)&&missingRecordedVolumeTds(waterComparisonSource.waterSnapshot),hasV60SweetnessWaterSelection(log)&&missingRecordedVolumeTds(log.waterSnapshot)] : undefined
   const comparison = source && compareCups(source, log)
   const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
   // A verified experimental child returns directly to its actual comparison,
@@ -1634,6 +1640,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         : memory.kind==='conflict' ? <p className="small">Неоднозначная история прошлых проб. Настрой пробу вручную.</p>
         : memory.kind==='other-goal' ? <p className="small">Для сухости нет сохранённого результата этой пары. Не переношу оценку другой цели. Настрой пробу вручную.</p>
         : memory.kind==='waiting' ? <p className="small">Уточни фактический слив, прежде чем учесть прошлую пробу.</p> : null}
+      {waterTdsGap?.some(Boolean)&&<p className="small">В фактическом профиле воды {waterTdsGap.every(Boolean)?'обеих чашек':waterTdsGap[0]?'исходной чашки':'текущей чашки'} не указан TDS. Поэтому не подтверждаю совпадение полных записей о воде. Для новой контрольной пары укажи TDS, если измеришь; не дописывай неизвестное значение задним числом.</p>}
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'other'  && <p>Для этой цели результат прошлой пробы неизвестен. Выбери изменение вручную.</p>}
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'unavailable' && !(strengthScope&&hasStrengthHistory) && !(moccaStrengthScope&&hasMoccaHistory) && !(switchStrengthScope&&hasSwitchHistory) && !(sweetnessScope&&(hasSweetnessHistory||hasSwitchSweetnessHistory||hasMoccaSweetnessHistory)) && <p>Не могу подтвердить сопоставимость чашек. Проверь условия перед новой пробой.</p>}
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'confirm' && (storedObservation?.kind === 'unavailable' || staleObservationDraft
