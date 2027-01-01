@@ -26,6 +26,15 @@ function revealError(alert: HTMLParagraphElement | null) {
   alert?.scrollIntoView({ block: 'center', inline: 'nearest' })
 }
 
+function R2MeasurementCheck() {
+  return <details className="compact-explainer">
+    <summary>Перепроверить замер DiFluid R2</summary>
+    <p className="small">Очистите измерительную площадку и вытрите её насухо. Для обнуления добавьте чистую воду комнатной температуры, подождите около 5 секунд и обнулите прибор. Вытрите площадку насухо. Остудите кофе до комнатной температуры. Между повторными измерениями выдерживайте не менее 3 секунд.</p>
+    <p className="small">±0,03 п. п. TDS — заявленная точность R2, не полная погрешность EY. Сравнивайте замеры при сопоставимых условиях; для других приборов следуйте их руководствам.</p>
+    <p className="small"><a href="https://digitizefluid.com/blogs/difluid-resources/r2-extract-user-manual" target="_blank" rel="noopener noreferrer">Руководство DiFluid R2</a></p>
+  </details>
+}
+
 export type MeasurementStatus = 'clean' | 'dirty' | 'uncertain' | 'busy'
 
 export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusRef, onDraftChange, onSaved, studySurface = false }: {
@@ -359,6 +368,10 @@ export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusR
         </li>
       })}
     </ul>
+  const hasR2Reading = !history.warning && history.records.some(record => {
+    const measurement = readExtractionMeasurement(record.measurement)
+    return measurement?.readings[measurement.selectedReadingIndex]?.instrument === 'difluid-r2'
+  })
   return <section aria-labelledby={title} className={'extraction-entry log-view-section' + (studySurface ? ' extraction-study' : '')}>
     <h2 id={title}>{studySurface ? 'Замер TDS и EY' : 'Экстракция'}</h2>
     <p id={title + '-help'} className="small" hidden={!formVisible}>TDS — крепость напитка, %. EY — расчётная доля исходной сухой дозы, перешедшая в собранный напиток. Можно сохранить только TDS или фактическую дозу без TDS. Для EY нужны TDS, фактическая доза и масса напитка.</p>
@@ -374,6 +387,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusR
       {history.unanchored && history.records.length > 0 &&
         <p className="small">Есть старые замеры без подтверждённой привязки к этой чашке; они не показаны.</p>}
     </>}
+    {!formVisible && hasR2Reading && <R2MeasurementCheck />}
     {studySurface && !formVisible && <>
       {draftActive && <p className="small">{r2Result ? 'Замер с R2 готов, не сохранён.' : 'Черновик не сохранён.'}</p>}
       <button ref={addButton} type="button" className="btn secondary" style={{ minHeight: 44 }}
@@ -410,6 +424,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusR
             </select>
           </label>
         </div>
+        {formVisible && (instrument === 'difluid-r2' || hasR2Reading) && <R2MeasurementCheck />}
         <details ref={massesDetails} className="extraction-masses">
           <summary>Рассчитать EY или записать массы{planUnconfirmed
             ? ` · доза по плану ${suggestedDose.replace('.', ',')} г, не подтверждена`

@@ -35,6 +35,12 @@ export function measurementContext(log: BrewLog): string {
       facts.push(result ? 'расчётный EY ' + number(result.yieldPercent) + '% (растворённое в напитке)' : 'EY не рассчитан')
       parts.push('Замер ' + (known.length - Math.min(known.length, visibleLimit) + i + 1) + ': ' + facts.join('; ') + '.')
     }
+    const selected = known.map(m => m.readings[m.selectedReadingIndex])
+    const differentTds = new Set(selected.map(r => r.tdsPercent)).size > 1
+    const differentInstruments = new Set(selected.map(r => r.instrument)).size > 1
+    if (differentTds) parts.push('Значения TDS различаются; причина не установлена.')
+    if (differentInstruments) parts.push('Указаны разные типы рефрактометра; сопоставимость измерений не подтверждена.')
+    if (differentTds || differentInstruments) parts.push('Не усредняю отдельные записи и не выбираю одну автоматически. Проверь условия измерений.')
     parts.push('TDS/EY сами по себе не определяют вкус или причину изменения экстракции.')
   }
   for (const mass of masses.slice(-visibleLimit)) parts.push('Фактическая доза ' + number(mass.actualDryDose.grams) + ' г (со слов пользователя)' + (mass.beverageMass ? '; масса напитка ' + number(mass.beverageMass.grams) + ' г (со слов пользователя)' : '') + '; TDS не записан, EY не рассчитан.')
