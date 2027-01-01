@@ -1278,6 +1278,24 @@ for(const width of [320,390])test('espresso grind pair · two recorded cups via 
   expect(JSON.parse(after[key])).toMatchObject({version:5,shots,goalObservations:[],grindObservations:[
     {sourceId:shots[0].id,childId:shots[1].id,goal:'bitter',preserve:'sweetness',verdict:'better',preserved:'preserved',changed:'grind'},
   ]})
+  await page.reload()
+  await row.locator('summary').click()
+  const history=row.getByRole('region',{name:'Сохранённые наблюдения по помолу'})
+  await history.getByRole('button',{name:'Проверить повтор помола'}).click()
+  const apply=history.getByRole('button',{name:'Взять испытанный помол в план'})
+  await expect(apply).toBeDisabled()
+  const baseline=history.getByLabel('Исходная настройка')
+  await baseline.fill('5.3')
+  await history.getByRole('checkbox').check()
+  await expect(apply).toBeDisabled()
+  await baseline.fill('5,1')
+  await apply.click()
+  const plan=page.getByRole('region',{name:'План повтора'})
+  await expect(plan).toContainText('5.2')
+  await expect(plan).toContainText('Меньше горечи')
+  for(const label of ['Фактическая доза, г','Масса напитка, г','Время пролива, с','TDS рефрактометра, %'])
+    await expect(page.getByLabel(label,{exact:true})).toHaveValue('')
+  expect(await snapshot()).toEqual(after)
 })
 
 test('espresso grind pair · controls for single changed variable and unknown settings',async({page})=>{

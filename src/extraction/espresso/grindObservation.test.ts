@@ -1,3 +1,4 @@
+import {grindRepeats,verifyGrindRepeat,sameBaseline} from './grindRepeat'
 import {describe,expect,it,vi} from 'vitest'
 import {stableJson} from '../../sync/merge'
 import {parseBagBackup} from '../../bagBackup'
@@ -294,4 +295,37 @@ it('writes one validated grind verdict under both gates, retains exact retries a
       expect(readJournal(raw).grindObservations[0]).toEqual({...grindEntry,verdict,preserved:'lost'})
     }
   }finally{vi.unstubAllGlobals()}
+})
+
+it('repeats only a single compatible target, including comma spelling and explicit none',()=>{
+  expect(sameBaseline(source,'5,10')).toBe(true)
+  for(const invalid of ['','примерно 5.1','5.1 мкм','-5.1','5.2'])expect(sameBaseline(source,invalid)).toBe(false)
+  expect(()=>verifyGrindRepeat(wire(),grindEntry,'5,1',400)).not.toThrow()
+  expect(()=>verifyGrindRepeat(wire(),grindEntry,'5,2',400)).toThrow()
+  expect(()=>verifyGrindRepeat(wire(),grindEntry,'5,1',190)).toThrow()
+  expect(grindRepeats(readJournal(wire([{...grindEntry,preserve:'none',preserved:null}])),400).size).toBe(1)
+  const a={...source,id:'a',context:{...context,grind:{grinder,setting:'5,1'}}}
+  const b={...child,id:'b'}
+  const again={...grindEntry,sourceId:a.id,childId:b.id,pair:stableJson([a,b])}
+  for(const patch of [{verdict:'same'},{verdict:'worse'},{verdict:'unknown'},{preserved:'lost'},{preserved:'unknown'}]){
+    const raw=wire([grindEntry,{...again,...patch}],[source,child,a,b])
+    expect(grindRepeats(readJournal(raw),400).size).toBe(0)
+    expect(()=>verifyGrindRepeat(raw,grindEntry,'5.1',400)).toThrow()
+  }
+  const alt={...b,context:{...context,grind:{grinder,setting:'5.3'}}}
+  expect(grindRepeats(readJournal(wire([grindEntry,{...again,pair:stableJson([a,alt])}],[source,child,a,alt])),400).size).toBe(0)
+  for(const patch of [{goal:'dry'},{preserve:'pleasant'}]){
+    const raw=wire([grindEntry,{...again,...patch,verdict:'worse'}],[source,child,a,b])
+    expect(()=>verifyGrindRepeat(raw,grindEntry,'5.1',400)).not.toThrow()
+  }
+})
+
+it('retains V5 but rejects an impossible click count on either side of a repeat',()=>{
+  const clicks=(setting:string)=>({...context,grind:{grinder:{...grinder,id:'timemore-c3-esp'},setting}})
+  for(const [from,to] of [['24','91 кликов'],['24','25,5 клика'],['91','24'],['24,5','25']]){
+    const a={...source,context:clicks(from)},b={...child,context:clicks(to)}
+    const history=readJournal(wire([{...grindEntry,pair:stableJson([a,b])}],[a,b]))
+    expect(history.grindObservations).toHaveLength(1)
+    expect(grindRepeats(history,400).size).toBe(0)
+  }
 })
