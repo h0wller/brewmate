@@ -97,6 +97,10 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
       {fields.map(([key,label])=><div key={key} className="espresso-field">
         <label htmlFor={id+key}>{label}</label>
         <input id={id+key} className="input" type="text" inputMode="decimal" name={key} autoComplete="off" value={values[key]} disabled={key==='seconds'&&stopwatch.running} onChange={event=>change(key,event.target.value)}/>
+        {key==='tds'&&values.tds.trim()&&!shot.saved&&<>
+          <p className="small">Сомневаешься в показании? Проверь калибровку по инструкции прибора и повтори замер. Можно очистить поле и сохранить чашку без TDS и EY.</p>
+          <button type="button" className="btn secondary" disabled={shot.busy} onClick={()=>change('tds','')}>Исключить TDS из расчёта и записи</button>
+        </>}
         {key==='seconds'&&<ShotStopwatch timer={stopwatch} disabled={shot.busy}/>}
       </div>)}
       <div className="espresso-field">
