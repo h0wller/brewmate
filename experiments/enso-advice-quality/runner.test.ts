@@ -29,7 +29,7 @@ function guard(c:Case,x:Record<string,unknown>){
 }
 
 test('capture pure product outputs on frozen synthetic/reported inputs',()=>{
-  expect(corpus.version).toBe(1);expect(corpus.cases.length).toBeGreaterThanOrEqual(30)
+  expect(corpus.version).toBe(2);expect(corpus.cases.length).toBeGreaterThanOrEqual(30)
   expect(new Set(corpus.cases.map(c=>c.id)).size).toBe(corpus.cases.length)
   const observed=corpus.cases.map(c=>{const output=run(c);return {id:c.id,endpoint:c.endpoint,origin:c.origin,output,guardFailures:guard(c,output)}})
   const path=process.env.BM_ADVICE_OUTPUT

@@ -4,6 +4,8 @@ Freeze: Draft #537 HEAD `4fd8e996ef37bd8f3917b0283639ca1840f4fcf3` (V8 Moccamast
 
 ## Corpus
 
+Revision 2, 1 Jan 2027: independent review identified two prompts that were not self-contained after randomization (M08 and V10). Method and unknown context are now explicit. Runtime input payloads are byte-equivalent to revision 1; no full-UI or baseline answers had been collected. Use this revision for future blinded evaluation.
+
 `cases.json` contains 32 cases: V60 10, Switch 6, Moccamaster 8, espresso 8. Four contain de-identified user-reported measurements/taste (the goal is framed for the experiment); the other 28 are intentionally synthetic controls. Do not call them 32 real cups. Thresholds, recipe plans in synthetic cases and feedback are not newly claimed extraction optima. Inputs preserve unknowns, estimated vs actual mass and recipe-vs-contact-time boundaries. E02 leaves dose unknown rather than copying the previous shot. The one-variable conditions and liked qualities are explicit.
 
 ## Layer 1: pure resolver capture
