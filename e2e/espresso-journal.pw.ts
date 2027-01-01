@@ -1039,3 +1039,86 @@ test('espresso · R7 · record actual repeat from a confirmed goal draft',async(
   for(const item of [...shots,...JSON.parse(saved).goalObservations])expect(raw).toContain(JSON.stringify(item))
   expect(after.goalObservations).toEqual(JSON.parse(saved).goalObservations)
 })
+
+for(const invalid of ['', '-1'])test('espresso · R7 · refuses invalid plan output '+JSON.stringify(invalid),async({page})=>{
+  await page.addInitScript(c=>{
+    localStorage.setItem('brewmate.beans.v1',JSON.stringify([c.lot]))
+    localStorage.setItem('brewmate.water-profiles.v1',JSON.stringify([c.water]))
+    localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:c.grind.grinder,calibration:{}}))
+  },context)
+  async function record(output:string,tds:string){
+    await page.goto('/#/lab/espresso')
+    const notice=page.getByRole('button',{name:'Понятно',exact:true})
+    if(await notice.isVisible())await notice.click()
+    await page.getByLabel('Фактическая доза, г').fill('18')
+    await page.getByLabel('Масса напитка, г',{exact:true}).fill(output)
+    const reading=page.getByLabel('TDS рефрактометра, %')
+    await expect(reading).toHaveValue('')
+    if(tds)await reading.fill(tds)
+    await page.getByLabel('Цель',{exact:true}).selectOption('keep')
+    await page.getByText('Условия шота',{exact:true}).click()
+    await page.getByLabel('Лот зерна').selectOption('lot')
+    await page.getByLabel('Профиль воды').selectOption('water')
+    await page.getByLabel(/Молол на/).check()
+    for(const [name,value] of [['Настройка помола','5.1'],['Машина','M'],['Корзина','B'],['Температура, °C','92'],['Давление, бар','9']]){
+      await page.getByLabel(name,{exact:true}).fill(value)
+    }
+    await page.getByRole('button',{name:'Разобрать чашку',exact:true}).click()
+    await page.getByRole('button',{name:'Сохранить исходную чашку'}).click()
+    await page.getByRole('button',{name:'Открыть журнал',exact:true}).click()
+    await expect(page.locator('.espresso-journal')).toBeVisible()
+  }
+  await record('36','9')
+  await record('34','9,5')
+  const bytes=()=>page.evaluate(k=>localStorage.getItem(k)!,key)
+  const before=await bytes(),shots=JSON.parse(before).shots
+  expect(shots.map((s:typeof source)=>s.context.machine)).toEqual(['M','M'])
+  const row=page.locator('.espresso-journal details').first()
+  await row.locator('summary').click()
+  await row.getByRole('button',{name:'Сравнить две чашки по цели'}).click()
+  const panel=row.getByRole('group',{name:/Сравнение двух чашек по цели/})
+  await panel.getByLabel('Исходная чашка').selectOption(shots[0].id)
+  await panel.getByLabel('Цель сравнения').selectOption('sweetness')
+  await panel.getByLabel('Что сохранить').selectOption('strength')
+  await panel.getByLabel('Результат по цели').selectOption('better')
+  await panel.getByLabel('Сохранение свойства').selectOption('preserved')
+  const confirm=panel.getByRole('checkbox',{name:/Условия сопоставимы/})
+  await confirm.check()
+  await panel.getByRole('button',{name:'Сохранить оценку пары'}).click()
+  const memory=row.getByRole('region',{name:'Сохранённые оценки пары'})
+  await memory.getByRole('button',{name:/Повторить по оценке/}).click()
+  await memory.getByLabel(/Та же цель/).check()
+  await memory.getByLabel(/Те же машина/).check()
+  const saved=await bytes()
+  await memory.getByRole('button',{name:'Взять за основу'}).click()
+  const plan=memory.getByLabel('Плановый выход, г')
+  await expect(plan).toHaveValue('34')
+  await plan.fill('34,5')
+  expect(await bytes()).toBe(saved)
+  expect(JSON.parse(saved).goalObservations).toMatchObject([{
+    sourceId:shots[0].id,childId:shots[1].id,goal:'sweetness',preserve:'strength',verdict:'better',preserved:'preserved',
+  }])
+  const draft=memory.getByRole('group',{name:'Следующий эспрессо'})
+  await expect(draft).toContainText('Машина · M · Корзина · B')
+  await expect(draft).toContainText('Настройка помола · 5.1')
+  await expect(draft).toContainText('TDS 9,50 %')
+  // R6 ends at an editable draft. R7 needs an explicit path to new facts
+  // for this pair, without copying the target or the previous reading.
+  const action={name:/записать|внести|замеры|пролив|лаборатори|перейти/i}
+  await expect(draft.getByRole('button',action).or(draft.getByRole('link',action)).first()).toBeVisible()
+  const go=draft.getByRole('button',{name:'Перейти к замерам'})
+  const repeat=page.getByRole('region',{name:'План повтора'})
+
+  await plan.fill(invalid)
+  if(await go.isEnabled())await go.click()
+  // An editable target is not a measurement; invalid masses must not
+  // become a gram-labelled plan in the Lab. The user can correct the draft.
+  expect(await bytes()).toBe(saved)
+  await expect(repeat).toHaveCount(0,{timeout:1500})
+  await expect(plan).toHaveValue(invalid)
+  await plan.fill('34,5')
+  await go.click()
+  await expect(repeat).toContainText('34,5 г')
+  for(const name of ['dose','beverage','seconds','tds'])await expect(page.locator(`input[name="${name}"]`)).toHaveValue('')
+  expect(await bytes()).toBe(saved)
+})
