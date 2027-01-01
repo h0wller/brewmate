@@ -3,10 +3,10 @@ import type { BrewLog } from '../types'
 import { uid } from '../storage'
 import { canUseJournalMutation, withJournalMutation } from '../journalMutation'
 import { r2BluetoothSupported } from '../bt/difluidR2Connection'
-import { appendBleMeasurement, appendManualMeasurement, MeasurementWriteFailed } from './appendManualMeasurement'
+import { appendBleMeasurement, appendManualMeasurement, appendMassObservation, MeasurementWriteFailed } from './appendManualMeasurement'
 import { measurementFromR2 } from './bleMeasurement'
 import { notifyExtractionHistoryChanged, readExtractionHistory } from './history'
-import { measurementFromDraft, emptyManualDraft, parseDecimal } from './manualDraft'
+import { manualObservationFromDraft, emptyManualDraft, parseDecimal } from './manualDraft'
 import type { Instrument } from './manualDraft'
 import { calculateCupExtraction, readExtractionMeasurement, readMassObservation } from './measurement'
 import type { ExtractionRecord } from './records'
@@ -19,6 +19,8 @@ const fields = [
   ['beverageMass', 'Масса напитка без тары, г (необязательно)'],
 ] as const
 const empty = { tds: '', beverageMass: '' }
+const appendManualCupObservation = (record: ExtractionRecord) => readMassObservation(record.measurement)
+  ? appendMassObservation(record) : appendManualMeasurement(record)
 function revealError(alert: HTMLParagraphElement | null) {
   alert?.focus({ preventScroll: true })
   alert?.scrollIntoView({ block: 'center', inline: 'nearest' })
@@ -197,9 +199,11 @@ export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusR
   }
   // Use the same validation as the save boundary. An unconfirmed plan is
   // not a measured dose, and malformed or impossible inputs cannot be saved.
-  const manualPreview = values.tds ? measurementFromDraft(manualDraft, 0) : null
-  const manualSaveHint = !values.tds ? '' : !manualPreview
+  const manualPreview = manualObservationFromDraft(manualDraft, 0)
+  const manualSaveHint = !values.tds.trim() && !dryDose.trim() && !values.beverageMass.trim() ? '' : !manualPreview
     ? 'Проверьте TDS и фактические массы. Некорректный замер не будет записан.'
+    : manualPreview.version === 2
+    ? 'Сохранится фактическая доза' + (manualPreview.beverageMass ? ' и масса напитка' : '') + ', без TDS и EY. Для расчёта EY запишите отдельный замер с TDS и обеими массами.'
     : !manualPreview.actualDryDose && !manualPreview.beverageMass
     ? 'Сохранится только TDS, без EY. Для EY нужны фактическая сухая доза и масса напитка без тары. Добавить их к этому замеру позже нельзя.'
     : !manualPreview.actualDryDose
@@ -212,7 +216,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusR
     : manualSaveHint
   const save = async () => {
     if (!safeSaveAvailable || pendingDeletion || isDeleting() || inflight.current) return
-    const measurement = measurementFromDraft(manualDraft, Date.now())
+    const measurement = manualObservationFromDraft(manualDraft, Date.now())
     if (!measurement) {
       if (error) revealError(errorAlert.current)
       setError('Проверьте TDS и фактические массы. Можно использовать точку или запятую.')
@@ -235,14 +239,14 @@ export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusR
           if (latest.records.some(item => item.id === previous.id)) {
             // Confirm the immutable observation from the uncertain attempt.
             // Never replace it or allocate a duplicate ID after an edit.
-            appendManualMeasurement(previous)
+            appendManualCupObservation(previous)
             previouslySaved = true
             return
           }
         }
         attempt.current = record
         markManualEdited(false)
-        appendManualMeasurement(record)
+        appendManualCupObservation(record)
       }, controller.signal)
       if (controller.signal.aborted) return
       attempt.current = null
@@ -357,7 +361,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusR
     </ul>
   return <section aria-labelledby={title} className={'extraction-entry log-view-section' + (studySurface ? ' extraction-study' : '')}>
     <h2 id={title}>{studySurface ? 'Замер TDS и EY' : 'Экстракция'}</h2>
-    <p id={title + '-help'} className="small" hidden={!formVisible}>TDS — крепость напитка, %. EY — расчётная доля исходной сухой дозы, перешедшая в собранный напиток. Можно сохранить только TDS; для EY нужны фактическая доза и масса напитка.</p>
+    <p id={title + '-help'} className="small" hidden={!formVisible}>TDS — крепость напитка, %. EY — расчётная доля исходной сухой дозы, перешедшая в собранный напиток. Можно сохранить только TDS или фактическую дозу без TDS. Для EY нужны TDS, фактическая доза и масса напитка.</p>
     {!safeSaveAvailable && <p role="status">Этот браузер не поддерживает безопасное сохранение замеров. Уже сохранённые замеры можно посмотреть.</p>}
     {history.warning && <p role="status">{history.warning}</p>}
     {manualUnconfirmed && <p className="small" role="status">Последний ручной замер не подтверждён. Перед повторным вводом после выхода проверьте историю чашки.</p>}
@@ -392,7 +396,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusR
         <legend className="extraction-legend">Ручной замер</legend>
         <div className="extraction-fields">
           <label>TDS напитка, %
-            <input ref={tdsInput} className="select" name="tds" type="text" inputMode="decimal" required maxLength={24}
+            <input ref={tdsInput} className="select" name="tds" type="text" inputMode="decimal" required={!dryDose.trim()} maxLength={24}
               value={values.tds} onChange={event => {
                 change()
                 const tds = event.currentTarget.value
@@ -407,7 +411,7 @@ export function ManualCupMeasurement({ cup, pendingDeletion, isDeleting, statusR
           </label>
         </div>
         <details ref={massesDetails} className="extraction-masses">
-          <summary>Рассчитать EY{planUnconfirmed
+          <summary>Рассчитать EY или записать массы{planUnconfirmed
             ? ` · доза по плану ${suggestedDose.replace('.', ',')} г, не подтверждена`
             : validDryDose ? ` · фактическая доза ${dryDose.replace('.', ',')} г` : ' · указать массы'}</summary>
           <div className="extraction-fields">

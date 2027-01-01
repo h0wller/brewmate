@@ -1364,3 +1364,65 @@ test('mass-only V2 and TDS V1 restore together without invented readings or rewr
     expect(await snap()).toEqual(confirmed)
   } finally {await fresh.close()}
 })
+
+for(const initialMass of [true,false]) for(const persisted of [true,false]) test(`mass-only cross-wire retry · ${initialMass?'V2 to V1':'V1 to V2'} · ${persisted?'stored':'not stored'}`,async({page})=>{
+  test.setTimeout(25_000) // Two real submissions and an injected fault on a narrow WebKit viewport.
+  await page.setViewportSize({width:320,height:568})
+  await page.addInitScript(({journal,a,measurements})=>{
+    if(!localStorage.getItem('qa134-seeded')){
+      localStorage.setItem(journal,JSON.stringify([{...a,steps:[{duration:45,pourTo:45},{duration:105,pourTo:250}]}]))
+      localStorage.setItem(measurements,'[]')
+      localStorage.setItem('qa134-seeded','true')
+    }
+  },{journal,a,measurements})
+  await page.goto('/#/journal/A')
+  const consent=page.getByRole('button',{name:'Понятно',exact:true});if(await consent.isVisible())await consent.click()
+  const study=await page.locator('html').getAttribute('data-recipe-study')==='recipe32'
+  const panel=page.getByRole('region',{name:study?'Замер TDS и EY':'Экстракция',exact:true})
+  if(study)await panel.getByRole('button',{name:'Добавить замер'}).click();else await openMeasurements(page)
+  const tds=panel.getByLabel('TDS напитка, %',{exact:true})
+  const dose=panel.getByLabel('Фактическая доза, г (необязательно)',{exact:true})
+  const submit=panel.getByRole('button',{name:'Сохранить замер',exact:true})
+  await panel.getByText(/^Рассчитать EY/).click()
+  await dose.fill('14')
+  if(initialMass)await expect(panel.getByTestId('manual-without-ey')).toContainText('Сохранится фактическая доза, без TDS и EY')
+  else await tds.fill('1,4')
+  const journalBefore=await page.evaluate(key=>localStorage.getItem(key),journal)
+  await page.evaluate(({key,persisted})=>{
+    const set=Storage.prototype.setItem
+    Storage.prototype.setItem=function(k,v){
+      if(k!==key)return set.call(this,k,v)
+      Storage.prototype.setItem=set
+      Object.assign(window,{qaMassAttemptId:JSON.parse(v)[0].id})
+      if(persisted){
+        set.call(this,k,v)
+        const get=Storage.prototype.getItem
+        Storage.prototype.getItem=function(readKey){
+          if(readKey===key){Storage.prototype.getItem=get;throw new DOMException('QA readback unavailable','SecurityError')}
+          return get.call(this,readKey)
+        }
+      }
+      throw new DOMException('QA quota rejection','QuotaExceededError')
+    }
+  },{key:measurements,persisted})
+  await submit.scrollIntoViewIfNeeded()
+  await submit.click()
+  await expect(panel.getByRole('alert')).toBeVisible()
+  await expect(panel.getByText('Последний ручной замер не подтверждён.',{exact:false})).toBeVisible()
+  const rows=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'[]'),measurements)
+  const before=await rows()
+  expect(before).toHaveLength(persisted?1:0)
+  if(persisted)expect(before[0].measurement).toMatchObject({version:initialMass?2:1,actualDryDose:{grams:14}})
+  await tds.fill(initialMass?'1,5':'');await dose.fill('13,5')
+  await expect(panel.getByTestId('manual-without-ey')).toContainText('Если замер уже сохранён, изменения не применятся.')
+  await submit.scrollIntoViewIfNeeded()
+  await submit.click()
+  await expect(panel.getByText(persisted?'Замер уже сохранён на устройстве. Изменения не применены.':'Замер сохранён на устройстве.',{exact:true})).toBeVisible()
+  const after=await rows()
+  expect(after).toHaveLength(1)
+  expect(after[0].id).toBe(await page.evaluate(()=>(window as unknown as {qaMassAttemptId:string}).qaMassAttemptId))
+  if(persisted)expect(after).toEqual(before)
+  else if(initialMass)expect(after[0].measurement).toMatchObject({version:1,readings:[{tdsPercent:1.5}],actualDryDose:{grams:13.5}})
+  else {expect(after[0].measurement).toMatchObject({version:2,actualDryDose:{grams:13.5}});expect(after[0].measurement).not.toHaveProperty('readings')}
+  expect(await page.evaluate(key=>localStorage.getItem(key),journal)).toBe(journalBefore)
+})

@@ -1,7 +1,7 @@
 import { assertJournalMutationHeld } from '../journalMutation'
 import { readJournalForBackup, readStoredDeleted } from '../storage'
 import { commitExtractionRestore, planExtractionRestore } from './backupRecords'
-import { readExtractionMeasurement } from './measurement'
+import { readExtractionMeasurement, readMassObservation } from './measurement'
 import { matchesExtractionRecordCup, readExtractionRecords } from './records'
 import type { ExtractionRecord } from './records'
 import { EXTRACTION_RECORDS_KEY, readStoredExtractionSnapshot } from './storedHistoryReader'
@@ -27,19 +27,24 @@ export function appendManualMeasurement(record: ExtractionRecord) {
   appendObservation(record, 'manual')
 }
 
-function appendObservation(record: ExtractionRecord, expected: 'manual' | 'ble') {
+/** Explicit mass-only write uses the same durable transaction and readback. */
+export function appendMassObservation(record: ExtractionRecord) {
+  appendObservation(record, 'mass')
+}
+
+function appendObservation(record: ExtractionRecord, expected: 'manual' | 'ble' | 'mass') {
   assertJournalMutationHeld()
   const entered = readExtractionMeasurement(record.measurement)
-  if (!entered || entered.readings.some(reading => reading.source !== expected)) {
+  if (expected === 'mass' ? !readMassObservation(record.measurement) : !entered || entered.readings.some(reading => reading.source !== expected)) {
     throw new Error(expected === 'ble' ? 'Измерение с R2 не подтверждено.' : 'Введённые измерения не подтверждены.')
   }
   const { entries, deleted } = readParent(record)
   const source = localStorage.getItem(EXTRACTION_RECORDS_KEY)
   const plan = planExtractionRestore(source, [record], entries, deleted)
-  if (plan && !commitExtractionRestore(plan, localStorage, entries, deleted, expected === 'manual')) {
+  if (plan && !commitExtractionRestore(plan, localStorage, entries, deleted, expected !== 'ble')) {
     throw new MeasurementWriteFailed('Замер не подтверждён в хранилище. Повторите сохранение.')
   }
-  if (expected === 'manual') {
+  if (expected !== 'ble') {
     try {
       // A byte-exact collection witness alone is not enough: independently
       // check the current cup and the complete immutable observation again.

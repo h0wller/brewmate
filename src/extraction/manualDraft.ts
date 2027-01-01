@@ -1,5 +1,5 @@
-import { calculateCupExtraction, readExtractionMeasurement } from './measurement'
-import type { ExtractionMeasurementV1, ManualTdsReading } from './measurement'
+import { calculateCupExtraction, readExtractionMeasurement, readMassObservation } from './measurement'
+import type { ExtractionMeasurementV1, ManualTdsReading, MassObservationV2 } from './measurement'
 
 export type Instrument = ManualTdsReading['instrument']
 export interface ReadingDraft {
@@ -53,4 +53,17 @@ export function measurementFromDraft(draft: ManualDraft, recordedAtMs: number): 
   // Both masses supplied but impossible yield: do not present a successful measurement form.
   if (measurement?.actualDryDose && measurement.beverageMass && !calculateCupExtraction(measurement)) return null
   return measurement
+}
+
+/** A deliberately blank TDS field permits an independently reported mass.
+ * A nonblank invalid reading is never silently discarded. V1 is unchanged. */
+export function manualObservationFromDraft(draft: ManualDraft, recordedAtMs: number): ExtractionMeasurementV1 | MassObservationV2 | null {
+  if (draft.readings.length !== 1 || draft.selectedReadingIndex !== 0 ||
+      draft.readings[0].tds.trim() || draft.readings[0].temperature.trim()) return measurementFromDraft(draft, recordedAtMs)
+  const dose = parseDecimal(draft.dryDose), beverage = parseDecimal(draft.beverageMass)
+  if (dose === undefined || (draft.beverageMass.trim() && beverage === undefined)) return null
+  return readMassObservation({
+    version: 2, actualDryDose: { grams: dose, source: 'user_reported', recordedAtMs },
+    ...(beverage === undefined ? {} : { beverageMass: { grams: beverage, source: 'user_reported', recordedAtMs } }),
+  })
 }

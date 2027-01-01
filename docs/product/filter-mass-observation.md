@@ -1,6 +1,6 @@
 # Фактическая доза фильтра без рефрактометра
 
-Base: `41d89f8ed76f01f3c844f136a698e708a13c942b`. Reader checkpoint only.
+Base: `41d89f8ed76f01f3c844f136a698e708a13c942b`. Reader checkpoint followed by explicitly approved V2 writer.
 
 ## Product evidence
 
@@ -22,4 +22,4 @@ Reader exposes the human-reported mass in history, journal comparison, series re
 
 Old client at exact base can import/download the mixed V1/V2 nested records without interpreting V2. Observed dev Chromium + WebKit, actual Settings import, exact duplicate retry and re-export; preserved complete journal and extraction bytes, legacy UI says the unknown format remains saved. Old client cannot use V2 mass for the repeat/learning guard, so this reader is the semantic rollback floor after a writer release; preserve opaque records and do not roll back to an older recommendation engine. Do not equate transport preservation with old-client semantic support.
 
-No new writer, no change to ManualCupMeasurement save behavior, no schema migration, no automatic modification of any recipe, no native device or physical coffee proof here. A later authorized writer must allow an explicit mass-only save, verify immutable anchored write/readback and retry idempotency, compare raw bytes and current active cup, not combine out-of-record TDS automatically, preserve both V1/V2 through backup restore and sync. It must not route a malformed nonblank TDS to a mass-only write. The ordinary V1 form and Bluetooth observation paths must remain unchanged.
+Writer approved by owner: entering and saving a valid actual dry dose with a deliberately blank TDS produces V2. Optional beverage mass is included only when valid and reported. The existing immutable lock, raw-byte and cup identity readback and retry ID are retained; after a missing acknowledgement, editing from V2 to V1 must not overwrite an already written V2. Nonblank invalid TDS is rejected, not routed to V2. No schema migration, no automatic alteration of recipes, no physical coffee or real-device evidence. A subsequent TDS observation does not fill or merge the V2 automatically; EY is calculated only from a single valid complete V1 observation. Existing Bluetooth and ordinary V1 validation stay unchanged. Reader-only checkpoint 090b02a2230856d1eb023a250f6150616154b281 remains the minimum rollback floor; no writer release before reader compatibility is verified.
