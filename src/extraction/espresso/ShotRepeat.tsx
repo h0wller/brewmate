@@ -1,4 +1,5 @@
-import {useEffect,useState} from 'react'
+import {RepeatNavigation} from './repeatPlan'
+import {useContext,useEffect,useState} from 'react'
 import {GRINDER_KEY} from '../../grinders/profile'
 import {WATER_KEY} from '../../water/profiles'
 import {ESPRESSO_SHOTS_KEY} from './shotJournalStorage'
@@ -21,6 +22,7 @@ export function ShotRepeat(props:Props){
 }
 
 function Setup({shot,pair,observation,cancel}:Props&{cancel:()=>void}){
+  const navigation=useContext(RepeatNavigation)
   const {profiles}=useShotFields()
   const [prefill]=useState(()=>repeatPrefill(shot,profiles))
   const [lot,setLot]=useState(prefill.lot)
@@ -53,6 +55,16 @@ function Setup({shot,pair,observation,cancel}:Props&{cancel:()=>void}){
   const personal=c?.grind?.grinder.label
   const savedGrinder=model?(personal&&personal!==model?`${model} · профиль «${personal}»`:model):personal??'неизвестно'
   const savedWater=c?.water?`${c.water.name}${c.water.gh!==undefined?`, GH ${c.water.gh}`:''}${c.water.alkalinity!==undefined?`, KH ${c.water.alkalinity}`:''}`:'неизвестна'
+  function transfer(){
+    if(!observation||!plan||!navigation||stale)return
+    function verify(){
+      verifySelection(current)
+      if(!observation||!goalRepeatStart(localStorage.getItem(ESPRESSO_SHOTS_KEY),shot,observation,current,Date.now()))
+        throw Error('Оценка пары изменилась. Проверь журнал заново.')
+    }
+    try{verify()}catch{setStale(true);return}
+    navigation.open({...plan,context:current,goal:observation.goal,preserve:observation.preserve,verify})
+  }
   function apply(){
     if(!matches||!goal||!same||stale)return
     try{
@@ -85,6 +97,7 @@ function Setup({shot,pair,observation,cancel}:Props&{cancel:()=>void}){
         <label className="espresso-field">Плановая доза, г<input className="input" inputMode="decimal" value={plan.dose} onChange={e=>setPlan({...plan,dose:e.target.value})}/></label>
         <label className="espresso-field">Плановый выход, г<input className="input" inputMode="decimal" value={plan.output} onChange={e=>setPlan({...plan,output:e.target.value})}/></label>
         <p>{observation?`При похожей температуре снова сравни: ${goalLabel?.toLowerCase()}? Удалось ли ${preserveLabel}? Одна оценка не доказывает причину.`:'При похожей температуре сравни: меньше ли резкости? Сохранился ли приятный вкус?'}</p>
+        {observation&&navigation&&<button type="button" className="btn" onClick={transfer}>Перейти к замерам</button>}
       </div>:
       <div className="espresso-save">
         <label className="espresso-field">Лот для повтора<select className="select" value={lot} onChange={e=>setLot(e.target.value)}>

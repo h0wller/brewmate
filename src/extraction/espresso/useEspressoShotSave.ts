@@ -18,14 +18,14 @@ export function useEspressoShotSave(facts:Facts,trialOf?:EspressoShotV1['trialOf
   const [busy,setBusy]=useState(false)
   const [state,setState]=useState<State|null>(null)
   const current=state?.key===key?state:null
-  async function save(){
+  async function save(verifyPlan?:()=>void){
     if(key===null||pending.current||current?.shot)return
     pending.current=true;setBusy(true)
     try{
       const draft=intent.current?.key===key?intent.current:{key,shot:prepareShot(facts,uid(),Date.now(),trialOf,fields.context)}
       intent.current=draft
       const expectedRaw=localStorage.getItem(ESPRESSO_SHOTS_KEY)
-      await saveEspressoShot(draft.shot,expectedRaw,()=>{if(fields.context)verifySelection(fields.context)})
+      await saveEspressoShot(draft.shot,expectedRaw,()=>{verifyPlan?.();if(fields.context)verifySelection(fields.context)})
       setState({key,shot:draft.shot})
     }catch(error){setState({key,error:error instanceof Error?error.message:'Сохранение не подтверждено.'})}
     finally{pending.current=false;setBusy(false)}

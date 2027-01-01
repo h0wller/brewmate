@@ -1,8 +1,11 @@
+import {RepeatNavigation} from './repeatPlan'
+import {pairGoals,preserveLabels} from './goalPair'
+import {grinderLabel} from '../../grinders/grind'
 import {formatReported,formatTrialTarget} from './format'
 import {ShotFields} from './ShotFields'
 import {ShotStopwatch} from './ShotStopwatch'
 import {useShotStopwatch} from './useShotStopwatch'
-import {useEffect,useId,useRef,useState} from 'react'
+import {useContext,useEffect,useId,useRef,useState} from 'react'
 import {espressoGoalLabels,reviewEspresso,type EspressoInput,type EspressoReview,type EspressoGoal,type StrengthChoice} from './review'
 import {evidenceForContextClaim} from '../../../experiments/enso-knowledge/knowledgeCore'
 import {EspressoTrialComparisonForm} from './EspressoTrialComparison'
@@ -20,8 +23,13 @@ const strengthChoices:ReadonlyArray<{value:StrengthChoice;label:string}>=[
 const evidence=evidenceForContextClaim('EC-ESPRESSO-01','espresso')
 
 export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJournal:()=>void}){
+  const navigation=useContext(RepeatNavigation)
+  const [plan,setPlan]=useState(navigation?.plan)
+  const [confirmed,setConfirmed]=useState(false)
+  const [stale,setStale]=useState(false)
+  const c=plan?.context
   const id=useId()
-  const [values,setValues]=useState<Omit<EspressoInput,'now'>>({dose:'',beverage:'',seconds:'',tds:'',goal:'unknown',conditions:false,strength:'unknown'})
+  const [values,setValues]=useState<Omit<EspressoInput,'now'>>({dose:'',beverage:'',seconds:'',tds:'',goal:plan&&plan.goal!=='dry'?plan.goal:'unknown',conditions:false,strength:'unknown'})
   const [result,setResult]=useState<EspressoReview|null>(null)
   const shot=useEspressoShotSave(values)
   const memory=useShotReuse()
@@ -47,7 +55,15 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
     else memory.clear()
     setResult(review)
   }
-  async function saveSource(){await shot.save();memory.refreshCurrent()}
+  function confirmPlan(){
+    if(!plan||!c)return
+    try{plan.verify()}catch{setStale(true);return}
+    shot.fields.set({lot:c.lot!.id,water:c.water!.id,useGrinder:true,setting:c.grind!.setting!,
+      machine:c.machine!,basket:c.basket!,temperatureC:String(c.temperatureC),pressureBar:String(c.pressureBar)})
+    setConfirmed(true)
+    change('conditions',false)
+  }
+  async function saveSource(){await shot.save(plan?.verify);memory.refreshCurrent()}
   function change<K extends keyof typeof values>(key:K,value:typeof values[K]){
     setValues(previous=>({...previous,[key]:value,...(key==='conditions'||key==='strength'?{}:{conditions:false,strength:'unknown' as const})}));setResult(null);memory.clear()
   }
@@ -55,10 +71,23 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
     <button type="button" className="link" onClick={onBack}>← Лаборатория</button>
     <h1>Эспрессо</h1>
     <p className="small">Разбор фактической чашки. Сохраняй реальные измерения явно; результат сравнения сохраняется отдельно.</p>
+    {plan&&c&&!shot.saved&&<section className="card espresso-save" aria-label="План повтора">
+      <h2>План повтора · {plan.dose} г → {plan.output} г</h2>
+      <p>{pairGoals.find(([goal])=>goal===plan.goal)?.[1]} · {preserveLabels[plan.preserve]}</p>
+      <p>{c.lot?.name} · {c.water?.name} · {grinderLabel(c.grind)} · {c.grind?.setting}</p>
+      <p>Машина · {c.machine} · Корзина · {c.basket} · {c.temperatureC} °C · {c.pressureBar} бар</p>
+      <p>Внеси новые замеры. Если условия другие, укажи их вручную. Чашка сохранится отдельно.</p>
+      {stale?<p role="alert">Оценка или профили изменились. Проверь журнал заново.</p>:
+        !confirmed&&<button type="button" className="btn" onClick={confirmPlan}>Использовал эти условия</button>}
+      <button type="button" className="btn secondary" disabled={shot.busy} onClick={()=>{
+        if(confirmed)shot.fields.set({lot:'',water:'',useGrinder:false,setting:'',machine:'',basket:'',temperatureC:'',pressureBar:''})
+        setPlan(null);change('goal','unknown')
+      }}>Отменить повтор</button>
+    </section>}
     <form className="card espresso-form" aria-labelledby={id+'-input'} onSubmit={event=>{event.preventDefault();analyze()}}>
       <h2 id={id+'-input'}>Что получилось</h2>
       <p className="small">Введи реальные массы, не плановую воду. Время и TDS можно оставить пустыми.</p>
-      <ShotFields onEdit={()=>change('conditions',false)} fields={shot.fields} disabled={shot.busy||!!shot.saved}/>
+      <ShotFields onEdit={()=>{setPlan(null);change('conditions',false)}} fields={shot.fields} disabled={shot.busy||!!shot.saved}/>
       {fields.map(([key,label])=><div key={key} className="espresso-field">
         <label htmlFor={id+key}>{label}</label>
         <input id={id+key} className="input" type="text" inputMode="decimal" name={key} autoComplete="off" value={values[key]} disabled={key==='seconds'&&stopwatch.running} onChange={event=>change(key,event.target.value)}/>
@@ -66,7 +95,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
       </div>)}
       <div className="espresso-field">
         <label htmlFor={id+'-goal'}>Цель</label>
-        <select id={id+'-goal'} name="goal" className="select" value={values.goal} onChange={event=>change('goal',event.target.value as EspressoGoal)}>
+        <select id={id+'-goal'} name="goal" className="select" value={values.goal} onChange={event=>{setPlan(null);change('goal',event.target.value as EspressoGoal)}}>
           {goals.map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select>
       </div>
@@ -83,7 +112,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
         </label>
         <p className="small">То же зерно, вода, дозировка, помол, корзина, давление, температура и подготовка таблетки.</p>
       </>}
-      <button className="btn" type="submit" disabled={shot.fields.invalid||stopwatch.running}>Разобрать чашку</button>
+      <button className="btn" type="submit" disabled={shot.fields.invalid||stopwatch.running||!!plan&&!confirmed}>Разобрать чашку</button>
     </form>
     <div role="status" className={result?'card espresso-result':undefined}>
       {result&&<>

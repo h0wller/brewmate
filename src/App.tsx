@@ -1,3 +1,4 @@
+import { RepeatNavigation, type RepeatPlan as EspressoPlan } from './extraction/espresso/repeatPlan'
 import { LivingEnsoProvider, LivingEnsoDock } from './companion/LivingEnsoCue'
 import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
 import { confirmedRoasterSource } from './beans/roasterPlan'
@@ -110,6 +111,10 @@ type RepeatWaterChoiceRequest = {
 export default function App() {
   const [settingsOperation] = useState(createSettingsOperationOwner)
   const route = useRoute()
+  const [espressoPlan, setEspressoPlan] = useState<EspressoPlan|null>(null)
+  useEffect(() => {
+    if (route.name === 'lab' && route.tool === 'espresso') return () => setEspressoPlan(null)
+  }, [route])
   const recipesHeading = useRef<HTMLHeadingElement>(null)
   const focusRecipes = useRef(false)
   const [expandedComparison, setExpandedComparison] = useState<string>()
@@ -1187,7 +1192,13 @@ export default function App() {
         />
         <SettingsOperationStatus owner={settingsOperation} inSettings={route.name === 'settings'} />
         {beanFeedback}
-        {content()}
+        <RepeatNavigation.Provider value={{plan:espressoPlan,open:plan=>{
+          setEspressoPlan(plan)
+          navigate({name:'lab',tool:'espresso'})
+          if(location.hash!==formatRoute({name:'lab',tool:'espresso'}))setEspressoPlan(null)
+        }}}>
+          {content()}
+        </RepeatNavigation.Provider>
         {repeatWaterChoice && repeatWaterChoice.routeKey === routeKey && <RepeatWaterDialog
           planned={repeatWaterChoice.planned} actual={repeatWaterChoice.actual} target={repeatWaterChoice.target}
           onDismiss={() => dismissRepeatWater(repeatWaterChoice)}
