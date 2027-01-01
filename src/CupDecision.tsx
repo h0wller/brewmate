@@ -1,4 +1,4 @@
-import {saveSwitchSweetness} from './brewlog/switchSweetnessStorage'
+import {readSwitchSweetnessHistory,verifySwitchSweetnessHistory,saveSwitchSweetness} from './brewlog/switchSweetnessStorage'
 import { evidenceForContextClaim } from '../experiments/enso-knowledge/knowledgeCore'
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
 import type { BrewLog, Recipe } from './types'
@@ -246,6 +246,17 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const hasSwitchHistory=!!switchHistoryRead&&switchHistoryRead.kind!=='none'
   const switchHistoryChecking=switchHistoryRead?.kind==='candidate'&&switchHistoryVerified?.candidate!==switchHistoryRead
 
+  const switchSweetnessHistoryRead=useMemo(()=>({revision:[measurementRevision,outcomeRevision,observationRevision],value:log.method==='hario-switch'?readSwitchSweetnessHistory(outcomeAnchor(log)):undefined}),[log,measurementRevision,outcomeRevision,observationRevision]).value
+  const [switchSweetnessHistoryVerified,setSwitchSweetnessHistoryVerified]=useState<{candidate:typeof switchSweetnessHistoryRead;valid:boolean}>()
+  useEffect(()=>{
+    if(switchSweetnessHistoryRead?.kind!=='candidate')return
+    let cancelled=false
+    void verifySwitchSweetnessHistory(switchSweetnessHistoryRead).then(valid=>{if(!cancelled)setSwitchSweetnessHistoryVerified({candidate:switchSweetnessHistoryRead,valid})})
+    return ()=>{cancelled=true}
+  },[switchSweetnessHistoryRead])
+  const historicalSwitchSweetnessOutcome=switchSweetnessHistoryRead?.kind==='candidate'&&switchSweetnessHistoryVerified?.candidate===switchSweetnessHistoryRead&&switchSweetnessHistoryVerified.valid?switchSweetnessHistoryRead.record:undefined
+  const hasSwitchSweetnessHistory=!!switchSweetnessHistoryRead&&switchSweetnessHistoryRead.kind!=='none'
+  const switchSweetnessHistoryChecking=switchSweetnessHistoryRead?.kind==='candidate'&&switchSweetnessHistoryVerified?.candidate!==switchSweetnessHistoryRead
   const sweetnessHistoryRead=useMemo(()=>({revision:[measurementRevision,outcomeRevision,observationRevision],value:log.method==='v60'?readSweetnessHistory(outcomeAnchor(log)):undefined}),[log,measurementRevision,outcomeRevision,observationRevision]).value
   const [sweetnessHistoryVerified,setSweetnessHistoryVerified]=useState<{candidate:typeof sweetnessHistoryRead;valid:boolean}>()
   useEffect(()=>{
@@ -499,7 +510,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     else if(recognizedSweetness!==undefined)setRecognizedSweetness(undefined)
   }
   if(rejectedSweetness!==undefined&&rejectedSweetness!==sweetnessScope)setRejectedSweetness(undefined)
-  const sweetnessReview=sweetnessScope&&(rejectedSweetness===sweetnessScope||hasSweetnessHistory)?unavailableDryReview:
+  const sweetnessReview=sweetnessScope&&(rejectedSweetness===sweetnessScope||hasSweetnessHistory||hasSwitchSweetnessHistory)?unavailableDryReview:
     sweetnessRead??(sweetnessScope&&recognizedSweetness===sweetnessScope?unavailableDryReview:undefined)
   const sweetnessReviewActive=!!sweetnessReview
   const review=sweetnessReview??strengthReview??moccaReview??switchReview??rawReview??(dryScope&&(recognizedDry===dryScope||historicalDryOutcome)?unavailableDryReview:undefined)
@@ -1396,6 +1407,13 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
     {hasMoccaHistory&&!historicalMoccaOutcome&&<p role="status">{moccaHistoryChecking?'Проверяю сохранённое сравнение крепости…':'Сохранённое сравнение крепости сейчас недоступно. Исходная запись не изменена.'}</p>}
     {historicalSwitchOutcome && <section aria-label="Сохранённый результат сравнения крепости Switch"><p><b>Меньше крепости · {drynessChoices.find(([value])=>value===historicalSwitchOutcome.result)?.[1]}</b><br/>Сохранённый личный результат. Не используется автоматически.</p></section>}
     {hasSwitchHistory&&!historicalSwitchOutcome&&<p role="status">{switchHistoryChecking?'Проверяю сохранённое сравнение крепости…':'Сохранённое сравнение крепости сейчас недоступно. Исходная запись не изменена.'}</p>}
+    {historicalSwitchSweetnessOutcome&&<section aria-label="Сохранённый результат сравнения сладости Switch">
+      <b>Больше сладости · Switch</b>
+      <p>Сладость: {{better:'Больше',worse:'Меньше',same:'Так же',unknown:'Не знаю'}[historicalSwitchSweetnessOutcome.result]}<br/>
+        Аромат: {{preserved:'Сохранился',lost:'Стал слабее',unknown:'Не знаю'}[historicalSwitchSweetnessOutcome.aroma]}</p>
+      <span role="status">Результат сохранён.</span>
+    </section>}
+    {hasSwitchSweetnessHistory&&!historicalSwitchSweetnessOutcome&&<p role="status">{switchSweetnessHistoryChecking?'Проверяю сравнение сладости Switch…':'Сравнение сладости Switch недоступно. Не удалось подтвердить запись и условия пробы.'}</p>}
     {historicalSweetnessOutcome && <section aria-label="Сохранённый результат сравнения сладости V60"><p><b>{historicalSweetnessOutcome.result==='better'?'Сладость стала больше':historicalSweetnessOutcome.result==='worse'?'Сладость стала меньше':historicalSweetnessOutcome.result==='same'?'Сладость не изменилась':'Сладость не удалось сравнить'}</b><br/><span role="status">Результат сохранён.</span> Личная оценка, не используется автоматически.</p></section>}
     {hasSweetnessHistory&&!historicalSweetnessOutcome&&<p role="status">{sweetnessHistoryChecking?'Проверяю сохранённое сравнение сладости…':'Сохранённое сравнение сладости сейчас недоступно. Исходная запись не изменена.'}</p>}
 
@@ -1536,7 +1554,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
         : memory.kind==='other-goal' ? <p className="small">Для сухости нет сохранённого результата этой пары. Не переношу оценку другой цели. Настрой пробу вручную.</p>
         : memory.kind==='waiting' ? <p className="small">Уточни фактический слив, прежде чем учесть прошлую пробу.</p> : null}
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'other'  && <p>Для этой цели результат прошлой пробы неизвестен. Выбери изменение вручную.</p>}
-      {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'unavailable' && !(strengthScope&&hasStrengthHistory) && !(moccaStrengthScope&&hasMoccaHistory) && !(switchStrengthScope&&hasSwitchHistory) && !(sweetnessScope&&hasSweetnessHistory) && <p>Не могу подтвердить сопоставимость чашек. Проверь условия перед новой пробой.</p>}
+      {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'unavailable' && !(strengthScope&&hasStrengthHistory) && !(moccaStrengthScope&&hasMoccaHistory) && !(switchStrengthScope&&hasSwitchHistory) && !(sweetnessScope&&(hasSweetnessHistory||hasSwitchSweetnessHistory)) && <p>Не могу подтвердить сопоставимость чашек. Проверь условия перед новой пробой.</p>}
       {!pourCountMismatch && !reviewTimingPriority && review?.kind === 'confirm' && (storedObservation?.kind === 'unavailable' || staleObservationDraft
         ? <p>Проверь ответы о заваривании перед сравнением.</p>
         : effectiveImprove==='too-strong'&&strengthReview?.kind==='confirm'
@@ -1547,10 +1565,14 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
           ? <StrengthReview cueEnabled={linkedCueAllowed} switchDoseOnly switchWaterRecorded={switchReview.actualWaterRecorded} switchWaterConfirmed={switchReview.durableWaterRecorded} switchGrindConfirmed={switchReview.exactSettingRecorded} key={switchReview.witness} before={switchReview.source.doseG} after={log.doseG} onValidate={()=>validateSwitchStrengthComparison(switchReview.witness)} onRecord={switchReview.durableWaterRecorded&&switchReview.exactSettingRecorded?(result,stillSelected)=>recordSwitchStrengthReviewedOutcome(result,switchReview.witness,stillSelected):undefined} />
         : effectiveImprove==='low-sweetness'&&sweetnessReview?.kind==='confirm'
           ? <StrengthReview cueEnabled={linkedCueAllowed} sweetness sweetnessDoseOnly={log.method==='moccamaster'} switchGrind={isSwitch?[sweetnessReview.source.grind?.setting,log.grind?.setting]:undefined}
-            preserveAroma={log.method!=='v60'&&liked.includes('aroma')} key={log.method!=='v60'?sweetnessReview.witness+':aroma='+liked.includes('aroma'):sweetnessReview.witness} before={log.method==='moccamaster'?sweetnessReview.source.doseG:sweetnessReview.source.tempC} after={log.method==='moccamaster'?log.doseG:log.tempC} onValidate={()=>validateSweetnessComparison(sweetnessReview.witness)} onRecord={isSwitch?(result,selected,aroma)=>saveSwitchSweetness({
+            preserveAroma={log.method!=='v60'&&liked.includes('aroma')} key={log.method!=='v60'?sweetnessReview.witness+':aroma='+liked.includes('aroma'):sweetnessReview.witness} before={log.method==='moccamaster'?sweetnessReview.source.doseG:sweetnessReview.source.tempC} after={log.method==='moccamaster'?log.doseG:log.tempC} onValidate={()=>validateSweetnessComparison(sweetnessReview.witness)} onRecord={isSwitch?async(result,selected,aroma)=>{
+              const status=await saveSwitchSweetness({
               pair:{source:outcomeAnchor(sweetnessReview.source),child:outcomeAnchor(log),method:'hario-switch',axis:'grind',goal:'low-sweetness'},
               result,aroma:aroma??'unknown',stillCurrent:()=>selected()&&validateSweetnessComparison(sweetnessReview.witness)
-            }):durableSweetness?(result,stillSelected)=>recordSweetnessReviewedOutcome(result,sweetnessReview.witness,stillSelected):undefined} />
+              })
+              if(status==='saved'||status==='conflict')setOutcomeRevision(old=>old+1)
+              return status
+            }:durableSweetness?(result,stillSelected)=>recordSweetnessReviewedOutcome(result,sweetnessReview.witness,stillSelected):undefined} />
         : effectiveImprove==='astringent'
           ? <DrynessReview key={review.witness} before={review.source.tempC} after={log.tempC} onValidate={()=>validateDryComparison(review.witness)}
               onRecord={(result,stillSelected)=>recordDryReviewedOutcome(result,review.witness,stillSelected)} />

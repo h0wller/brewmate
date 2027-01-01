@@ -1,6 +1,6 @@
 import {withJournalMutation} from '../journalMutation'
-import {captureOutcomeSnapshot,outcomeSnapshotsMatch,protectedRecordFor,switchSweetnessProof} from './backupTemperatureOutcomes'
-import {switchSweetnessKey,type SwitchSweetnessOutcome} from './switchSweetnessOutcome'
+import {classifyOutcomeEntry,captureOutcomeSnapshot,outcomeSnapshotsMatch,protectedRecordFor,switchSweetnessProof} from './backupTemperatureOutcomes'
+import {SWITCH_SWEETNESS_PREFIX,switchSweetnessKey,type SwitchSweetnessOutcome} from './switchSweetnessOutcome'
 import {outcomeDigest} from './temperatureOutcome'
 
 type Request=Pick<SwitchSweetnessOutcome,'pair'|'result'|'aroma'>&{stillCurrent:()=>boolean}
@@ -34,4 +34,30 @@ export async function saveSwitchSweetness({pair,result,aroma,stillCurrent}:Reque
       return outcomeSnapshotsMatch(new Map(snapshot).set(key,raw),captureOutcomeSnapshot(localStorage))?'saved' as const:'uncertain' as const
     })
   }catch{return attempted?'uncertain':'stale'}
+}
+
+type History={kind:'none'|'blocked'}|{kind:'candidate';entry:{key:string;raw:string};record:SwitchSweetnessOutcome;snapshot:ReadonlyMap<string,string>}
+export function readSwitchSweetnessHistory(child:SwitchSweetnessOutcome['pair']['child']):History{
+  try{
+    const snapshot=captureOutcomeSnapshot(localStorage)
+    const matches=[...snapshot].filter(([key])=>{
+      if(!key.startsWith(SWITCH_SWEETNESS_PREFIX))return false
+      try{
+        const tuple=JSON.parse(key.slice(SWITCH_SWEETNESS_PREFIX.length))?.[1]
+        return Array.isArray(tuple)&&tuple[0]===child.logId&&tuple[1]===child.createdAt&&tuple[2]===child.startedAt
+      }catch{return false}
+    })
+    if(!matches.length)return {kind:'none'}
+    if(matches.length!==1)return {kind:'blocked'}
+    const [[key,raw]]=matches,entry={key,raw},stored=protectedRecordFor(entry)
+    if(stored?.lifecycle!=='active'||stored.record.version!==7)return {kind:'blocked'}
+    return {kind:'candidate',entry,record:stored.record,snapshot}
+  }catch{return {kind:'blocked'}}
+}
+
+export async function verifySwitchSweetnessHistory({entry,snapshot}:Extract<History,{kind:'candidate'}>){
+  try{
+    return await classifyOutcomeEntry(entry,snapshot,crypto.subtle)==='active'&&
+      outcomeSnapshotsMatch(snapshot,captureOutcomeSnapshot(localStorage))
+  }catch{return false}
 }

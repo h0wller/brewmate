@@ -151,6 +151,7 @@ for(const mode of ['unknown','skip','lost','water','goal','profile','positive'])
     await save.click()
     await expect(panel(page)).toContainText('Результат сохранён')
     await page.reload()
+    await checkHistory(page,mode==='unknown'?'Не знаю':'Больше',mode==='unknown'?'Не знаю':mode==='lost'?'Стал слабее':'Сохранился')
     const saved=await raw(page)
     for(const [key,value] of Object.entries(before))expect(saved[key]).toBe(value)
     expect(saved).not.toEqual(before)
@@ -202,7 +203,7 @@ for(const mode of ['unknown','skip','lost','water','goal','profile','positive'])
 }
 
 test('Switch sweetness · negative V7 survives Settings transfer and retry',async({page,browser,baseURL},info)=>{
-  const {before,yes,verdict}=await linkedPair(page,'same')
+  const {before,c,yes,verdict}=await linkedPair(page,'same')
   await yes.click()
   await button(page,'Подтверждаю условия').click()
   await verdict.getByRole('button',{name:'Меньше',exact:true}).click()
@@ -213,6 +214,9 @@ test('Switch sweetness · negative V7 survives Settings transfer and retry',asyn
   const key=Object.keys(saved).find(k=>k.startsWith('brewmate.temperature-outcome.v7.'))!
   expect(JSON.parse(JSON.parse(saved[key]).recordRaw)).toMatchObject({result:'worse',aroma:'preserved'})
   expect(saved).toEqual({...before,[key]:saved[key]})
+  await page.reload()
+  await checkHistory(page,'Меньше','Сохранился')
+  expect(await raw(page)).toEqual(saved)
   await page.goto('/#/settings')
   const task=page.waitForEvent('download')
   await page.getByRole('region',{name:'Резервная копия'}).getByRole('button',{name:'Скачать копию',exact:true}).click()
@@ -231,5 +235,57 @@ test('Switch sweetness · negative V7 survives Settings transfer and retry',asyn
       await dest.reload()
       expect((await raw(dest))[key]).toBe(saved[key])
     }
+    await dest.goto('/#/journal/'+c.id)
+    await checkHistory(dest,'Меньше','Сохранился')
+    expect((await raw(dest))[key]).toBe(saved[key])
   }finally{await clean.close()}
+})
+
+async function checkHistory(page:Page,result:string,aroma:string){
+  const history=panel(page).getByRole('region',{name:'Сохранённый результат сравнения сладости Switch'})
+  await expect(history).toContainText('Сладость: '+result)
+  await expect(history).toContainText('Аромат: '+aroma)
+  await expect(button(page,'Да, цель была той же')).toHaveCount(0)
+  await expect(button(page,'Сохранить результат')).toHaveCount(0)
+}
+
+test('Switch sweetness · same history, failed save and cross-tab damage',async({page})=>{
+  const {before,yes,verdict}=await linkedPair(page,'same')
+  await yes.click()
+  await button(page,'Подтверждаю условия').click()
+  await verdict.getByRole('button',{name:'Так же',exact:true}).click()
+  await panel(page).getByRole('group',{name:'Аромат по сравнению с исходной чашкой'}).getByRole('button',{name:'Не знаю',exact:true}).click()
+  await page.evaluate(()=>{
+    const original=Storage.prototype.setItem
+    Storage.prototype.setItem=function(key,value){
+      if(key.startsWith('brewmate.temperature-outcome.v7.')){
+        Storage.prototype.setItem=original
+        throw new DOMException('quota','QuotaExceededError')
+      }
+      original.call(this,key,value)
+    }
+  })
+  await button(page,'Сохранить результат').click()
+  await expect(panel(page)).toContainText('Сохранение этого ответа не подтверждено')
+  expect(await raw(page)).toEqual(before)
+  await button(page,'Сохранить результат').click()
+  await checkHistory(page,'Так же','Не знаю')
+  const saved=await raw(page)
+  await page.reload()
+  await checkHistory(page,'Так же','Не знаю')
+  await button(page,'Да').click()
+  const goal=button(page,'Больше сладости')
+  if(!await goal.isVisible())await panel(page).locator('.guided-goal-choice > summary').click()
+  await goal.click()
+  await checkHistory(page,'Так же','Не знаю')
+  const key=Object.keys(saved).find(k=>k.startsWith('brewmate.temperature-outcome.v7.'))!
+  const tab=await page.context().newPage()
+  await tab.goto('/#/recipes')
+  const damaged=saved[key].replace('same','better')
+  await tab.evaluate(([k,v])=>localStorage.setItem(k,v),[key,damaged])
+  await expect(panel(page)).toContainText('Сравнение сладости Switch недоступно')
+  await expect(yes).toHaveCount(0)
+  await expect(verdict).toHaveCount(0)
+  expect(await raw(page)).toEqual({...saved,[key]:damaged})
+  await tab.close()
 })

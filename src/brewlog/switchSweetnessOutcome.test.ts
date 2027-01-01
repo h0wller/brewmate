@@ -133,7 +133,7 @@ it('isolates V7 from other methods and blocks missing lot and refuses stale rest
  expect(map.has(key)).toBe(false)
 })
 
-import {saveSwitchSweetness} from './switchSweetnessStorage'
+import {readSwitchSweetnessHistory,verifySwitchSweetnessHistory,saveSwitchSweetness} from './switchSweetnessStorage'
 import {prepareTemperatureMemory,verifyTemperatureMemory,temperatureMemoryStillCurrent} from './temperatureOutcomeMemory'
 afterEach(()=>vi.unstubAllGlobals())
 function writer(){
@@ -187,5 +187,28 @@ it('requires verified positive evidence, exact current context and no competing 
  expect(read().kind).toBe('candidate')
  map.delete(GRINDER)
  expect(temperatureMemoryStillCurrent(candidate,n,'low-sweetness',{},map)).toBe(false)
+ expect(read().kind).toBe('blocked')
+})
+it('only presents a single verified live V7 for this exact child',async()=>{
+ const {data}=writer()
+ const read=()=>readSwitchSweetnessHistory(pair.child)
+ expect(read().kind).toBe('none')
+ const item=await entry('worse','lost')
+ data.set(key,item.raw)
+ expect(readSwitchSweetnessHistory(pair.source).kind).toBe('none')
+ expect(readSwitchSweetnessHistory({...pair.child,startedAt:c.startedAt+1}).kind).toBe('none')
+ const history=read()
+ if(history.kind!=='candidate')throw Error(history.kind)
+ expect(await verifySwitchSweetnessHistory(history)).toBe(true)
+ const pending=verifySwitchSweetnessHistory(history)
+ data.delete(link)
+ expect(await pending).toBe(false)
+ const stale=read()
+ if(stale.kind!=='candidate')throw Error(stale.kind)
+ expect(await verifySwitchSweetnessHistory(stale)).toBe(false)
+ data.set(link,snapshot().get(link)!)
+ data.set(key,'broken')
+ expect(read().kind).toBe('blocked')
+ data.set(key,item.raw).set(key.replace('"s"','"another"'),item.raw)
  expect(read().kind).toBe('blocked')
 })
