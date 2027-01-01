@@ -756,3 +756,12 @@ it('explicit slow V60 flow plus sharp acidity supports only an unchanged control
   expect(proposeTasteTrial({...known,method:'hario-switch'},answers,grinder,ordinary)).not.toMatchObject({title:'Контрольная проба без изменений'})
   expect(proposeTasteTrial({...known,method:'moccamaster'},answers,grinder,ordinary)).not.toMatchObject({title:'Контрольная проба без изменений'})
 })
+
+// The first cooling comparison must honor an explicitly liked aroma, not
+// claim it survived before the user tastes again. Other criteria are unchanged.
+it.each(['v60','hario-switch','moccamaster'] as const)('cooling advice preserves the chosen aroma criterion: %s',method=>{
+  const withAroma=proposeTasteTrial({...plan,method},{liked:['aroma'],improve:'low-sweetness'})
+  const noAroma=proposeTasteTrial({...plan,method},{liked:[],improve:'low-sweetness'})
+  expect(withAroma).toMatchObject({kind:'none',reason:expect.stringMatching(/сравни.*сладост.*аромат/i)})
+  expect(noAroma).toMatchObject({kind:'none',reason:expect.not.stringMatching(/аромат/i)})
+})

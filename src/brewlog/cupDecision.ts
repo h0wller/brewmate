@@ -631,7 +631,7 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
   }
   if (answers.improve === 'low-sweetness') return {
     kind: 'none', title: 'Проверить сладость при остывании',
-    reason: `Сравни сладость тёплой и остывшей чашки${plan.method === 'hario-switch' && answers.liked.includes('aroma') ? ' и отметь, по-прежнему ли тебе нравится аромат' : ''}. Недостаток сладости не означает, что кофе слабый. Если хочется новой пробы, измени только один параметр вручную.`,
+    reason: `Сравни сладость тёплой и остывшей чашки${(v60 || plan.method === 'hario-switch' || plan.method === 'moccamaster') && answers.liked.includes('aroma') ? ' и отметь, по-прежнему ли тебе нравится аромат' : ''}. Недостаток сладости не означает, что кофе слабый. Если хочется новой пробы, измени только один параметр вручную.`,
   }
   if (answers.improve === 'sour') {
     return { kind: 'none', title: 'Числовой совет по кислоте не даю',
