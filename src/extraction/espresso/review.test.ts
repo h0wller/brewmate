@@ -90,6 +90,16 @@ describe('espresso review: incomplete masses ask only for the missing measuremen
   })
 })
 
+describe('espresso review: keep and pleasant stay exact with missing TDS or masses',()=>{
+  const facts={dose:'14',beverage:'29',seconds:'24',tds:'',goal:'pleasant' as const,conditions:false,strength:'unknown' as const,now:1700000000000}
+  it('keeps the exact message, ratio without TDS and no EY',()=>{
+    for(const goal of ['pleasant','keep'] as const)
+      expect(reviewEspresso({...facts,goal})).toMatchObject({kind:'keep',message:'Оставь текущие настройки.',ratio:29/14,ey:null,seconds:24,tds:null})
+    for(const [dose,beverage] of [['','29'],['14',''],['','']] as const)
+      expect(reviewEspresso({...facts,dose,beverage})).toMatchObject({kind:'keep',message:'Оставь текущие настройки.',ratio:null,ey:null})
+  })
+})
+
 it('explicit cooled-only sharpness selects a same-cup control, not a directional guess',()=>{
   for(const strength of ['preserve','allow','unknown'] as const){
     const result=reviewEspresso({...sample,strength,sharpTiming:'cooled-only'})

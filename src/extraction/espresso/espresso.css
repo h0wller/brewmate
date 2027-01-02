@@ -10,6 +10,8 @@
 .espresso-facts dd { margin:0; font-weight:700; }
 .espresso-result { margin-block-start:12px; overflow-wrap:anywhere; }
 .espresso-result summary { cursor:pointer; padding-block:8px; }
+.espresso-keep-repeat { display:grid; gap:6px; padding:8px 12px; border:1px solid currentColor; border-radius:8px; min-inline-size:0; }
+.espresso-keep-repeat h3,.espresso-keep-repeat p { margin:0; }
 
 .espresso-compare-form { padding:0; }
 .espresso-choices { margin:0; padding:8px 12px; min-inline-size:0; border:1px solid currentColor; border-radius:8px; }

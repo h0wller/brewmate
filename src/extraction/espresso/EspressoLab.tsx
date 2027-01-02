@@ -7,6 +7,7 @@ import {ShotStopwatch} from './ShotStopwatch'
 import {useShotStopwatch} from './useShotStopwatch'
 import {useContext,useEffect,useId,useRef,useState} from 'react'
 import {espressoGoalLabels,reviewEspresso,type EspressoInput,type EspressoReview,type EspressoGoal,type StrengthChoice,type SharpTiming} from './review'
+import {keepRepeatCue} from './keepRepeat'
 import {evidenceForContextClaim} from '../../../experiments/enso-knowledge/knowledgeCore'
 import {EspressoTrialComparisonForm} from './EspressoTrialComparison'
 import {useEspressoShotSave} from './useEspressoShotSave'
@@ -53,6 +54,9 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
       ?'Условия отмечены сопоставимыми. Прошлая оценка не доказывает текущий вкус.'
       :memory.snapshot?.answer==='skip'?'Сопоставимость не подтверждена. Пока не меняй выход.':'Сначала проверь сопоставимость с прежней пробой; пока не меняй выход.'
     :result?.message
+  const keepCue=result?.kind==='keep'&&(values.goal==='keep'||values.goal==='pleasant')
+    ?keepRepeatCue({dose:values.dose,beverage:values.beverage,goal:values.goal,context:shot.fields.context})
+    :null
   const stopwatch=useShotStopwatch(()=>{setResult(null);memory.clear()},seconds=>change('seconds',seconds))
   function analyze(){
     if(shot.fields.invalid||stopwatch.running)return
@@ -150,6 +154,16 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
           </dl>}
         {result.ey!==null&&<p className="small">EY не показывает причину вкуса или равномерность пролива.</p>}
         <p>{analysisMessage}</p>
+        {keepCue&&<section className="espresso-keep-repeat" aria-label="Следующее сравнение">
+          <h3>Следующее сравнение</h3>
+          <p>{keepCue.plan}</p>
+          {keepCue.missingMassHint&&<p className="small">{keepCue.missingMassHint}</p>}
+          <p>{keepCue.criterion}</p>
+          <p className="small">{keepCue.unconfirmed}
+            {keepCue.missingContext.length>0&&` Не указано: ${keepCue.missingContext.join(', ')}.`}
+            {` Сверь при повторе: ${keepCue.toCheck.join(', ')}.`}
+          </p>
+        </section>}
         {ordinaryTrial&&<>
           <p>Выход <strong>{formatReported(result.baselineG)} г</strong> → <strong>{formatTrialTarget(result.targetG)} г</strong></p>
           <p>Доза {formatReported(result.doseG)} г, помол и остальные условия без изменений. Время — результат пробы, а не второй целевой параметр.</p>
