@@ -53,6 +53,43 @@ it('shares the decimal mass limits between repeat drafts and shot review',()=>{
   expect(espressoMasses('500,001','1000.001')).toEqual({dose:NaN,beverage:NaN})
 })
 
+describe('espresso review: incomplete masses ask only for the missing measurement',()=>{
+  const input={dose:'16',beverage:'',seconds:'32',tds:'8,3',goal:'sweetness' as const,conditions:false,strength:'unknown' as const,now:1700000000000}
+  it('with known dose asks only for the next control shot output and invents no ratio or EY',()=>{
+    const result=reviewEspresso(input)
+    expect(result).toMatchObject({kind:'measure',ratio:null,ey:null,seconds:32,tds:8.3})
+    expect(result.message).toContain('только выход (масса) следующего контрольного шота')
+    expect(result.message).toContain('пропорция и расчётный EY неизвестны')
+    expect(result.message).toContain('Сохрани исходные условия, насколько они известны')
+    expect(result.message).toContain('сравни сладость при похожей температуре')
+    expect(result.message).not.toContain('Нужны фактическая доза и масса напитка.')
+    expect(result.message).not.toMatch(/\d/)
+    expect(reviewEspresso({...input,goal:'bitter'}).message).toContain('сравни вкус при похожей температуре')
+    expect(reviewEspresso({...input,goal:'bitter'}).message).not.toContain('сладость')
+    for(const goal of ['keep','pleasant'] as const)expect(reviewEspresso({...input,goal})).toMatchObject({kind:'keep'})
+  })
+  it('with known output asks only for the dose and still withholds ratio and EY',()=>{
+    const result=reviewEspresso({...input,dose:'',beverage:'32'})
+    expect(result).toMatchObject({kind:'measure',ratio:null,ey:null})
+    expect(result.message).toContain('Нужна только фактическая доза')
+    expect(result.message).not.toContain('выход')
+    expect(result.message).not.toContain('масса')
+    expect(result.message).not.toMatch(/\d/)
+  })
+  it('with both masses missing asks for both',()=>{
+    expect(reviewEspresso({...input,dose:''})).toMatchObject({kind:'measure',ratio:null,ey:null,message:'Нужны фактическая доза и масса напитка.'})
+  })
+  it('recalculates ratio and EY from real measurements once the output is filled',()=>{
+    expect(reviewEspresso({...input,beverage:'32'})).toMatchObject({kind:'control',ratio:2,ey:16.6})
+    expect(reviewEspresso({...input,tds:''})).toMatchObject({kind:'measure',ey:null})
+    expect(reviewEspresso({...input,tds:'',beverage:'32'})).toMatchObject({kind:'control',ratio:2,ey:null})
+  })
+  it('keeps invalid values invalid when masses are incomplete',()=>{
+    for(const [dose,beverage] of [['0','32'],['-1','32'],['NaN','32'],['16','0'],['16','-1'],['16','NaN'],['0',''],['','-1']])
+      expect(reviewEspresso({...input,dose,beverage})).toMatchObject({kind:'invalid',ratio:null,ey:null})
+  })
+})
+
 it('explicit cooled-only sharpness selects a same-cup control, not a directional guess',()=>{
   for(const strength of ['preserve','allow','unknown'] as const){
     const result=reviewEspresso({...sample,strength,sharpTiming:'cooled-only'})

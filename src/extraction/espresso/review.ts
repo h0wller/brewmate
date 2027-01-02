@@ -45,7 +45,9 @@ export function reviewEspresso(input:EspressoInput):EspressoReview {
   if(dose!==null&&beverage!==null&&tds!==null&&!extraction)return {...empty,kind:'invalid',message:'Из этих значений нельзя получить физически допустимый EY. Проверь дозу, массу напитка и TDS.'}
   const stats:Stats={ratio,ey:extraction?.yieldPercent??null,seconds:time,tds}
   if(input.goal==='keep'||input.goal==='pleasant')return {...stats,kind:'keep',message:'Оставь текущие настройки.'}
-  if(dose===null||beverage===null)return {...stats,kind:'measure',message:'Нужны фактическая доза и масса напитка.'}
+  if(dose===null&&beverage===null)return {...stats,kind:'measure',message:'Нужны фактическая доза и масса напитка.'}
+  if(dose===null)return {...stats,kind:'measure',message:'Нужна только фактическая доза: без неё пропорция и расчётный EY неизвестны.'}
+  if(beverage===null)return {...stats,kind:'measure',message:'Нужен только выход (масса) следующего контрольного шота: без выхода пропорция и расчётный EY неизвестны. Сохрани исходные условия, насколько они известны, и сравни '+(input.goal==='sweetness'?'сладость':'вкус')+' при похожей температуре.'}
   if(input.goal==='unknown')return {...stats,kind:'goal',message:'Выбери, что именно хочешь улучшить во вкусе.'}
   // Product trial, not a published optimum. In a single shot, conflicting
   // bitterness/acidity or weak sweetness do not establish which lever to change.
