@@ -177,3 +177,63 @@ test('V60 · equivalent number is not another grind trial',async({page})=>{
   await expect(send).toBeEnabled()
   expect(await snapshot(page)).toEqual(before)
 })
+
+for(const width of [320,390])for(const same of [true,false])test('H04 · V60 fast flow and bitterness · '+(same?'same grinder':'different grinder')+' · '+width,async({page},info)=>{
+  await page.setViewportSize({width,height:width===320?568:844})
+  const device={id:'comandante-c40',label:'Дом',profileId:'01234567-1234-4321-8123-456789abcdef'}
+  const current=same?device:{...device,label:'Студия',profileId:'11234567-1234-4321-8123-456789abcdef'}
+  const log:BrewLog={id:'H04',recipeId:'H04',title:'H04',method:'v60',doseG:17,waterG:272,tempC:92,
+    steps:[{duration:40,pourTo:51},{duration:60,pourTo:161},{duration:95,pourTo:272}],
+    grind:{grinder:device,setting:'21 клик'},createdAt:1760000000000,startedAt:1759999805000,durationS:195}
+  log.provenance=createBrewLogProvenance(log,log.createdAt)
+  await page.addInitScript(({log,current})=>{
+    if(localStorage.getItem('brewmate.logs.v1'))return
+    localStorage.setItem('brewmate.logs.v1',JSON.stringify([log]))
+    localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:current,calibration:{}}))
+  },{log,current})
+  await page.goto('/#/journal/H04')
+  const notice=page.getByRole('button',{name:'Понятно',exact:true})
+  if(await notice.isVisible())await notice.click()
+  const panel=page.getByRole('region',{name:'Быстрая оценка'})
+  const button=(name:string)=>panel.getByRole('button',{name,exact:true})
+  const raw=()=>page.evaluate(()=>Object.fromEntries(Object.entries(localStorage)))
+  await expect(button('Да')).toBeVisible()
+  const before=await raw()
+  await button('Да').click()
+  await panel.locator('.taste-liked > summary').click()
+  await button('Фруктовость').click()
+  await button('Меньше горечи').click()
+  await button('Быстрее').click()
+  const answer=panel.locator('.taste-guided')
+  await expect(answer).toContainText('Меньше горечи')
+  await expect(answer).toContainText('Слив: быстрее')
+  await expect(answer.getByText(/Причина горечи не ясна/)).toBeVisible()
+  await expect(answer.getByText(/Сравни горечь, слив и фруктовость/)).toBeVisible()
+  expect(await answer.innerText()).not.toMatch(/если слив был медленным|фильтр забивался|помол чуть крупнее|21 клик/i)
+  await expect(answer.getByText('Другая проба V60: температура или вливания',{exact:true})).toHaveCount(0)
+  await expect(answer.getByRole('button',{name:'Вся чашка слишком интенсивная',exact:true})).toHaveCount(0)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  expect(await raw()).toEqual(before)
+  await page.screenshot({path:info.outputPath('H04-control.png'),fullPage:true})
+  if(same){
+    await expect(button('Повторить исходный план')).toBeVisible()
+    await button('Слив: быстрее · изменить').click()
+    await button('Медленнее').click()
+    await expect(answer).toContainText('Попробуй помол чуть крупнее')
+    await expect(answer.getByLabel('Настройка для пробного помола')).toBeVisible()
+    expect(await raw()).toEqual(before)
+  }else{
+    await expect(button('Новая базовая чашка с текущей кофемолкой')).toBeVisible()
+    await expect(button('Повторить исходный план')).toHaveCount(0)
+    await button('Новая базовая чашка с текущей кофемолкой').click()
+    await expect(page).toHaveURL(/#\/brew\/[^/]+$/)
+    await expect(page.getByRole('timer')).toHaveText('0:00')
+    const after=await raw()
+    expect(after['brewmate.logs.v1']).toBe(before['brewmate.logs.v1'])
+    expect(after['brewmate.extraction-records.v1']).toBe(before['brewmate.extraction-records.v1'])
+    const recipe=JSON.parse(after['brewmate.recipes.v1'])[0] as Recipe
+    expect(recipe).toMatchObject({doseG:17,waterG:272,tempC:92,steps:log.steps,grind:{grinder:current}})
+    expect(recipe.grind?.setting).toBeUndefined()
+    expect(recipe.waterPlan).toBeUndefined()
+  }
+})
