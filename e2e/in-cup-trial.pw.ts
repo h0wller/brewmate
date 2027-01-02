@@ -593,7 +593,7 @@ for(const width of [320,390]) test(`Moccamaster metrology · conflicting mixed i
 
 test('Moccamaster dryness · control: liked strength, no dilution offer', async ({ page }) => {
   await brew(page, ['1,73'])
-  await panelOf(page).getByText(/Что понравилось/).click()
+  await panelOf(page).locator('details.taste-liked > summary').click()
   await panelOf(page).getByRole('button', { name: 'Крепость', exact: true }).click()
   await pick(page, 'Меньше сухости')
   await expect(panelOf(page)).toContainText('Цель: Меньше сухости')
