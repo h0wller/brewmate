@@ -8,6 +8,7 @@ import {useShotStopwatch} from './useShotStopwatch'
 import {useContext,useEffect,useId,useRef,useState} from 'react'
 import {espressoGoalLabels,reviewEspresso,type EspressoInput,type EspressoReview,type EspressoGoal,type StrengthChoice,type SharpTiming} from './review'
 import {keepRepeatCue} from './keepRepeat'
+import {excludedTdsNotice} from './tdsExclusion'
 import {evidenceForContextClaim} from '../../../experiments/enso-knowledge/knowledgeCore'
 import {EspressoTrialComparisonForm} from './EspressoTrialComparison'
 import {useEspressoShotSave} from './useEspressoShotSave'
@@ -33,6 +34,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
   const id=useId()
   const [values,setValues]=useState<Omit<EspressoInput,'now'>>({dose:'',beverage:'',seconds:'',tds:'',goal:plan&&plan.goal!=='dry'?plan.goal:'unknown',conditions:false,strength:'unknown',sharpTiming:''})
   const [result,setResult]=useState<EspressoReview|null>(null)
+  const [tdsExcluded,setTdsExcluded]=useState(false)
   const shot=useEspressoShotSave(values)
   const memory=useShotReuse()
   const selection=memory.snapshot?.selection
@@ -57,7 +59,9 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
   const keepCue=result?.kind==='keep'&&(values.goal==='keep'||values.goal==='pleasant')
     ?keepRepeatCue({dose:values.dose,beverage:values.beverage,goal:values.goal,context:shot.fields.context})
     :null
-  const stopwatch=useShotStopwatch(()=>{setResult(null);memory.clear()},seconds=>change('seconds',seconds))
+  const tdsNotice=result?excludedTdsNotice({goal:values.goal,kind:result.kind,tds:values.tds,excluded:tdsExcluded,beverage:values.beverage}):null
+  const displayedMessage=tdsNotice?.replacesAdvice?tdsNotice.text:analysisMessage
+  const stopwatch=useShotStopwatch(()=>{setTdsExcluded(false);setResult(null);memory.clear()},seconds=>change('seconds',seconds))
   function analyze(){
     if(shot.fields.invalid||stopwatch.running)return
     const review=reviewEspresso({...values,now:Date.now()})
@@ -71,6 +75,7 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
     shot.fields.set({lot:c.lot!.id,water:c.water!.id,useGrinder:true,setting:c.grind!.setting!,
       machine:c.machine!,basket:c.basket!,temperatureC:String(c.temperatureC),pressureBar:String(c.pressureBar)})
     setConfirmed(true)
+    setTdsExcluded(false)
     change('conditions',false)
   }
   async function saveSource(){await shot.save(plan?.verify);memory.refreshCurrent()}
@@ -78,9 +83,10 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
     if(shot.busy||shot.saved)return
     // This is the same cup, not a change to its preparation or taste.
     // Invalidate derived analysis and memory but retain explicitly entered context.
-    setValues(previous=>({...previous,tds:''}));setResult(null);memory.clear()
+    setTdsExcluded(true);setValues(previous=>({...previous,tds:''}));setResult(null);memory.clear()
   }
   function change<K extends keyof typeof values>(key:K,value:typeof values[K]){
+    if(key==='dose'||key==='beverage'||key==='seconds'||key==='tds')setTdsExcluded(false)
     setValues(previous=>({...previous,[key]:value,...(key==='conditions'||key==='strength'||key==='sharpTiming'?{}:{conditions:false,strength:'unknown' as const}),...(key==='conditions'||key==='strength'||key==='sharpTiming'?{}:{sharpTiming:'' as const})}));setResult(null);memory.clear()
   }
   return <div className="espresso-lab">
@@ -97,13 +103,13 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
         !confirmed&&<button type="button" className="btn" onClick={confirmPlan}>Использовал эти условия</button>}
       <button type="button" className="btn secondary" disabled={shot.busy} onClick={()=>{
         if(confirmed)shot.fields.set({lot:'',water:'',useGrinder:false,setting:'',machine:'',basket:'',temperatureC:'',pressureBar:''})
-        setPlan(null);change('goal','unknown')
+        setTdsExcluded(false);setPlan(null);change('goal','unknown')
       }}>Отменить повтор</button>
     </section>}
     <form className="card espresso-form" aria-labelledby={id+'-input'} onSubmit={event=>{event.preventDefault();analyze()}}>
       <h2 id={id+'-input'}>Что получилось</h2>
       <p className="small">Введи реальные массы, не плановую воду. Время и TDS можно оставить пустыми.</p>
-      <ShotFields onEdit={()=>{setPlan(null);change('conditions',false);change('sharpTiming','')}} fields={shot.fields} disabled={shot.busy||!!shot.saved}/>
+      <ShotFields onEdit={()=>{setTdsExcluded(false);setPlan(null);change('conditions',false);change('sharpTiming','')}} fields={shot.fields} disabled={shot.busy||!!shot.saved}/>
       {fields.map(([key,label])=><div key={key} className="espresso-field">
         <label htmlFor={id+key}>{label}</label>
         <input id={id+key} className="input" type="text" inputMode="decimal" name={key} autoComplete="off" value={values[key]} disabled={key==='seconds'&&stopwatch.running} onChange={event=>change(key,event.target.value)}/>
@@ -153,7 +159,8 @@ export function EspressoLab({onBack,onOpenJournal}:{onBack:()=>void;onOpenJourna
             {result.ey!==null&&<><dt>Расчётный EY</dt><dd>{format(result.ey)} %</dd></>}
           </dl>}
         {result.ey!==null&&<p className="small">EY не показывает причину вкуса или равномерность пролива.</p>}
-        <p>{analysisMessage}</p>
+        <p>{displayedMessage}</p>
+        {tdsNotice&&!tdsNotice.replacesAdvice&&<p className="small">{tdsNotice.text}</p>}
         {keepCue&&<section className="espresso-keep-repeat" aria-label="Следующее сравнение">
           <h3>Следующее сравнение</h3>
           <p>{keepCue.plan}</p>
