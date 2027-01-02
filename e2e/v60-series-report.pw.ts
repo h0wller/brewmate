@@ -176,9 +176,14 @@ test('open V60 report follows another tab saving or invalidating the cup measure
     await writer.goto('/#/journal/cup-1')
     const notice=writer.getByRole('button',{name:'Понятно',exact:true})
     if(await notice.isVisible())await notice.click()
-    const disclosure=writer.locator('summary').filter({hasText:/^Измерения TDS и EY$/})
-    if(!await disclosure.evaluate(el=>el.parentElement?.hasAttribute('open')))await disclosure.click()
-    const panel=writer.getByRole('region',{name:'Экстракция',exact:true})
+    const study=await writer.locator('html').getAttribute('data-recipe-study')==='recipe32'
+    const panel=writer.getByRole('region',{name:study?'Замер TDS и EY':'Экстракция',exact:true})
+    if(study){
+      await panel.getByRole('button',{name:'Добавить замер',exact:true}).click()
+    }else{
+      const disclosure=writer.locator('summary').filter({hasText:/^Измерения TDS и EY$/})
+      if(!await disclosure.evaluate(el=>el.parentElement?.hasAttribute('open')))await disclosure.click()
+    }
     await context.setOffline(true)
     await panel.getByLabel('TDS напитка, %',{exact:true}).fill('1,2')
     await panel.getByText(/^Рассчитать EY/).click()
@@ -196,6 +201,11 @@ test('open V60 report follows another tab saving or invalidating the cup measure
     expect(await page.evaluate(()=>(window as Window&{__qaEyPrints:number}).__qaEyPrints)).toBe(1)
     await page.evaluate(()=>(window as Window&{__qaEyPrints:number}).__qaEyPrints=0)
     const saved=await page.evaluate(key=>localStorage.getItem(key),measureKey)
+    expect(JSON.parse(saved ?? '[]')).toContainEqual(expect.objectContaining({
+      logId:cups[0].id, measurement:expect.objectContaining({
+        actualDryDose:expect.objectContaining({grams:15,source:'user_reported'}),
+      }),
+    }))
     // Synthetic invalidation of sidecar in another tab, then exact restore:
     // no stale numeric result while malformed or absent.
     await writer.evaluate(key=>localStorage.setItem(key,'{broken'),measureKey)
@@ -242,8 +252,15 @@ test('open V60 report blocks inconsistent decision-only changes and reopens with
     await writer.goto('/#/journal/cup-2')
     const notice = writer.getByRole('button',{name:'Понятно',exact:true})
     if(await notice.isVisible()) await notice.click()
-    await writer.getByRole('region',{name:'Быстрая оценка'}).getByRole('button',{name:'Не повторять',exact:true}).click()
-    await expect(writer.getByRole('region',{name:'Быстрая оценка'}).getByRole('button',{name:'Не повторять',exact:true})).toHaveAttribute('aria-pressed','true')
+    const assessment = writer.getByRole('region',{name:'Быстрая оценка'})
+    if(await writer.locator('html').getAttribute('data-recipe-study')==='recipe32'){
+      const record = assessment.locator('details.guided-stored-decision')
+      if(!await record.evaluate(el=>el.hasAttribute('open'))) await record.locator(':scope > summary').click()
+    }
+    const reject = assessment.getByRole('group',{name:'Отметка для чашки',exact:true})
+      .getByRole('button',{name:'Не повторять',exact:true})
+    await reject.click()
+    await expect(reject).toHaveAttribute('aria-pressed','true')
     expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(original)
     // Decision-only change must invalidate without relying on another storage event.
     await expect(print).toBeDisabled({timeout:4000})
