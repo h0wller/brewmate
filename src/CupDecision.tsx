@@ -1839,6 +1839,16 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
           ? <><p role="status">Такая проба уже есть. Продолжи её.</p><button type="button" className="btn" onClick={() => resumeExact(guidedDuplicate.id, true)}>Продолжить этот вариант · {trialLabel(guidedDuplicate)}</button></>
           : <button type="button" className="btn taste-grind-submit" disabled={!guidedValid} onClick={() => startTrial({field: 'grind', value: guidedValue, seen: triedWitness(guidedTried)})}>{grindAction}</button>}
       </div>}
+      {plan.method === 'moccamaster' && guidedOpen && effectiveImprove === 'low-sweetness' && !sourceChanged && evidence.measurement.status === 'choose-record' && recordOptions.length > 1 &&
+         <div role="group" aria-label="Отдельные замеры TDS">
+           <p className="small"><b>Несколько отдельных замеров TDS.</b> Не усредняю и не выбираю автоматически.</p>
+           <ul>{recordOptions.map(record => {
+             const m = readExtractionMeasurement(record.measurement)!
+             const reading = m.readings[m.selectedReadingIndex]
+             return <li key={record.id} className="small">{reading.tdsPercent.toLocaleString('ru-RU')}% · {reading.source === 'ble' ? 'прибор' : 'вручную'} · {fmtDate(reading.recordedAtMs)}</li>
+           })}</ul>
+           <p className="small">Повтори замер одного образца в одинаковых условиях по инструкции рефрактометра. Пока замер не подтверждён, не делаю вывод об экстракции из TDS; EY без фактических масс не рассчитываю.</p>
+         </div>}
       {!experiment && tasteProposal?.kind === 'none' && !(tasteProposal.repeatTiming && unresolvedTiming) && <>
         <p className="small"><b>{tasteProposal.title}.</b> {tasteProposal.reason}</p>
         {tasteProposal.needsGrinder && <button type="button" className="btn secondary" onClick={startNewBaseCup}>Новая базовая чашка с текущей кофемолкой</button>}
