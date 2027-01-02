@@ -6,7 +6,7 @@ import type { BrewLog, Recipe } from './types'
 import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
 import { GRINDER_KEY, loadProfile, grindFor } from './grinders/profile'
 import { grinderLabel, migrateGrind, sameGrinderProfile } from './grinders/grind'
-import { canAdjustGrind, canOpenGuidedTrial, sameSettingOnProfile, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove, type TasteFlow, assessTasteTiming, pourTrialDirection, proposeSwitchTimingRepeat, switchDelayChoices, type SwitchDelayPhase, unconfirmedMoccamasterDuration, proposeMoccamasterTimingRepeat, moccamasterDelayChoices, type MoccamasterDelayPhase, hasSlowSharpAcidity, hasBodyStrengthConflict, assessBodyStrengthGate, bodyStrengthQuestion, bodyStrengthChoices, type BodyStrengthChoice } from './brewlog/cupDecision'
+import { canAdjustGrind, canOpenGuidedTrial, sameSettingOnProfile, type TrialField, decisions, makeTrial, validChange, linkSource, readDecision, saveDecision, trialSource, unfinishedTrials, proposeTasteTrial, proposeInCupTasteTrial, improveFromTaste, tasteImprovements, type Decision, type TasteAnswers, type TasteClarify, type TasteImprove, type TasteFlow, assessTasteTiming, pourTrialDirection, proposeSwitchTimingRepeat, switchDelayChoices, type SwitchDelayPhase, unconfirmedMoccamasterDuration, proposeMoccamasterTimingRepeat, moccamasterDelayChoices, type MoccamasterDelayPhase, hasSlowSharpAcidity, hasFastBitterFlow, hasBodyStrengthConflict, assessBodyStrengthGate, bodyStrengthQuestion, bodyStrengthChoices, type BodyStrengthChoice } from './brewlog/cupDecision'
 import { compareCups } from './brewlog/compare'
 import { assessWaterTrial, sameWaterRecord, waterTrialMessage, missingRecordedVolumeTds } from './brewlog/waterTrial'
 import { describeWater, loadWaterProfiles, waterSnapshot } from './water/profiles'
@@ -437,6 +437,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const moccaPhase = moccaSlow&&moccaDelayPick?.witness===observationWitness&&moccaDelayPick?.goal===effectiveImprove?moccaDelayPick?.phase:undefined
   const tasteAnswers: TasteAnswers = { liked, improve: effectiveImprove, clarify, flow }
   const slowSharpAcid=hasSlowSharpAcidity(plan,tasteAnswers)
+  const fastBitterFlow=hasFastBitterFlow(plan,tasteAnswers)
   const bodyConflict=hasBodyStrengthConflict(plan,tasteAnswers)
   const bodyChoice=bodyConflict&&bodyStrengthPick?.witness===observationWitness&&bodyStrengthPick.goal===effectiveImprove&&bodyStrengthPick.raw===savedRaw&&sameObservation(bodyStrengthPick.answers,observation)?bodyStrengthPick.choice:undefined
   const bodySavedDisagreement=bodyConflict&&(analyzeBrewEvidence(log,{observation:savedAnswers}).pourCountMismatch||
@@ -562,7 +563,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   const sweetnessReviewActive=!!sweetnessReview
   const review=sweetnessReview??strengthReview??moccaReview??switchReview??rawReview??(dryScope&&(recognizedDry===dryScope||historicalDryOutcome)?unavailableDryReview:undefined)
   const dryReviewActive=effectiveImprove==='astringent'&&!!review
-  const experiment = !sweetnessReviewActive && !strengthReviewActive && !dryReviewActive && !slowSharpAcid && !pourCountMismatch && experimentPick?.witness === observationWitness ? experimentPick : undefined
+  const experiment = !sweetnessReviewActive && !strengthReviewActive && !dryReviewActive && !slowSharpAcid && !fastBitterFlow && !pourCountMismatch && experimentPick?.witness === observationWitness ? experimentPick : undefined
   // A linked result cannot supersede the current cup's unresolved timing.
   // In this narrow outcome path repeat the child plan, not the older plan.
   const reviewTimingPriority = !!review && (timing.kind !== 'ordinary' || flow === 'timer-left-running')
@@ -598,7 +599,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   }
   const memory:TemperatureMemory=memoryRead.kind==='none'&&memoryScope&&recognizedMemory===memoryScope&&!sourceChanged&&!review&&!pourCountMismatch&&(timing.kind==='ordinary'||effectiveImprove==='astringent')
     ? {kind:'blocked'} : memoryRead
-  const manualPendingOnly=pourCountMismatch||memory.kind!=='none'||!!moccaUnconfirmed||moccaDelayed||bodyConflict||slowSharpAcid||dryReviewActive||strengthReviewActive||sweetnessReviewActive
+  const manualPendingOnly=pourCountMismatch||memory.kind!=='none'||!!moccaUnconfirmed||moccaDelayed||bodyConflict||slowSharpAcid||fastBitterFlow||dryReviewActive||strengthReviewActive||sweetnessReviewActive
   type Candidate=Extract<TemperatureMemory,{kind:'candidate'}>
   const memoryCandidate = memory.kind==='candidate'?memory:undefined
   const [memoryVerified,setMemoryVerified] = useState<{candidate:Candidate;eligible:boolean}>()
@@ -1354,7 +1355,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
   // The early baseline needs only a finish answer (including uncertainty);
   // a direct flow observation is useful but never required to repeat it.
   const unresolvedTiming = v60Evidence && ((needFinish && (!observation.finish || (!earlyV60 && observation.finish !== 'timer-left-running' && !observation.flow))) || (reviewTimingPriority && timing.kind === 'unknown' && flow === undefined))
-  const showExperiment = !bodyConflict && !slowSharpAcid && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && v60Evidence && !earlyV60 && evidence.plan?.source === 'recipe-snapshot' && (timing.kind !== 'overrun' || flow === 'normal')
+  const showExperiment = !bodyConflict && !slowSharpAcid && !fastBitterFlow && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && v60Evidence && !earlyV60 && evidence.plan?.source === 'recipe-snapshot' && (timing.kind !== 'overrun' || flow === 'normal')
   const answerRow = guidedFirst && !doseTrialIntent && <div className="cup-options guided-answer" role="group" aria-label="Хочешь улучшить?">
     <button type="button" aria-pressed={guidedOpen} disabled={!showTrial} onClick={() => answerChange(true)}>Да</button>
     <button type="button" aria-pressed={wantsChange === false} onClick={() => answerChange(false)}>Нет</button>
@@ -1858,7 +1859,7 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       </details>}
       </>}
       {guidedFirst && !sourceChanged && effectiveImprove==='astringent' && <DryCoolingCheck key={observationWitness} preserveStrength={liked.includes('strength')} />}
-      {guidedFirst && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && !experiment && !moccaUnconfirmed && !bodyConflict && !slowSharpAcid && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}:${plan.method === 'moccamaster' && effectiveImprove === 'astringent' && liked.includes('strength')}`} answers={tasteAnswers} method={plan.method} measurement={evidenceInputs.measurementError ? undefined : evidence.measurement} />}
+      {guidedFirst && memory.kind==='none' && !pourCountMismatch && !review && !sourceChanged && !experiment && !moccaUnconfirmed && !bodyConflict && !slowSharpAcid && !fastBitterFlow && timing.kind !== 'overrun' && !earlyV60 && flow !== 'timer-left-running' && <InCupTasteOption key={`${effectiveImprove}:${clarify}:${plan.method === 'moccamaster' && effectiveImprove === 'astringent' && liked.includes('strength')}`} answers={tasteAnswers} method={plan.method} measurement={evidenceInputs.measurementError ? undefined : evidence.measurement} />}
     </div>}
     {study && guidedFirst && !doseMismatch && <LivingEnsoCue anchor={timingClarification ? evidenceAnchor : memoryCue ? memoryCueAnchor : bodyCue ? bodyCueAnchor : proposalAnchor} stay
       enabled={!!timingClarification || memoryCue || bodyCue || proposalCue}

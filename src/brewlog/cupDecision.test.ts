@@ -825,3 +825,26 @@ it('asks about aroma only for an explicit Moccamaster preference in a weaker cup
     if(result.kind==='trial')expect(/сохранился ли аромат/i.test(result.compare)).toBe(liked.includes('aroma'))
   }
 })
+
+it('H04: fast V60 flow and bitterness require a fresh control, not a slow-flow grind proposal', () => {
+  const saved = { id:'comandante-c40', label:'Дом', profileId:'01234567-1234-4321-8123-456789abcdef' }
+  const current = {...saved,label:'Студия',profileId:'11111111-2222-4333-8444-555555555555'}
+  const original = {...plan, doseG:17,waterG:272,tempC:92,steps:[{duration:40,pourTo:51},{duration:60,pourTo:161},{duration:95,pourTo:272}],grind:{setting:'21 клик',grinder:saved}}
+  const timing = {kind:'ordinary' as const,planS:195,timerS:195}
+  const answers = {liked:['fruit'], improve:'bitter' as const, flow:'fast' as const}
+  const changed = proposeTasteTrial(original, answers, current, timing)
+  expect(changed).toMatchObject({kind:'none',needsGrinder:true})
+  if(changed.kind!=='none')throw Error('control expected')
+  expect(changed.reason).toMatch(/быстрый слив.*горечь/)
+  expect(changed.reason).toContain('фруктовость')
+  expect(changed.reason).not.toMatch(/медленн|фильтр забивался|21 клик|чуть крупнее/)
+  expect(proposeTasteTrial(original, answers, saved, timing)).toMatchObject({kind:'none',repeatTiming:true})
+  expect(proposeTasteTrial(original,{...answers,flow:'slow'},saved,timing)).toMatchObject({kind:'manual-grind',was:'21 клик',title:'Попробуй помол чуть крупнее'})
+  expect(proposeTasteTrial(original,{...answers,flow:'slow'},current,timing)).toMatchObject({kind:'none',needsGrinder:true})
+  expect(proposeTasteTrial(original,{...answers,flow:'normal'},saved,timing)).toMatchObject({kind:'trial',field:'tempC',value:91})
+  for(const flow of ['unknown',undefined] as const) {
+    const neutral=proposeTasteTrial(original,{...answers,flow},saved,timing)
+    expect(neutral).toMatchObject({kind:'none',title:'Числовой совет по горечи не даю'})
+  }
+  expect(proposeTasteTrial({...original,method:'hario-switch'},answers,saved,timing)).toMatchObject({kind:'none',title:'Числовой совет по горечи не даю'})
+})

@@ -466,6 +466,11 @@ export function hasSlowSharpAcidity(plan:RepeatPlan,answers:TasteAnswers):boolea
   return plan.method==='v60'&&answers.flow==='slow'&&answers.improve==='sour'&&answers.clarify==='sharp'
 }
 
+/** Fast reported drawdown with bitterness does not support a slow-flow grind correction. */
+export function hasFastBitterFlow(plan:RepeatPlan,answers:TasteAnswers):boolean {
+  return plan.method==='v60'&&answers.flow==='fast'&&answers.improve==='bitter'
+}
+
 /**
  * One next cup from a short taste request. It only uses fields the existing
  * trial rules accept and never turns a single taste word into a diagnosis.
@@ -579,6 +584,18 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
       reason: answers.flow === 'timer-left-running'
         ? 'Таймер оставался включён после готовности: фактическое время не подтверждено. Повтори план без изменения дозы, объёма воды, температуры и помола; фактическую воду выбери заново. Останови таймер, когда напиток будет готов.'
         : 'Таймер сильно вышел за план. Пока неизвестно, изменился сам процесс или только время записи. Повтори план без изменения дозы, объёма воды, температуры и помола; фактическую воду выбери заново. Отметь фактическое завершение.',
+    }
+  }
+  if (hasFastBitterFlow(plan,answers)) {
+    const compare = 'Сравни горечь, слив' + (answers.liked.includes('fruit') ? ' и фруктовость' : '') + '.'
+    const context = 'Ты отметил быстрый слив и горечь. Причина горечи не ясна. '
+    if (!canAdjustGrind(plan,grinder)) return {
+      kind:'none', title:'Сначала нужна новая базовая чашка', needsGrinder:!!grinder,
+      reason:context+'Исходная настройка той же кофемолки не подтверждена. Не переношу старое число. Укажи текущую настройку и фактическую воду для контрольной чашки. '+compare,
+    }
+    return {
+      kind:'none', title:'Контрольная проба без изменений', repeatTiming:true,
+      reason:context+'Повтори исходный план без изменения параметров; фактическую воду выбери заново. '+compare,
     }
   }
   // A small explicit temperature experiment is a hypothesis, not a diagnosis
