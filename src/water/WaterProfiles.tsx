@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { registerDraftExitGuard } from '../useRoute'
 import { uid } from '../storage'
 import { Icon } from '../ui/shell/Icon'
-import { parseAmount, readLocalWaterProfiles, saveWaterProfiles, volumeMixDiffers, type WaterProfile } from './profiles'
+import { parseAmount, readLocalWaterProfiles, saveWaterProfiles, volumeMixDiffers, massMixDiffers, type WaterProfile } from './profiles'
 import { ConcentrateMixer } from './ConcentrateMixer'
 import { ConcentrateBottles } from './ConcentrateBottles'
 import { DosePicker } from './DosePicker'
@@ -129,7 +129,10 @@ export function WaterProfiles({ onBack }: { onBack: () => void }) {
         {draft.massMix && <section aria-label="Рецепт смеси по массе">
           <h3>Рецепт смеси по массе</h3>
           <p>Это исходная инструкция на момент расчёта. Граммы и мг/кг не приравнены к мл и мг/л.</p>
-          <MassMixSteps mix={draft.massMix} />
+          {massMixDiffers(draft) ? <>
+            <p role="status">Рецепт смеси не соответствует указанному составу. Он сохранён справочно: не используй его для приготовления текущей воды.</p>
+            <details><summary>Исходная инструкция (справочно)</summary><MassMixSteps mix={draft.massMix} /></details>
+          </> : <MassMixSteps mix={draft.massMix} />}
         </section>}
         <details open={formFields.some(([key]) => draft[key] !== undefined) || !!draft.source}>
           <summary>Состав</summary>

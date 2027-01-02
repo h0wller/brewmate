@@ -83,3 +83,11 @@
   .grind-compare-sides { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+
+/* Physical mass fraction uses the same compact setup controls, not photo calibration. */
+.grind-setup-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grind-sieve-mass, .grind-sieve-mass-result, .grind-sieve-mass-result label { display: grid; gap: 8px; min-inline-size: 0; }
+.grind-sieve-mass form { display: grid; gap: 8px; }
+.grind-sieve-mass textarea { inline-size: 100%; min-inline-size: 0; box-sizing: border-box; }
+
+.grind-sieve-mass input, .grind-sieve-mass textarea { color: var(--bmux-text); background: var(--bmux-panel, var(--bmux-surface)); }

@@ -10,7 +10,14 @@ test('guided PWA build mode matches requested variant', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.recipeStudy ?? '')).toBe(expected)
   const masthead = page.locator('.study-masthead')
   if (expected) {
-    await expect(masthead.getByText('БЕТА', { exact: true })).toBeVisible()
+    // Route context is useful; fake progress and build badges are not.
+    await expect(masthead.getByText('БЕТА', { exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Рецепты', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Рецепты', exact: true })).toBeVisible()
+    await expect(masthead.getByText('Рецепты', { exact: true })).toBeVisible()
+    await expect(masthead.getByText('БЕТА', { exact: true })).toHaveCount(0)
+    await expect(masthead.getByText('BrewMate', { exact: true })).toHaveCount(0)
+    await expect(masthead.locator('.study-stage-track')).toHaveCount(0)
     await expect(masthead.getByText('ДЕМО', { exact: true })).toHaveCount(0)
   } else await expect(masthead).toHaveCount(0)
 })
@@ -27,13 +34,16 @@ for(const width of [320,390]) for(const log of [v60,sw]) test('guided '+log.meth
  await page.setViewportSize({width,height:844})
  await page.goto('/#/journal/'+log.id)
  const g=guide(page),raw=await read(page,log)
- await expect(g.getByRole('heading',{name:'Хочется ли что-то изменить?'})).toBeVisible()
+ await expect(g.getByRole('heading',{name:'Хочешь улучшить?'})).toBeVisible()
  await expect(g.getByRole('combobox',{name:'Что изменить'})).toBeHidden()
  await g.getByRole('button',{name:'Нет',exact:true}).click()
  expect(await read(page,log)).toEqual(raw)
  await g.getByRole('button',{name:'Да',exact:true}).click()
  await g.getByRole('button',{name:log.method==='v60'?'Меньше крепости':'Плотнее тело',exact:true}).click()
- await expect(g.getByText('Enso предлагает', {exact:true})).toBeVisible()
+ if (await page.evaluate(() => document.documentElement.dataset.recipeStudy === 'recipe32')) {
+   await expect(g.getByText('Enso предлагает', {exact:true})).toHaveCount(0)
+   await expect(g.getByRole('heading',{name:log.method==='v60'?'Уменьши дозу':'Уменьши воду'})).toBeVisible()
+ } else await expect(g.getByText('Enso предлагает', {exact:true})).toBeVisible()
  await expect(g.getByRole('button',{name:'Попробовать этот вариант'})).toBeVisible()
  await g.getByRole('button',{name:'Не сейчас',exact:true}).click()
  expect(await read(page,log)).toEqual(raw)
@@ -164,4 +174,78 @@ for (const width of [320, 390]) for (const next of ['Повторить', 'До�
     await block.locator('> summary').click()
     await expect(button(next)).toBeHidden()
   }
+})
+
+for(const width of [320,390])for(const method of ['hario-switch','moccamaster'] as const)
+test('trial clarity '+method+' '+width,async({page})=>{
+ const isSwitch=method==='hario-switch'
+ const log:BrewLog=isSwitch?{...sw,doseG:23,waterG:383,durationS:180,steps:[
+  {duration:45,pourTo:69,valve:'open'},{duration:90,pourTo:383,valve:'closed'},{duration:45,pourTo:383,valve:'open'},
+ ]}:{...v60,id:'m04',title:'Moccamaster',method,doseG:30,waterG:500,durationS:300,steps:[{duration:300,pourTo:500}]}
+ await page.setViewportSize({width,height:800})
+ await page.addInitScript(log=>localStorage.setItem('brewmate.logs.v1',JSON.stringify([log])),log)
+ await page.goto('/#/journal/'+log.id)
+ const notice=page.getByRole('button',{name:'Понятно',exact:true})
+ if(await notice.isVisible())await notice.click()
+ const g=guide(page),button=(name:string)=>g.getByRole('button',{name,exact:true})
+ const before=await read(page,log),proposal=g.locator('.guided-proposal')
+ await button('Да').click()
+ await button(isSwitch?'Плотнее тело':'Меньше крепости').click()
+ if(isSwitch){
+  await expect(proposal).toContainText('Закрытый залив: 314 → 298 г')
+  const text=await proposal.innerText()
+  expect(await read(page,log)).toEqual(before)
+  await button('Попробовать этот вариант').click()
+  await expect(page.getByRole('timer')).toBeVisible()
+  expect(await recipes(page)).toMatchObject([{method,doseG:23,waterG:364,tempC:93,
+   steps:log.steps.map((step,i)=>({...step,pourTo:i===0?66:364}))}])
+  expect((await read(page,log))[0]).toBe(before[0])
+  expect(text).toContain('69 → 66 г')
+  expect(text).toContain('383 → 364 г')
+  expect(text).toContain('время шагов и клапан')
+ }else{
+  await expect(proposal.locator('.guided-values')).toContainText(/28[.,]5 г/)
+  await expect(proposal).not.toContainText(/сохранился ли аромат/i)
+  const aroma=button('Аромат')
+  await g.locator('.guided-goal-choice > summary').click()
+  if(!await aroma.isVisible())await g.locator('details.taste-liked > summary').click()
+  await aroma.click()
+  expect(await read(page,log)).toEqual(before)
+  await expect(aroma).toHaveAttribute('aria-pressed','true')
+  expect(await proposal.innerText()).toMatch(/сохранился ли аромат/i)
+  await expect(proposal).toContainText(/Проба, не (диагноз экстракции|гарантия)/)
+  await aroma.click()
+  await expect(proposal).not.toContainText(/сохранился ли аромат/i)
+ }
+})
+
+for(const width of [320,390])test('S06 · taste before choosing a goal '+width,async({page})=>{
+ const grinder={id:'eureka-drogheria',label:'Тестовая',profileId:'01234567-1234-4321-8123-456789abcdef'}
+ const log:BrewLog={...sw,doseG:23,waterG:383,durationS:180,createdAt:sw.startedAt+180000,grind:{grinder,setting:'6.1'},
+  steps:[{duration:45,pourTo:69,valve:'open'},{duration:90,pourTo:383,valve:'closed'},{duration:45,pourTo:383,valve:'open'}]}
+ await page.setViewportSize({width,height:740})
+ await page.addInitScript(log=>{
+  localStorage.setItem('brewmate.logs.v1',JSON.stringify([log]))
+  localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:log.grind?.grinder,calibration:{}}))
+ },log)
+ await page.goto('/#/journal/'+log.id)
+ const g=guide(page),button=(name:string)=>g.getByRole('button',{name,exact:true})
+ const snapshot=()=>page.evaluate(()=>Object.fromEntries(Object.entries(localStorage)))
+ await expect(button('Да')).toBeVisible()
+ const before=await snapshot()
+ await button('Да').click()
+ const help=g.getByText('Как выбрать цель?',{exact:true})
+ await expect(help).toBeVisible()
+ await help.click()
+ await g.getByLabel('Вкус тёплой чашки').fill('Мягкая')
+ await g.getByLabel('Вкус остывшей чашки').fill('Кислее')
+ await g.locator('.taste-liked > summary').click()
+ await button('Аромат').click()
+ await expect(g.locator('.guided-proposal')).toHaveCount(0)
+ expect(await snapshot()).toEqual(before)
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+ await button('Меньше крепости').click()
+ await expect(help).toHaveCount(0)
+ await expect(g.locator('.guided-proposal')).toBeVisible()
+ expect(await snapshot()).toEqual(before)
 })

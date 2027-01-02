@@ -27,11 +27,12 @@ import { imageDataToJpeg } from './ai/image'
 import { SIEVE_REFERENCES } from './grind/target'
 import type { SieveBracket } from './grind/target'
 import { GrindHistory } from './grind/GrindHistory'
+import { SieveMass } from './grind/SieveMass'
 
 const MAX_SIDE = 1600
 const TASTE_LABEL = { sour: 'Кисло', bitter: 'Горько', ok: 'Нормально' } as const
 type Step = 'setup' | 'mark' | 'result'
-type AnalysisMode = 'photo' | 'sieve'
+type AnalysisMode = 'photo' | 'sieve' | 'mass'
 
 /* Подставляем только то, что пользователь сам ввёл: настройку из записи журнала или свою калибровку.
    Заводские ориентиры («≈», таблица не подтверждена источниками) как «текущую настройку» не подставляем. */
@@ -115,6 +116,22 @@ export function GrindHelp({ profile, confirmedProfileRaw, log, checks, onAddChec
   const original = useRef<ImageData | null>(null)
   const [photoContext, setPhotoContext] = useState<{ raw: string | null | undefined; model?: string; witness?: GrindProfileWitness }>()
   const [resultCalibrated, setResultCalibrated] = useState(false)
+  const [, refreshProfileWitness] = useState(0)
+
+  // Do not adopt another tab's profile or write anything here: only refresh
+  // the read-only witness so an already displayed result loses stale advice.
+  useEffect(() => {
+    const refresh = () => refreshProfileWitness(value => value + 1)
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === GRINDER_KEY || event.key === null) refresh()
+    }
+    window.addEventListener('storage', onStorage)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [])
 
   const grinderId = profile.grinder?.id
   const grinderScale = getGrinderScale(grinderId)
@@ -123,9 +140,12 @@ export function GrindHelp({ profile, confirmedProfileRaw, log, checks, onAddChec
     ? (findGrinder(profile.grinder.id)?.label ?? profile.grinder.label ?? profile.grinder.id) : undefined
   const grinderName = witness ? `${witness.label} · ${modelName}` : modelName
 
-  const curve = useMemo(() => fitCurve(curvePoints(checks, witness)), [checks, witness])
   const ownReferences = useMemo(() => confirmedSieveReferences(checks, witness), [checks, witness])
   const activeFactor = activeCalibrationFactor(checks, witness)
+  // While viewing a photo, the measured D50 uses its captured correction,
+  // even if another tab changed the active sieve references after capture.
+  const curveFactor = mode === 'photo' && calibrationFactor !== null ? calibrationFactor : activeFactor
+  const curve = useMemo(() => fitCurve(curvePoints(checks, witness, curveFactor)), [checks, witness, curveFactor])
   const hasSieveCalibration = ownReferences.length > 0
   const savedSieveReferences = useMemo(() => sieveReferences(checks)
     .filter(c => !grinderId || c.grinderId === grinderId), [checks, grinderId])
@@ -156,11 +176,13 @@ export function GrindHelp({ profile, confirmedProfileRaw, log, checks, onAddChec
     setSetting(next.setting)
   }
 
+  const resultProfileCurrent = stats !== null && profileStillCurrent()
   const advice = useMemo(() => stats ? adviseGrind({
-    stats, size, taste, flow, curve, grinderId, redClix: profile.redClix,
-    currentSetting: setting ?? undefined,
+    stats, size, taste, flow, curve: resultProfileCurrent ? curve : null,
+    grinderId: resultProfileCurrent ? grinderId : undefined, redClix: profile.redClix,
+    currentSetting: resultProfileCurrent ? setting ?? undefined : undefined,
     decimals: grinderScale?.decimals ?? (setting !== null && !Number.isInteger(setting) ? 1 : 0),
-  }) : null, [stats, size, taste, flow, curve, grinderId, grinderScale, profile.redClix, setting])
+  }) : null, [stats, size, taste, flow, curve, grinderId, grinderScale, profile.redClix, setting, resultProfileCurrent])
 
   const repaint = useCallback(() => {
     const cv = canvas.current
@@ -389,6 +411,7 @@ export function GrindHelp({ profile, confirmedProfileRaw, log, checks, onAddChec
           <div className="grind-setup-modes" role="group" aria-label="Режим анализа">
             <button type="button" className={'chip' + (mode === 'photo' ? ' on' : '')} aria-pressed={mode === 'photo'} onClick={() => { setMode('photo'); setErr('') }}>По фото</button>
             <button type="button" className={'chip' + (mode === 'sieve' ? ' on' : '')} aria-pressed={mode === 'sieve'} onClick={() => { setMode('sieve'); setErr('') }}>По ситам</button>
+            <button type="button" className={'chip' + (mode === 'mass' ? ' on' : '')} aria-pressed={mode === 'mass'} onClick={() => { setMode('mass'); setErr('') }}>По массе</button>
           </div>
 
           <button type="button" className="grind-setup-grinder" onClick={onOpenGrinder}>
@@ -396,6 +419,8 @@ export function GrindHelp({ profile, confirmedProfileRaw, log, checks, onAddChec
             {grinderName && <span className="grind-setup-change">Изменить</span>}
           </button>
 
+          {mode === 'mass' ? <SieveMass grinder={grinderName} unit={grinderScale?.unit ?? (grinderId === 'eureka-drogheria' ? 'дел.' : 'по своей шкале')} initialSetting={setting} witness={witness}
+            isCurrent={() => { try { return confirmedProfileRaw !== undefined && localStorage.getItem(GRINDER_KEY) === confirmedProfileRaw } catch { return false } }} /> : <>
           <div className="grind-setup-fields">
             {mode === 'photo' ? <label>Целевая крупность
               <select value={size} onChange={event => {
@@ -447,9 +472,9 @@ export function GrindHelp({ profile, confirmedProfileRaw, log, checks, onAddChec
               </div>
             </>}
             <p className="small">Крупинки должны лежать отдельно, без горок и резкой тени. Настройка кофемолки связывает замер с её шкалой; размер частиц оценивается по фото.</p>
-            {mode === 'sieve' && <p className="small">{SIEVE_REFERENCES[sieveBracket].label}. Эталонный D50: {SIEVE_REFERENCES[sieveBracket].d50Um} мкм.</p>}
+            {mode === 'sieve' && <p className="small">{SIEVE_REFERENCES[sieveBracket].label}. Условный ориентир D50 (не измерение): {SIEVE_REFERENCES[sieveBracket].d50Um} мкм.</p>}
             {mode === 'photo' && hasSieveCalibration && <p className="small">
-              Применяется калибровка по ситам (×{activeFactor.toFixed(2)}).
+              Применяется условная поправка по ситам (×{activeFactor.toFixed(2)}).
             </p>}
             {mode === 'photo' && photoProfile && <p className="small">
               Исторический ориентир по модели (физический профиль не подтверждён) · {SIZE_LABEL[size]}: {photoProfile.setting} {grinderScale?.unit ?? 'дел.'} ·
@@ -457,10 +482,11 @@ export function GrindHelp({ profile, confirmedProfileRaw, log, checks, onAddChec
               Справочно, не используется для калибровки или рецепта.
             </p>}
           </details>
+          </>}
         </div>
       )}
 
-      {step === 'setup' && <>
+      {step === 'setup' && mode !== 'mass' && <>
         {!witness && <p className="small">Физический профиль кофемолки не подтверждён. Новые замеры можно сохранить справочно; для обучения и поправки задайте личное имя профиля.</p>}
         {historicalCount > 0 && <p className="small">Справочно: {historicalCount} замеров без подтверждения этого физического профиля. Они остаются в истории и не участвуют в калибровке.</p>}
         <GrindHistory checks={checks} onDeleteCheck={onDeleteCheck} hasCurve={curve !== null} witness={witness} />
@@ -519,15 +545,15 @@ export function GrindHelp({ profile, confirmedProfileRaw, log, checks, onAddChec
                   Сырой замер камеры: ≈ {rawStats ? Math.round(rawStats.d50) : '—'} мкм (посчитано частиц: {rawStats?.n ?? 0}).
                 </div>
                 <div className="small" style={{ margin: '6px 0 0' }}>
-                  Эталон сита ({SIEVE_REFERENCES[sieveBracket].label}): {SIEVE_REFERENCES[sieveBracket].d50Um} мкм
-                  (коридор {SIEVE_REFERENCES[sieveBracket].minUm}–{SIEVE_REFERENCES[sieveBracket].maxUm} мкм).
+                  Условный ориентир фракции ({SIEVE_REFERENCES[sieveBracket].label}): {SIEVE_REFERENCES[sieveBracket].d50Um} мкм
+                  (модельный диапазон {SIEVE_REFERENCES[sieveBracket].minUm}–{SIEVE_REFERENCES[sieveBracket].maxUm} мкм, не измеренный D50).
                 </div>
                 <div className="small" style={{ margin: '6px 0 0' }}>
                   Поправка проекции камеры: ×{calibrationFactor?.toFixed(2) ?? '—'}.
-                  Она корректирует систематическое расхождение этого оптического замера с выбранной физической фракцией.
+                  Это эвристическая поправка к оптическому замеру, не лабораторная калибровка.
                 </div>
                 <div className="small" style={{ margin: '6px 0 0' }}>
-                  После сохранения коэффициент будет объединяться с другими ситовыми референсами через медиану. Сохранится реальный результат фото, а не только число эталона.
+                  После сохранения коэффициент будет объединяться с другими ситовыми референсами через медиану. Сохранится реальный результат фото, и условный ориентир.
                 </div>
               </div>
               <button className="btn" style={{ marginTop: 8 }} disabled={!rawStats || calibrationFactor === null || sieveSaved || journalNeedsSetting} onClick={saveSieveReference}>
@@ -542,7 +568,7 @@ export function GrindHelp({ profile, confirmedProfileRaw, log, checks, onAddChec
                   : [...savedSieveReferences].sort((a, b) => b.at - a.at).map(c => (
                     <div key={c.id} className="row" style={{ marginTop: 8 }}>
                       <div className="grow">
-                        <div>{c.sieveBracket ? SIEVE_REFERENCES[c.sieveBracket].label : 'Ситовая фракция'} · эталон D50 {c.d50} мкм</div>
+                        <div>{c.sieveBracket ? SIEVE_REFERENCES[c.sieveBracket].label : 'Ситовая фракция'} · условный ориентир {c.d50} мкм (не измерение)</div>
                         <div className="meta">
                           {sameGrindWitness(c.grinderProfile, witness) ? 'Этот физический профиль' : 'Справочно · физический профиль другой или не подтверждён'} · Камера: {c.rawD50 ?? '—'} мкм · коэффициент ×{c.calibrationFactor?.toFixed(2) ?? '—'}
                           {c.setting !== undefined ? ` · настройка ${c.setting} ${grinderScale?.unit ?? ''}` : ' · без настройки кофемолки'}
@@ -578,6 +604,7 @@ export function GrindHelp({ profile, confirmedProfileRaw, log, checks, onAddChec
               {seg && seg.clumps.length > 0 ? ` (слипшихся комков отброшено: ${seg.clumps.length})` : ''}.
             </div>
           </div>
+          {!resultProfileCurrent && <p className="small" role="status">Профиль кофемолки изменился. Открой помощь с помолом заново.</p>}
           {advice.needsRetake && <p className="small">Рассыпь щепотку без комков на белой бумаге и сними сверху, с монетой в той же плоскости.</p>}
           <details className="grind-details">
             <summary>Что повлияло на оценку</summary>
@@ -620,7 +647,7 @@ export function GrindHelp({ profile, confirmedProfileRaw, log, checks, onAddChec
           </details>
           {resultCalibrated && (
             <div className="card" role="status" style={{ display: 'block', cursor: 'default' }}>
-              🔬 Оптический анализ откалиброван по твоим ситам (коэфф. ×{calibrationFactor?.toFixed(2)})
+              🔬 Применена условная оптическая поправка по твоим ситам (коэфф. ×{calibrationFactor?.toFixed(2)})
             </div>
           )}
           <div className="small">Масштаб: {pxPerMm.toFixed(1)} пикс/мм.</div>

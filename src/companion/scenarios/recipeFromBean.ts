@@ -31,7 +31,7 @@ export function recipeAdvice(
       : waterProfile
       ? `Профиль воды: ${WATER_PROFILES[effectiveWaterProfile].label.replace(/^\S+\s/, '')}.`
       : `Базовое допущение (вода не выбрана): ${WATER_PROFILES[effectiveWaterProfile].label.replace(/^\S+\s/, '')}.`,
-    `Температура ${rec.temp} °C.`,
+    method === 'moccamaster' ? 'Нагрев при штатном заливе — автоматический.' : `Температура ${rec.temp} °C.`,
     `Помол: ${rec.size}${rec.nudge === -1 ? ' (чуть мельче)' : rec.nudge === 1 ? ' (чуть крупнее)' : ''}.`,
     method === 'moccamaster'
       ? rec.moccamasterMode === 'standard'

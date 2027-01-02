@@ -1,4 +1,5 @@
-import { recordedWaterDiffers, waterSnapshot } from '../water/profiles'
+import { actualCupWater } from './actualWater'
+import { recordedWaterDiffers } from '../water/profiles'
 import { switchTrialField } from './cupDecision'
 import type { BrewLog, Recipe } from '../types'
 import { METHODS } from '../beans/engine'
@@ -107,13 +108,17 @@ export function compareCups(left: BrewLog, right: BrewLog) {
     return { label, first, second, differs: first !== undefined && second !== undefined && first !== second }
   })
   const v60Pair = left.method === 'v60' && right.method === 'v60'
-  const compareWater = v60Pair || switchPair
-  const firstWater = compareWater ? waterSnapshot(left.waterSnapshot) : undefined
-  const secondWater = compareWater ? waterSnapshot(right.waterSnapshot) : undefined
-  const water = compareWater ? {
+  const machinePair = left.method === 'moccamaster' && right.method === 'moccamaster'
+  const compareWater = v60Pair || switchPair || machinePair
+  const firstWater = compareWater ? actualCupWater(left) : undefined
+  const secondWater = compareWater ? actualCupWater(right) : undefined
+  const water = compareWater && (!machinePair || firstWater || secondWater) ? {
     first: firstWater?.name ?? 'Не указана',
     second: secondWater?.name ?? 'Не указана',
   } : undefined
+  if (machinePair && (!firstWater || !secondWater)) {
+    context.push('Фактическая вода не указана или не подтверждена для Moccamaster; сопоставимость не подтверждена.')
+  }
   if (switchPair) {
     if (!firstWater && !secondWater) context.push('Фактическая вода не указана в обеих чашках')
     context.push('Предпочтение одной чашки не доказывает причину разницы во вкусе')

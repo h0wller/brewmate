@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { localLabelFields, localLabelFieldsWithSources } from './localLabelText'
+import { localLabelFields, localLabelFieldsWithSources, localLabelOriginChoices, manualCountryTextFromScan } from './localLabelText'
 
 describe('local label hints', () => {
   it('uses only explicit labelled lines in English and Russian', () => {
@@ -338,4 +338,84 @@ describe('bounded incomplete processing fragments',()=>{
     expect(label.process).toBe(expected)
     expect(sources.process).toBe(text)
   })
+})
+
+
+describe('literal origin choices from camera labels', () => {
+  it('surfaces actual adjacent OCR rows and standalone country without asserting a fact', () => {
+    expect(localLabelOriginChoices('Variety: GESHA:\nFarm: LA GOLONORINA.\nRegion?\n\nNARINO, COLOMBIA.\nPlace: BUESACO.')).toEqual([{value:'NARINO, COLOMBIA',source:'Region?\nNARINO, COLOMBIA.'}])
+    expect(localLabelOriginChoices('ORIGEN / ORIG!\n\nCOLOMBIA\nPROCESO/PROCESS:')).toEqual([{value:'COLOMBIA',source:'ORIGEN / ORIG!\nCOLOMBIA'}])
+    expect(localLabelOriginChoices('Си}\nETHIOPIA\nTima\nWashed - Gibirinna & Serto')).toEqual([{value:'ETHIOPIA',source:'ETHIOPIA'}])
+    expect(localLabelFields('ETHIOPIA\nTima\nWashed - Gibirinna & Serto').origin).toBe('')
+  })
+  it('does not infer from marketing, roast labels, typos, region alone or nonadjacent lines', () => {
+    expect(localLabelOriginChoices('Roasted in Germany\nMade in Italy\nEthiopia floral notes\nKivu\nColomB!a\nRoasted in:\nEthiopia\nOrigin:\nVariety: Bourbon\nNARINO, COLOMBIA')).toEqual([])
+  })
+  it('returns distinct literal alternatives rather than choosing an origin', () => {
+    expect(localLabelOriginChoices('ETHIOPIA\nRwanda\nETHIOPIA')).toEqual([{value:'ETHIOPIA',source:'ETHIOPIA'},{value:'Rwanda',source:'Rwanda'}])
+    expect(localLabelOriginChoices('Origin:\nCOLOMBIA')).toEqual([{value:'COLOMBIA',source:'Origin:\nCOLOMBIA'}])
+  })
+})
+
+describe('real Cyrillic packaging: incomplete and unsupported compound claims', () => {
+  it('does not silently fill a truncated variety list from sparse text', () => {
+    const {label,sources}=localLabelFieldsWithSources('разновидность: Катурра,\nкислотность\nКастильо, Колумбия\nвысота: 1500 м')
+    expect(label.variety).toBeUndefined()
+    expect(sources.variety).toBeUndefined()
+    expect(label.elevationM).toEqual({min:1500,max:1500})
+  })
+  it('retains a complete multi-variety field', () => {
+    expect(localLabelFields('разновидность: Катурра, Кастильо, Колумбия').variety).toBe('Катурра, Кастильо, Колумбия')
+  })
+  it('does not silently strip an unsupported explicit additive process qualifier', () => {
+    const {label,sources}=localLabelFieldsWithSources('обработка: натуральная+лактик')
+    expect(label.process).toBeUndefined()
+    expect(sources.process).toBeUndefined()
+  })
+  it('keeps a fully recognised compound processing claim', () => {
+    expect(localLabelFields('обработка: натуральная+анаэробная').process).toBe('natural-anaerobic')
+  })
+  it('does not treat a sparse orphan anaerobic modifier as proof of plain natural process', () => {
+    const {label,sources}=localLabelFieldsWithSources('обработка: натуральная\nкислотность\nанаэробная\nгоречь\nразновидность: Розовый Бурбон')
+    expect(label.process).toBeUndefined()
+    expect(sources.process).toBeUndefined()
+    expect(label.variety).toBe('Розовый Бурбон')
+  })
+})
+
+it('does not promote unsupported compound process text to a coffee heading', () => {
+  expect(localLabelFields('натуральная+лактик\nCountry: Rwanda').name).toBe('')
+})
+
+it.each(['Process: natural+anaerobic lactic','обработка: натуральная+анаэробная лактик','Process: natural+','Process: natural+washed'])('does not drop an unknown or conflicting additive: %s',text=>{
+  expect(localLabelFields(text).process).toBeUndefined()
+})
+
+it('rejects a truncated list even with an OCR-added terminal period', () => {
+  expect(localLabelFields('Разновидность: Катурра,.').variety).toBeUndefined()
+})
+it('keeps reversed recognised additive but not an unrecognised base qualifier', () => {
+  expect(localLabelFields('Обработка: анаэробная+натуральная').process).toBe('natural-anaerobic')
+  expect(localLabelFields('Обработка: натуральная лактик+анаэробная').process).toBeUndefined()
+})
+
+describe('manual country text picker: literal standalone row, no provenance assertion',()=>{
+ it.each(['КОЛУМБИЯ\nCOLOMBIA GUAVA BANANA\nКастильо,Колумбия','SOYUZ - 22\nCOLOMBIA\nPINK BOURBON','SOYUZ - 22\nINDONESIA\nSUMATRA GAYO'])('returns only the literal unique country row: %s',raw=>{expect(manualCountryTextFromScan(raw)).toBe(raw.split('\n').find(x=>['КОЛУМБИЯ','COLOMBIA','INDONESIA'].includes(x)))})
+ it.each(['Кастильо,Колумбия','Variety: Bourbon,\nColombia','Катурра,\nКолумбия','Made in\nColombia','Обжарено в\nКолумбия','COLOMBIA\nETHIOPIA','COLOMBIA\nRegion: Oromia, Ethiopia','PYAHAA','COLOMBIA PINK BOURBON','MOCHA ITALIA','COLOMBIA.','Region: Colombia\nCOLOMBIA','Process: natural\nColombia'])('refuses context, conflicts, variants and guessed partials: %s',raw=>expect(manualCountryTextFromScan(raw)).toBeUndefined())
+ it('does not trust a truncated final row',()=>{const raw='x'.repeat(7991)+'\nCOLOMBIA';expect(raw.length).toBe(8000);expect(manualCountryTextFromScan(raw)).toBeUndefined()})
+})
+
+
+describe('bilingual OCR heading country confirmation',()=>{
+ it('preserves the literal country immediately after the recorded partial bilingual heading',()=>{
+  expect(manualCountryTextFromScan('ORIGEN / ORIG!\nCOLOMBIA\nTima\nWashed - Gibirinna & Serto')).toBe('COLOMBIA')
+  expect(manualCountryTextFromScan('ORIGEN / ORIGIN:\nCOLOMBIA')).toBe('COLOMBIA')
+ })
+ it.each(['ORIGEN / ORIG!\nTima\nCOLOMBIA','ORIGEN / ORIG!\nCOLOMBIA\nETHIOPIA','ORIGEN / ORIG!\nCOLOMBIA\nCountry: Rwanda','ORIGEN: COLOMBIA\nCOLOMBIA','ORIGEN / ORIG!\nVariety: Bourbon\nCOLOMBIA'])('does not borrow a country across conflicting or incomplete context: %s',raw=>{
+  expect(manualCountryTextFromScan(raw)).toBeUndefined()
+ })
+})
+
+it('withholds any unique-country fallback when later evidence may be truncated',()=>{
+ const raw='COLOMBIA\n'+'x'.repeat(7991); expect(raw.length).toBe(8000); expect(manualCountryTextFromScan(raw)).toBeUndefined()
 })

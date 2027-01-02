@@ -1,13 +1,13 @@
 import { hasHiddenGrindFieldsInObject, sameGrinderProfile } from '../grinders/grind'
 import type { BrewLog } from '../types'
 import { waterSnapshot } from '../water/profiles'
-import { sameSetting, sourceKey, trialSource } from './cupDecision'
+import { sameSettingOnProfile, sourceKey, trialSource } from './cupDecision'
 import { repeatPlanFromLog, type RepeatPlan } from './repeatPlan'
 import { sanitizeBrewLogProvenance } from './provenance'
 import { stableJson } from '../sync/merge'
 
 // A normalized snapshot must not silently drop damaged recorded values or a mix.
-function knownWater(value: unknown) {
+export function knownWater(value: unknown) {
   const snapshot = waterSnapshot(value)
   if (!snapshot) return
   const raw = value as Record<string, unknown>
@@ -15,13 +15,15 @@ function knownWater(value: unknown) {
   if (raw.unit !== undefined && raw.unit !== 'volume' && raw.unit !== 'mass') return
   if (mass ? snapshot.ghMgKg === undefined || snapshot.alkalinityMgKg === undefined
     : snapshot.gh === undefined || snapshot.alkalinity === undefined || snapshot.tds === undefined) return
-  for (const key of ['gh','alkalinity','tds','ghMgKg','alkalinityMgKg','mix','massMix'] as const) {
-    if (raw[key] !== undefined && snapshot[key] === undefined) return
-  }
+  // Historical explicit volume markers are a known equivalent encoding.
+  // Every other retained raw property, including nested mixing instructions,
+  // must survive the projection before it can establish an exact match.
+  const canonical = raw.unit === 'volume' ? {...raw, unit: undefined} : raw
+  if (stableJson(canonical) !== stableJson(snapshot)) return
   return snapshot
 }
 
-function validRoastDate(value: string | undefined) {
+export function validRoastDate(value: string | undefined) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
   const date = new Date(value + 'T00:00:00Z')
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value
@@ -33,6 +35,7 @@ function completePlan(cup: BrewLog | RepeatPlan) {
       !validRoastDate(plan.beanRoastDate) || plan.tempC <= 0 || plan.tempC > 100 ||
       !plan.grind?.setting || !sameGrinderProfile(plan.grind.grinder,plan.grind.grinder) ||
       hasHiddenGrindFieldsInObject(cup.grind) || !knownWater(cup.waterPlan) ||
+      stableJson(cup.steps) !== stableJson(plan.steps) ||
       plan.steps.at(-1)?.pourTo !== plan.waterG ||
       (plan.method === 'hario-switch' && plan.steps.some(step => !step.valve))) return
   return plan
@@ -47,7 +50,7 @@ function sameLot(a: BrewLog, b: BrewLog) {
 // provenance key; require complete raw records instead, not inferred chemistry.
 // All tracked plan fields and completion/timestamp evidence require known v1
 // provenance, not missing, estimated, incompatible or sanitized-away metadata.
-function knownProvenance(cup: BrewLog) {
+export function knownProvenance(cup: BrewLog) {
   const provenance = cup.provenance
   if (provenance?.version !== 1 || !provenance.fields ||
       stableJson(sanitizeBrewLogProvenance(cup).provenance) !== stableJson(provenance)) return false
@@ -62,11 +65,12 @@ function knownProvenance(cup: BrewLog) {
 
 function validCup(cup: BrewLog) {
   return typeof cup.id === 'string' && !!cup.id && Number.isFinite(cup.createdAt) && Number.isFinite(cup.startedAt) &&
-    Number.isFinite(cup.durationS) && cup.durationS > 0 && knownProvenance(cup) && !!completePlan(cup) && !!knownWater(cup.waterSnapshot)
+    Number.isFinite(cup.durationS) && cup.durationS > 0 && knownProvenance(cup) && !!completePlan(cup) && !!knownWater(cup.waterSnapshot) &&
+    (cup.waterTrialTarget === undefined || !!knownWater(cup.waterTrialTarget))
 }
 
 /** Absent parent is distinct from invalid evidence. An orphan cannot become a root. */
-function series(log: BrewLog, journal: BrewLog[]) {
+function series(log: BrewLog, journal: BrewLog[], read: (key:string)=>string|null) {
   const index = new Map<string, BrewLog | undefined>()
   for (const row of journal) index.set(row.id, index.has(row.id) ? undefined : row)
   const parentOf = (row: BrewLog): BrewLog | null | undefined => {
@@ -74,7 +78,7 @@ function series(log: BrewLog, journal: BrewLog[]) {
       if (row.recipeId !== undefined && (typeof row.recipeId !== 'string' || !row.recipeId)) return undefined
       if (row.reference !== undefined && (!row.reference || !Number.isInteger(row.reference.sourceRating) || row.reference.sourceRating < 1 || row.reference.sourceRating > 5)) return undefined
       if (row.trial !== undefined && (!row.trial || !['grind','dose'].includes(row.trial.variable) || !['sour','bitter','weak','balanced'].includes(row.trial.baselineTaste))) return undefined
-      const raw = row.recipeId ? localStorage.getItem(sourceKey(row.recipeId)) : null
+      const raw = row.recipeId ? read(sourceKey(row.recipeId)) : null
       const linked = raw === null ? undefined : trialSource(row, index, () => raw)
       if (raw !== null && !linked) return undefined
       // A legacy ID-only reference cannot establish identity after replacement.
@@ -117,19 +121,23 @@ function samePlan(next: RepeatPlan, cup: RepeatPlan) {
     stableJson(next.waterPlan) === stableJson(cup.waterPlan) &&
     next.doseG === cup.doseG && next.waterG === cup.waterG && next.tempC === cup.tempC &&
     sameGrinderProfile(next.grind?.grinder, cup.grind?.grinder) &&
-    !!next.grind?.setting && !!cup.grind?.setting && sameSetting(next.grind.setting, cup.grind.setting) &&
+    !!next.grind?.setting && !!cup.grind?.setting && sameSettingOnProfile(next.grind.setting, cup.grind.setting, next.grind.grinder, cup.grind.grinder) &&
     next.grind.size === cup.grind.size && stableJson(next.steps) === stableJson(cup.steps)
 }
 
 /** Completed cups of this series with an exact known plan and actual water record. */
-export function triedCups(next: RepeatPlan, source: BrewLog, journal: BrewLog[]) {
+export function triedCups(next: RepeatPlan & Pick<BrewLog, 'waterTrialTarget'>, source: BrewLog, journal: BrewLog[], read=(key:string)=>localStorage.getItem(key)) {
   const candidate = completePlan(next)
   const actual = knownWater(source.waterSnapshot)
-  if (!candidate || !actual || !validCup(source)) return []
-  return series(source, journal).filter(cup => {
+  const target = knownWater(next.waterTrialTarget)
+  if (!candidate || !actual || !validCup(source) ||
+      (next.waterTrialTarget !== undefined && !target)) return []
+  return series(source, journal, read).filter(cup => {
     const plan = completePlan(cup)
     const water = knownWater(cup.waterSnapshot)
-    return !!plan && !!water && stableJson(actual) === stableJson(water) && samePlan(candidate, plan)
+    return !!plan && !!water && stableJson(actual) === stableJson(water) && samePlan(candidate, plan) &&
+      (target === undefined ? cup.waterTrialTarget === undefined :
+        stableJson(target) === stableJson(knownWater(cup.waterTrialTarget)))
   }).sort((a, b) => b.startedAt - a.startedAt || a.id.localeCompare(b.id))
 }
 

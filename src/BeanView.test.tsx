@@ -1,9 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { BeanProfile, BrewLog, GrinderProfile } from './types'
+import type { BeanProfile, BrewLog, GrinderProfile, Recipe } from './types'
 import type { BeanRecipeSelection } from './companion/types'
 import { DIAL_IN_PROFILES_KEY, type DialInProfile } from './beans/dialInProfile'
 import { BeanView } from './BeanView'
+import { makeRoasterSource } from './beans/roasterPlan'
 
 function renderBean(
   bean: BeanProfile,
@@ -106,6 +107,8 @@ describe('BeanView saved profile source trial', () => {
   const otherTrial = { ...trial, id: 'trial/2' }
   const sourceLink = /<a\b[^>]* href="#\/journal\/trial%2F3"[^>]*>Открыть пробу в журнале<\/a>/
   const missingCopy = 'Проба, по которой сохранён профиль, недоступна на этом устройстве.'
+  const referenceCopy = 'Сохранённый профиль — только ориентир.'
+  const legacyApply = 'Использовать этот профиль для рецепта'
 
   function renderSavedProfile(history: BrewLog[], sourceLogId = trial.id): string {
     const saved: DialInProfile = {
@@ -129,10 +132,15 @@ describe('BeanView saved profile source trial', () => {
     expect(html).not.toContain(missingCopy)
     expect(html).not.toContain('href="#/journal/baseline"')
     expect(html).not.toContain('href="#/journal/trial%2F2"')
+    expect(html).toContain(referenceCopy)
+    expect(html).not.toContain(legacyApply)
   })
 
   it('still links to the source trial when its baseline is missing', () => {
-    expect(renderSavedProfile([trial])).toMatch(sourceLink)
+    const html = renderSavedProfile([trial])
+    expect(html).toMatch(sourceLink)
+    expect(html).toContain(referenceCopy)
+    expect(html).not.toContain(legacyApply)
   })
 
   it.each([
@@ -146,6 +154,34 @@ describe('BeanView saved profile source trial', () => {
     expect(html).toContain(missingCopy)
     expect(html).not.toContain('Открыть пробу в журнале')
     expect(html).not.toContain('href="#/journal/')
-    expect(html).toContain('Использовать этот профиль для рецепта')
+    expect(html).toContain(referenceCopy)
+    expect(html).not.toContain(legacyApply)
+  })
+})
+
+describe('saved roaster plan grind', () => {
+  it.each([
+    ['medium', 'средний'],
+    [undefined, 'Не указан'],
+  ] as const)('keeps %s independent from the starter calibration', (size, expected) => {
+    const bean = { id: 'lot-a', name: 'Киву', createdAt: 1 }
+    const recipe: Recipe = {
+      id: 'roaster', beanId: bean.id, title: 'Киву V60', method: 'v60',
+      doseG: 15, waterG: 245, tempC: 92, createdAt: 1,
+      steps: [{ duration: 45, pourTo: 40 }, { duration: 90, pourTo: 245 }],
+      grind: size ? { size } : undefined,
+    }
+    recipe.roasterSource = makeRoasterSource(recipe, 'https://roaster.example/kivu')
+    const html = renderToStaticMarkup(<BeanView bean={bean} recipes={[recipe]} history={[]}
+      profile={{ grinder: { id: 'comandante-c40' }, calibration: { medium: '27 кликов' } }}
+      selection={{ beanId: bean.id, method: 'v60', dose: 15, water: null }}
+      onChange={() => undefined} onBack={() => undefined} onMakeRecipe={() => undefined}
+      onRepeatSameLot={() => undefined} onOpenRoaster={() => undefined}
+      onOpenGrinder={() => undefined} onOpenGrindHelp={() => undefined} onOpenAI={() => undefined}
+    />)
+    expect(html).toContain('Помол по рецепту обжарщика')
+    expect(html).toContain(`-source-grind">${expected}</strong>`)
+    expect(html).toMatch(/-source-grind">[^<]+<\/strong><\/p><button[^>]*aria-describedby="[^"]+-source-grind"/)
+    expect(html).toContain('Заварить по рецепту обжарщика')
   })
 })

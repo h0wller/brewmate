@@ -15,6 +15,7 @@ import { extractionBackupPayload } from './extraction/backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './extraction/storedHistoryReader'
 import { collectPersonalBackup, unreadableCva } from './backupPersonal'
 import { inspectRawJsonFidelity, RAW_JSON_MAX_LENGTH } from './rawJsonInspection'
+import { captureObservationBackup, OBSERVATION_BACKUP_FIELD, readObservationImport } from './brewlog/backupObservations'
 
 /* Файл резервной копии: все данные для синхронизации + «Моя кофемолка» (она в синхронизацию не входит,
    но терять её при переезде на новый телефон не нужно) */
@@ -205,14 +206,22 @@ export function parseBackupJson(text: string): unknown {
   }
   const parsed: unknown = JSON.parse(text)
   let raw = parsed
+  let observationWrapper = false
   if (parsed && typeof parsed === 'object' && 'app' in parsed && parsed.app === MEASUREMENT_BACKUP_APP) {
-    if (!('version' in parsed) || parsed.version !== 1 || !('data' in parsed) ||
+    if (!('version' in parsed) || (parsed.version !== 1 && parsed.version !== 2) || !('data' in parsed) ||
         !parsed.data || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) {
       throw new Error('Формат копии измерений не поддерживается. Исходный файл не изменён.')
     }
+    observationWrapper = parsed.version === 2
+    if (Object.hasOwn(parsed, OBSERVATION_BACKUP_FIELD) || (observationWrapper && Object.keys(parsed).some(key => !['app','version','data'].includes(key)))) {
+      throw new Error('Некорректное размещение наблюдений Enso. Импорт остановлен.')
+    }
     raw = parsed.data
   }
+  const hasObservationSection = !!raw && typeof raw === 'object' && Object.hasOwn(raw, OBSERVATION_BACKUP_FIELD)
+  if (observationWrapper !== hasObservationSection) throw new Error('Формат копии наблюдений Enso не поддерживается. Исходный файл не изменён.')
   assertImportMergeFieldsValid(raw)
+  if (observationWrapper) readObservationImport(raw)
   if (hasHiddenRecipeGrindFields(raw)) {
     throw new Error('В копии есть несовместимые данные помола рецепта. Импорт остановлен до записи. Сохраните исходный файл и обновите приложение на совместимую версию.')
   }
@@ -341,13 +350,48 @@ export function prepareLocalBackupDownload(
     bottleRaw = undefined
     notices.push('Копия неполная: концентраты не включены. Скачайте исходные данные в разделе воды отдельно.')
   }
-  const content = { ...backup, ...personalSection(notices), ...observations, ...(waterProfiles?.length ? { waterProfiles } : {}), ...(waterConcentrates?.length ? { waterConcentrates } : {}) }
+  let observationBackup: ReturnType<typeof captureObservationBackup> | undefined
+  const unavailableObservations = () => notices.push('Копия неполная: исходные байты наблюдений Enso прочитать не удалось; они не включены. Сохраните их отдельно, когда хранилище будет доступно.')
+  try {
+    observationBackup = captureObservationBackup(localStorage, { logs: backup.logs, deleted: backup.deleted }, fromMemory)
+  } catch (error) {
+    // An already-labelled emergency memory copy is still useful when localStorage
+    // is inaccessible. A complete persisted backup may never silently omit reports.
+    if (!fromMemory) throw error
+    unavailableObservations()
+  }
+  let brewObservations = observationBackup?.section
+  const baseContent = { ...backup, ...personalSection(notices), ...observations,
+    ...(waterProfiles?.length ? { waterProfiles } : {}), ...(waterConcentrates?.length ? { waterConcentrates } : {}) }
+  const serialize = () => {
+    const content = { ...baseContent, ...(brewObservations ? { brewObservations } : {}) }
+    const extended = !!brewObservations || 'rawExtractionRecordsRecovery' in observations || 'archivedExtractionRecordsRecovery' in observations || Boolean(observations.extractionRecords?.length)
+    // Older version-1 readers must reject rather than silently drop reports.
+    const text = JSON.stringify(extended ? { app: MEASUREMENT_BACKUP_APP, version: brewObservations ? 2 : 1, data: content } : content, null, 2)
+    if (brewObservations && !brewObservations.recovery.length && text.length > RAW_JSON_MAX_LENGTH) {
+      throw new Error('Копия наблюдений слишком большая для обычного импорта. Полная копия не создана.')
+    }
+    return {
+      filename: brewObservations ? `brewmate-observations-${exportedAt.slice(0, 10)}.json` : extended ? `brewmate-measurements-${exportedAt.slice(0, 10)}.json` : fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),
+      text,
+    }
+  }
+  let download = serialize()
   assertBottlesUnchanged()
-  const extended = 'rawExtractionRecordsRecovery' in observations || 'archivedExtractionRecordsRecovery' in observations || Boolean(observations.extractionRecords?.length)
+  try { observationBackup?.assertUnchanged() }
+  catch (error) {
+    if (!fromMemory) throw error
+    // Do not export the stale/partially witnessed observation section, even as recovery.
+    brewObservations = undefined
+    unavailableObservations()
+    download = serialize()
+  }
+  if (brewObservations?.archived.length) notices.push('Наблюдения удалённых чашек хранятся в файле отдельно и не применяются при импорте. Сохраните исходный файл.')
+  if (brewObservations?.recovery.length) notices.push('В копии есть исходные байты наблюдений Enso для ручного восстановления. Обычный импорт недоступен. Сохраните исходный файл.')
   return {
-    filename: extended ? `brewmate-measurements-${exportedAt.slice(0, 10)}.json` : fromMemory ? `brewmate-memory-${exportedAt.slice(0, 10)}.json` : backupFileName(backup.exportedAt),
-    text: JSON.stringify(extended ? { app: MEASUREMENT_BACKUP_APP, version: 1, data: content } : content, null, 2),
+    ...download,
     notice: notices.join(' ') || 'Резервная копия скачана.',
     recovery: false,
+    incomplete: fromMemory,
   }
 }

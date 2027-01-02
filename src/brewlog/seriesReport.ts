@@ -1,5 +1,5 @@
 import { readExtractionHistory } from '../extraction/history'
-import { calculateCupExtraction, readExtractionMeasurement } from '../extraction/measurement'
+import { calculateCupExtraction, readExtractionMeasurement, readMassObservation } from '../extraction/measurement'
 import { formatMeasurementNumber } from '../extraction/measurementFormat'
 import type { BrewLog } from '../types'
 import { fmt } from '../useBrewTimer'
@@ -52,6 +52,8 @@ function extractionFacts(log: BrewLog) {
   const reportedMass = (mass?: { grams: number }) => mass ? `${formatMeasurementNumber(mass.grams)} г · со слов пользователя` : NOT_RECORDED
   const measurements = records.map(record => {
     const measurement = readExtractionMeasurement(record.measurement)
+    const masses = readMassObservation(record.measurement)
+    if (masses) return { ...empty, tds:'не записан', dryDose: reportedMass(masses.actualDryDose), beverageMass: reportedMass(masses.beverageMass) }
     if (!measurement) return { ...empty, tds: 'неподдерживаемый формат' }
     const reading = measurement.readings[measurement.selectedReadingIndex]
     const result = calculateCupExtraction(measurement)

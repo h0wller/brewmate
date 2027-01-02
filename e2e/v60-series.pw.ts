@@ -122,8 +122,15 @@ test('linked V60 series counts comparable choices offline and reopens one idle p
     await summary.click()
     const other = await context.newPage()
     await other.goto('/#/journal/' + cups[2].id)
-    await other.getByRole('button', { name: 'Доработать', exact: true }).click()
-    await expect(other.getByRole('button', { name: 'Доработать', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    const assessment = other.getByRole('region', { name: 'Быстрая оценка' })
+    if (await page.locator('html').getAttribute('data-recipe-study') === 'recipe32') {
+      const record = assessment.locator('details.guided-stored-decision')
+      if (!await record.evaluate(el => el.hasAttribute('open'))) await record.locator(':scope > summary').click()
+    }
+    const improve = assessment.getByRole('group', { name: 'Отметка для чашки', exact: true })
+      .getByRole('button', { name: 'Доработать', exact: true })
+    await improve.click()
+    await expect(improve).toHaveAttribute('aria-pressed', 'true')
     await other.close()
     await open.click()
     await expect(page.getByText(/Серия изменилась/)).toBeVisible()
@@ -199,9 +206,90 @@ test('mixed verdicts show no preferred plan and EY identifies unconfirmed planne
   await expect(page.getByText('Отметки одного варианта противоречивы. Предпочтительный план не определён. Выберите план для проверки.')).toBeVisible()
   await expect(page.getByRole('button',{name:'Открыть план на завтра'})).toHaveCount(0)
   await expect(page.getByText(/«Не повторять» — 1/)).toBeVisible()
-  await page.getByText('Измерения TDS и EY',{exact:true}).click()
-  await expect(page.getByText('Рассчитать EY · доза по плану 15 г, не подтверждена',{exact:true})).toBeVisible()
-  await page.getByText('Рассчитать EY · доза по плану 15 г, не подтверждена',{exact:true}).click()
-  await page.getByLabel('Фактическая доза, г (необязательно)',{exact:true}).fill('14')
-  await expect(page.getByText('Рассчитать EY · фактическая доза 14 г',{exact:true})).toBeVisible()
+  const study=await page.locator('html').getAttribute('data-recipe-study')==='recipe32'
+  const panel=page.getByRole('region',{name:study?'Замер TDS и EY':'Экстракция',exact:true})
+  if(study)await panel.getByRole('button',{name:'Добавить замер',exact:true}).click()
+  else await page.getByText('Измерения TDS и EY',{exact:true}).click()
+  await expect(page.getByText('Рассчитать EY или записать массы · доза по плану 15 г, не подтверждена',{exact:true})).toBeVisible()
+  await page.getByText('Рассчитать EY или записать массы · доза по плану 15 г, не подтверждена',{exact:true}).click()
+  const actualDose=panel.getByLabel('Фактическая доза, г (необязательно)',{exact:true})
+  await expect(actualDose).toHaveValue('')
+  await expect(actualDose).toHaveAttribute('placeholder','По плану: 15 г')
+  const before=await page.evaluate(()=>localStorage.getItem('brewmate.extraction-records.v1'))
+  await actualDose.fill('14')
+  await expect(actualDose).toHaveValue('14')
+  expect(await page.evaluate(()=>localStorage.getItem('brewmate.extraction-records.v1'))).toBe(before)
+  await expect(page.getByText('Рассчитать EY или записать массы · фактическая доза 14 г',{exact:true})).toBeVisible()
+})
+
+test('linked V60 series groups equivalent division spellings without writing history', async ({page}) => {
+  const profile={...grind.grinder,id:'eureka-drogheria'}
+  const cups=['6.1','6,10','6.2','6.20'].map((setting,index)=>cup(index+1,'Чашка '+index,{grind:{...grind,grinder:profile,setting}}))
+  await page.setViewportSize({width:390,height:844})
+  await page.addInitScript(({cups,bean,profile})=>{
+    localStorage.setItem('brewmate.beans.v1',JSON.stringify([bean]))
+    localStorage.setItem('brewmate.logs.v1',JSON.stringify(cups))
+    localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:profile,calibration:{}}))
+    for (const [i,row] of cups.entries()) {
+      localStorage.setItem('brewmate.decision.v1.'+JSON.stringify([row.id,row.createdAt]),i===0?'Доработать':'Повторить')
+      if(i) localStorage.setItem('brewmate.trial-source.v1.'+row.recipeId,JSON.stringify([cups[0].id,cups[0].createdAt]))
+    }
+  },{cups,bean,profile})
+  await page.goto('/#/journal/'+cups[0].id)
+  const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+  const summary=page.locator('summary').filter({hasText:'Серия V60'})
+  await expect(summary).toContainText('Сравнимы 4 из 4')
+  const before=await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage)))
+  await summary.click()
+  const series=summary.locator('..')
+  const groups=series.locator('.log-view-disclosure-body > div').filter({hasText:/«Повторить» —/})
+  await expect(groups).toHaveCount(2)
+  await expect(groups.filter({hasText:/^6\.1\s*·\s*«Повторить» — 1 из 2$/})).toHaveCount(1)
+  await expect(groups.filter({hasText:/^6\.2\s*·\s*«Повторить» — 2 из 2$/})).toHaveCount(1)
+  await expect(series.getByRole('list',{name:'Сравнимые чашки'}).getByRole('listitem')).toHaveCount(4)
+  expect(await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage)))).toEqual(before)
+})
+
+test('V60 water eligibility names only missing fields and keeps the original cups', async ({ page }) => {
+  test.setTimeout(90000)
+  const cases: [BrewLog['waterSnapshot'], string, BrewLog['waterSnapshot']?][] = [
+    [{ ...water, tds: undefined }, 'Не указан TDS воды'],
+    [{ name: water.name, gh: 64 }, 'Не указаны щёлочность и TDS воды'],
+    [{ name: water.name, alkalinity: 38 }, 'Не указаны GH и TDS воды'],
+    [undefined, 'Не указана вода'],
+    [water, 'Разные записи воды', { ...water, tds: 106 }],
+    [water, ''],
+  ]
+  await page.goto('/')
+  for (const [first, reason, second = first] of cases) {
+    const cups = [cup(1, 'Исходная', { doseG: 15, waterSnapshot: first }), cup(2, 'Проба', { waterSnapshot: second })]
+    const raw = JSON.stringify(cups)
+    await page.evaluate(({ cups, bean, raw }) => {
+      localStorage.setItem('brewmate.beans.v1', JSON.stringify([bean]))
+      localStorage.setItem('brewmate.logs.v1', raw)
+      localStorage.setItem('brewmate.trial-source.v1.' + cups[1].recipeId, JSON.stringify([cups[0].id, cups[0].createdAt]))
+      cups.forEach((row, i) => localStorage.setItem('brewmate.decision.v1.' + JSON.stringify([row.id, row.createdAt]), i ? 'Повторить' : 'Доработать'))
+    }, { cups, bean, raw })
+    await page.goto('/#/journal/cup-2')
+    await page.reload()
+    const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+    if (await notice.isVisible()) await notice.click()
+    const summary = page.locator('summary').filter({ hasText: 'Серия V60' })
+    await expect(summary).toContainText('Сравнимы ' + (second !== first ? 1 : reason ? 0 : 2) + ' из 2')
+    await summary.click()
+    const open = page.getByRole('button', { name: 'Открыть план на завтра' })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBeNull()
+    if (reason) {
+      const excluded = page.getByRole('list', { name: 'Исключены' })
+      await expect(excluded).toBeVisible()
+      expect((await excluded.getByRole('listitem').first().innerText()).split(' · ').at(-1)).toBe(reason)
+      await expect(open).toHaveCount(0)
+    } else {
+      await open.click()
+      await expect(page.getByRole('timer')).toHaveText('0:00')
+      await expect(page.getByText(/^Исходная чашка ·/)).toContainText('Проба')
+    }
+    expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(raw)
+  }
 })

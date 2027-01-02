@@ -3,6 +3,7 @@ import { sanitizeData, wouldDiscardOpaqueCurveEvidence } from './sync/merge'
 import { hasHiddenGrindFieldsInObject, migrateGrind } from './grinders/grind'
 import { prepareRecipeListChange } from './recipeListStorage'
 import type { RecipeListSnapshot } from './recipeListStorage'
+import { actualCupWater } from './brewlog/actualWater'
 import { repeatPlanFromLog } from './brewlog/repeatPlan'
 import { retainsOpaqueCupFields } from './brewlog/opaqueFields'
 import { logForStorage } from './brewlog/grindSource'
@@ -12,7 +13,7 @@ import { GRIND_CHECKS_KEY, PHOTO_GRIND_PROFILES_KEY, loadChecks, saveChecks } fr
 import { GRINDER_KEY } from './grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from './beans/dialInProfile'
 import { BOTTLES_KEY } from './water/bottles'
-import { supportsCupWater, WATER_KEY } from './water/profiles'
+import { supportsWaterPlan, WATER_KEY } from './water/profiles'
 
 const RKEY = 'brewmate.recipes.v1'
 export const CKEY = 'brewmate.cupping.v1'
@@ -203,9 +204,10 @@ export function canRepeatStoredPlan(log: BrewLog, confirmedDeleted?: Tombstones)
     // Notes, ratings, measurements and timestamps are not plan fields.
     const waterWitness = (cup: BrewLog) => stableJson({
       waterPlan: cup.waterPlan, waterSnapshot: cup.waterSnapshot, waterTrialTarget: cup.waterTrialTarget,
+      ...(cup.method === 'moccamaster' ? { waterSource: cup.provenance?.fields?.waterSnapshot, selectedWater: actualCupWater(cup) } : {}),
     })
     return !!actual && JSON.stringify(actual) === JSON.stringify(displayed) &&
-      (!supportsCupWater(log.method) || (current.createdAt === log.createdAt && waterWitness(current) === waterWitness(log)))
+      (!supportsWaterPlan(log.method) || (current.createdAt === log.createdAt && current.startedAt === log.startedAt && waterWitness(current) === waterWitness(log)))
   } catch { return false }
 }
 

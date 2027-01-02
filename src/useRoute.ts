@@ -9,7 +9,7 @@ let acceptedHash = typeof location === 'undefined' ? '' : location.hash
 // history without changing any guard, position, hash or route publication.
 let acceptedNavigationKind: 'initial' | 'internal' | 'history' = 'initial'
 export const getAcceptedNavigationKind = () => acceptedNavigationKind
-type DraftKind = 'recipe' | 'water'
+type DraftKind = 'recipe' | 'water' | 'cup'
 let draftGuard: { kind: DraftKind; guard: () => boolean } | undefined
 export function registerDraftExitGuard(kind: DraftKind, guard: () => boolean) {
   const registration = { kind, guard }

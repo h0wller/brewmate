@@ -36,7 +36,12 @@ export type WaterProfile = {
 }
 
 export function supportsCupWater(method: string) {
-  return method === 'v60' || method === 'hario-switch'
+  return method === 'v60' || method === 'hario-switch' || method === 'moccamaster'
+}
+
+// A plan can exist without any explicit actual selection.
+export function supportsWaterPlan(method: string) {
+  return supportsCupWater(method)
 }
 
 export const WATER_KEY = 'brewmate.water-profiles.v1'
@@ -194,6 +199,19 @@ export function volumeMixDiffers(profile: Pick<WaterProfile, 'gh' | 'alkalinity'
     const final = volumeMixFinal(profile.mix)
     return (['gh', 'alkalinity'] as const).some(axis =>
       profile[axis] !== undefined && final[axis] !== undefined && profile[axis] !== final[axis])
+  } catch { return false }
+}
+
+/** As with volume instructions, only a jointly known, different mass axis proves a discrepancy. */
+export function massMixDiffers(profile: Pick<WaterProfile, 'ghMgKg' | 'alkalinityMgKg' | 'massMix'>): boolean {
+  try {
+    const mix = massMixRecipe(profile.massMix)
+    if (!mix) return false
+    const { final } = massMixComposition(mix)
+    return (['gh', 'alkalinity'] as const).some(axis => {
+      const recorded = axis === 'gh' ? profile.ghMgKg : profile.alkalinityMgKg
+      return nonNegative(recorded) && final[axis] !== undefined && recorded !== final[axis]
+    })
   } catch { return false }
 }
 

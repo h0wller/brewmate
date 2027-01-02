@@ -36,3 +36,11 @@ describe('water trial records', () => {
     expect(assessWaterTrial(a, { ...b, method: 'hario-switch' })).toBeUndefined()
   })
 })
+
+it('names only a genuinely absent volume-water TDS, not zero or mass profile',async()=>{
+ const {missingRecordedVolumeTds}=await import('./waterTrial')
+ const water={name:'Контроль',gh:60,alkalinity:30}
+ expect(missingRecordedVolumeTds(water)).toBe(true)
+ expect(missingRecordedVolumeTds({...water,unit:'volume'})).toBe(true)
+ for(const value of [undefined,{name:'Нет данных'},{...water,tds:0},{...water,tds:100},{...water,tds:'unknown'},{...water,unit:'mass',ghMgKg:60,alkalinityMgKg:30},{...water,unit:'invalid'}])expect(missingRecordedVolumeTds(value)).toBe(false)
+})

@@ -1,8 +1,11 @@
+import { analyzeBrewEvidence } from './brewEvidence'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrewLog, Recipe } from '../types'
 import { linkSource, makeTrial, proposeTasteTrial } from './cupDecision'
 import { repeatPlanFromLog } from './repeatPlan'
 import { createBrewLogProvenance } from './provenance'
+import { strengthDoseReview, sweetnessTemperatureReview, temperatureReview } from './temperatureReview'
+import { brewObservationKey } from './brewObservation'
 import { triedCups } from './triedTrials'
 
 beforeEach(() => {
@@ -164,4 +167,185 @@ it('legacy reference alone cannot supply an exact historical link',()=>{
   const b=brewed(base,'b',14.3)
   localStorage.removeItem('brewmate.trial-source.v1.r-b')
   expect(match({...b,reference:{sourceLogId:'a',sourceRating:5}},[base,{...b,reference:{sourceLogId:'a',sourceRating:5}}])).toEqual([])
+})
+
+it('historical pour matching requires exact retained steps and no extra water target', () => {
+  const next=makeTrial(repeatPlanFromLog(base)!,'more','r-pour',456,'pourSteps')!
+  expect(linkSource(next.id,base)).toBeTypeOf('function')
+  const prior=recorded({...base,...next,id:'pour',recipeId:next.id,createdAt:base.createdAt+1000})
+  expect(triedCups(next,base,[base,prior])).toEqual([prior])
+  for (const other of [
+    {...prior,steps:prior.steps.map((step,i)=>i===1?{...step,futureInstruction:'opaque'}:step)},
+    {...prior,waterTrialTarget:prior.waterPlan},
+  ]) expect.soft(triedCups(next,base,[base,other]), JSON.stringify(other)).toEqual([])
+})
+
+it('historical water experiment remains recognized when the same recorded target is retained', () => {
+  const target={name:'Другая вода',gh:70,alkalinity:40,tds:120}
+  const next=makeTrial(repeatPlanFromLog(base)!,target,'r-water',456,'waterPlan',undefined,base.waterSnapshot)!
+  expect(linkSource(next.id,base)).toBeTypeOf('function')
+  const prior=recorded({...base,...next,id:'water',recipeId:next.id,createdAt:base.createdAt+1000})
+  expect(triedCups(next,base,[base,prior])).toEqual([prior])
+  expect(triedCups(next,base,[base,{...prior,waterTrialTarget:undefined}])).toEqual([])
+})
+
+it('historical equivalence refuses opaque water fields instead of normalizing them away', () => {
+  const next=makeTrial(repeatPlanFromLog(base)!,'more','r-pour',456,'pourSteps')!
+  expect(linkSource(next.id,base)).toBeTypeOf('function')
+  const prior=recorded({...base,...next,id:'pour',recipeId:next.id,createdAt:base.createdAt+1000})
+  expect(triedCups(next,base,[base,prior])).toEqual([prior])
+  const opaque={...base.waterPlan!,futureMixInstruction:123}
+  for (const other of [{...prior,waterPlan:opaque},{...prior,waterSnapshot:opaque}])
+    expect.soft(triedCups(next,base,[base,other]), JSON.stringify(other)).toEqual([])
+  const opaqueSource={...base,waterSnapshot:opaque}
+  expect.soft(triedCups(next,opaqueSource,[opaqueSource,prior])).toEqual([])
+  // An explicit legacy volume marker is the same known representation, not an opaque instruction.
+  const legacy={...prior,waterPlan:{...base.waterPlan!,unit:'volume'},waterSnapshot:{...base.waterSnapshot!,unit:'volume'}} as unknown as BrewLog
+  expect(triedCups(next,base,[base,legacy])).toEqual([legacy])
+  const target={name:'Другая вода',gh:70,alkalinity:40,tds:120}
+  const waterNext=makeTrial(repeatPlanFromLog(base)!,target,'r-water',456,'waterPlan',undefined,base.waterSnapshot)!
+  expect(linkSource(waterNext.id,base)).toBeTypeOf('function')
+  const waterPrior=recorded({...base,...waterNext,id:'water',recipeId:waterNext.id,createdAt:base.createdAt+1000})
+  expect(triedCups(waterNext,base,[base,waterPrior])).toEqual([waterPrior])
+  const opaqueTarget={...target,futureMixInstruction:123}
+  expect.soft(triedCups({...waterNext,waterTrialTarget:opaqueTarget},base,[base,{...waterPrior,waterTrialTarget:opaqueTarget}])).toEqual([])
+})
+
+
+it('reviews only the same V60 bitterness goal and a single comparable temperature change', () => {
+  const child = recorded({ ...base, id: 'b', recipeId: 'cooler', tempC: 92,
+    startedAt: base.createdAt + 1000, createdAt: base.createdAt + 166000 })
+  localStorage.setItem('brewmate.grinder.v1', JSON.stringify({ grinder, calibration: {} }))
+  localStorage.setItem('brewmate.logs.v1', JSON.stringify([base, child]))
+  linkSource('cooler', base)
+  const check = (cup: BrewLog) => temperatureReview(cup, [base, cup], 'bitter', { flow: 'normal' })?.kind
+  expect(check(child)).toBe('confirm')
+  const candidate = temperatureReview(child, [base, child], 'bitter', { flow: 'normal' })
+  expect(candidate?.kind).toBe('confirm')
+  if (candidate?.kind !== 'confirm') throw new Error('Expected confirmation')
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal' }, candidate.witness)?.kind).toBe('compare')
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'unknown' }, candidate.witness)?.kind).toBe('unavailable')
+  localStorage.setItem('brewmate.decision.v1.' + JSON.stringify([base.id, base.createdAt]), 'Повторить')
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal' }, candidate.witness)?.kind).toBe('confirm')
+  localStorage.removeItem('brewmate.decision.v1.' + JSON.stringify([base.id, base.createdAt]))
+  const reportKey = brewObservationKey(base)!
+  const report = { version: 1, source: 'user_reported', recordedAtMs: base.createdAt,
+    cup: { logId: base.id, createdAt: base.createdAt, startedAt: base.startedAt },
+    context: { method: 'v60', recipeId: base.recipeId, durationS: base.durationS, durationSource: base.provenance?.fields?.durationS ?? null },
+    answers: { flow: 'unknown' } }
+  localStorage.setItem(reportKey, JSON.stringify(report))
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal' }, candidate.witness)?.kind).toBe('unavailable')
+  localStorage.setItem(reportKey, JSON.stringify({ ...report, answers: { flow: 'slow' } }))
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal' }, candidate.witness)?.kind).toBe('unavailable')
+  localStorage.setItem(reportKey, JSON.stringify({ ...report, answers: { flow: 'normal' } }))
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal' }, candidate.witness)?.kind).toBe('confirm')
+  const plannedPours = analyzeBrewEvidence(base).plan!.additionWindows
+  localStorage.setItem(reportKey, JSON.stringify({ ...report, answers: { flow: 'normal', pourCount: plannedPours + 2 } }))
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal', pourCount: plannedPours + 2 })?.kind).toBe('unavailable')
+  localStorage.removeItem(reportKey)
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal', pourCount: plannedPours + 2 })?.kind).toBe('unavailable')
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal', pourCount: plannedPours })?.kind).toBe('confirm')
+  localStorage.setItem('brewmate.decision.v1.' + JSON.stringify([child.id, child.createdAt]), 'Не повторять')
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'normal' }, candidate.witness)?.kind).toBe('unavailable')
+  localStorage.removeItem('brewmate.decision.v1.' + JSON.stringify([child.id, child.createdAt]))
+  expect(temperatureReview(child, [base, child], 'sour', { flow: 'normal' })?.kind).toBe('other')
+  expect(temperatureReview(child, [base, child], 'bitter', { flow: 'slow' })?.kind).toBe('unavailable')
+  for (const change of [{ doseG: 16 }, { beanId: 'other' }, { durationS: 30 },
+    { waterSnapshot: { ...base.waterSnapshot!, gh: 80 } }, { grind: { grinder, setting: '23' } }]) {
+    expect(check({ ...child, ...change })).toBe('unavailable')
+  }
+  localStorage.setItem('brewmate.deleted.v1', JSON.stringify({ a: base.createdAt }))
+  expect(check(child)).toBe('unavailable')
+})
+
+
+it('reviews only an exact linked V60 dose reduction and honest normal-flow observations',()=>{
+  const child=recorded({...base,id:'strength-child',recipeId:'strength-recipe',doseG:14.3,createdAt:base.createdAt+166000})
+  localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder,calibration:{}}))
+  localStorage.setItem('brewmate.logs.v1',JSON.stringify([base,child]))
+  const key='brewmate.trial-source.v1.'+child.recipeId
+  linkSource(child.recipeId!,base)
+  const checks=()=>strengthDoseReview(child,[base,child],{flow:'normal'})
+  expect(checks()).toBeUndefined()
+  const report={version:1,source:'user_reported',recordedAtMs:base.createdAt,
+    cup:{logId:base.id,createdAt:base.createdAt,startedAt:base.startedAt},
+    context:{method:'v60',recipeId:base.recipeId,durationS:base.durationS,durationSource:base.provenance?.fields?.durationS??null},
+    answers:{flow:'normal'}}
+  localStorage.setItem(brewObservationKey(base)!,JSON.stringify(report))
+  const first=checks()
+  expect(first?.kind).toBe('confirm')
+  if(first?.kind!=='confirm')throw Error('Missing comparable dose review')
+  expect(strengthDoseReview(child,[base,child],{})?.kind).toBe('flow')
+  expect(temperatureReview(child,[base,child],'bitter',{flow:'normal'})).toBeUndefined()
+  const changedSource={...base,notes:'New raw note'}
+  localStorage.setItem('brewmate.logs.v1',JSON.stringify([changedSource,child]))
+  const changed=strengthDoseReview(child,[changedSource,child],{flow:'normal'})
+  expect(changed?.kind).toBe('confirm')
+  expect(changed?.kind==='confirm'&&changed.witness).not.toBe(first.witness)
+  localStorage.setItem('brewmate.logs.v1',JSON.stringify([base,child]))
+  for(const patch of [{waterSnapshot:{...base.waterSnapshot!,gh:80}},{tempC:92},{doseG:14},{beanId:'other'},{durationS:30}] satisfies Partial<BrewLog>[]){
+    const altered={...child,...patch}
+    localStorage.setItem('brewmate.logs.v1',JSON.stringify([base,altered]))
+    expect(strengthDoseReview(altered,[base,altered],{flow:'normal'})).toBeUndefined()
+  }
+  localStorage.setItem('brewmate.logs.v1',JSON.stringify([base,child]))
+  expect(strengthDoseReview(child,[base,child],{flow:'slow'})).toBeUndefined()
+  localStorage.setItem(brewObservationKey(base)!,JSON.stringify({...report,answers:{flow:'normal',pourCount:5}}))
+  expect(checks()).toBeUndefined()
+  localStorage.setItem(brewObservationKey(base)!,JSON.stringify(report))
+  localStorage.setItem(key,JSON.stringify([base.id,base.createdAt,'repeat']))
+  expect(checks()).toBeUndefined()
+  localStorage.removeItem(key)
+  expect(checks()).toBeUndefined()
+})
+
+it('sweetness compares only an exact +1°C linked V60 after fresh explicit conditions, with no durable verdict',()=>{
+  const child=recorded({...base,id:'sweet-child',recipeId:'sweet-recipe',tempC:94,createdAt:base.createdAt+166000})
+  const profile={grinder,calibration:{}}
+  localStorage.setItem('brewmate.grinder.v1',JSON.stringify(profile))
+  localStorage.setItem('brewmate.logs.v1',JSON.stringify([base,child]))
+  const key='brewmate.trial-source.v1.'+child.recipeId
+  linkSource(child.recipeId!,base)
+  const check=()=>sweetnessTemperatureReview(child,[base,child],{flow:'normal'})
+  expect(sweetnessTemperatureReview(child,[base,child],{})?.kind).toBe('flow')
+  const first=check()
+  expect(first?.kind).toBe('confirm')
+  if(first?.kind!=='confirm')throw Error('Missing comparable sweetness review')
+  expect(temperatureReview(child,[base,child],'bitter',{flow:'normal'})?.kind).not.toBe('compare')
+  // An absent source report isn't evidence; still requires explicit conditions.
+  const report={version:1,source:'user_reported',recordedAtMs:base.createdAt,
+    cup:{logId:base.id,createdAt:base.createdAt,startedAt:base.startedAt},
+    context:{method:'v60',recipeId:base.recipeId,durationS:base.durationS,durationSource:base.provenance?.fields?.durationS??null},
+    answers:{flow:'slow'}}
+  localStorage.setItem(brewObservationKey(base)!,JSON.stringify(report))
+  expect(check()).toBeUndefined()
+  localStorage.removeItem(brewObservationKey(base)!)
+  localStorage.setItem('brewmate.grinder.v1',JSON.stringify({...profile,other:'changed raw'}))
+  const changed=check()
+  expect(changed?.kind).toBe('confirm')
+  expect(changed?.kind==='confirm'&&changed.witness).not.toBe(first.witness)
+  localStorage.setItem('brewmate.grinder.v1',JSON.stringify(profile))
+  for(const patch of [{waterSnapshot:{...base.waterSnapshot!,gh:80}},{tempC:95},{doseG:16},{beanId:'other'},{durationS:30}] satisfies Partial<BrewLog>[]){
+    const altered={...child,...patch}
+    localStorage.setItem('brewmate.logs.v1',JSON.stringify([base,altered]))
+    expect(sweetnessTemperatureReview(altered,[base,altered],{flow:'normal'})).toBeUndefined()
+  }
+  localStorage.setItem('brewmate.logs.v1',JSON.stringify([base,child]))
+  expect(sweetnessTemperatureReview(child,[base,child],{flow:'unknown'})).toBeUndefined()
+  localStorage.setItem(key,JSON.stringify([base.id,base.createdAt,'repeat']))
+  expect(check()).toBeUndefined()
+  localStorage.removeItem(key)
+  expect(check()).toBeUndefined()
+})
+
+
+it('finds an earlier completed cup despite equivalent division spelling', () => {
+  const profile={...grinder,id:'eureka-drogheria'}
+  const root=recorded({...base,grind:{grinder:profile,setting:'6.1'}})
+  const b=brewed(root,'b',14.3)
+  const next=makeTrial(repeatPlanFromLog(b)!,15,'p',0,'doseG')!
+  const equivalent={...next,grind:{...next.grind,setting:'6,10'}}
+  expect(triedCups(equivalent,b,[root,b])).toEqual([root])
+  for(const setting of ['6.2','6.1 мкм','≈6.1'])
+    expect(triedCups({...next,grind:{...next.grind,setting}},b,[root,b])).toEqual([])
 })

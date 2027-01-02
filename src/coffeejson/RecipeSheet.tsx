@@ -53,10 +53,21 @@ export default function RecipeSheet({ recipe, close }: { recipe: SharedRecipe; c
     }
   }
 
-  return <dialog ref={dialog} onClose={close} className="recipe-sheet" aria-labelledby="share-title">
+  // Native close restores focus immediately, but the close event is queued.
+  // Clear the owning selection in this action as well so Enter can reopen.
+  function dismiss() {
+    dialog.current?.close()
+    close()
+  }
+
+  return <dialog ref={dialog} onClose={close} onCancel={event => { event.preventDefault(); dismiss() }} className="recipe-sheet" aria-labelledby="share-title">
     <div className="header">
       <h2 id="share-title">Поделиться</h2>
-      <button type="button" onClick={() => dialog.current?.close()} aria-label="Закрыть">×</button>
+      <button type="button" className="recipe-sheet-close" onClick={dismiss} aria-label="Закрыть">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" focusable="false">
+          <path d="M6 6 18 18 M18 6 6 18" />
+        </svg>
+      </button>
     </div>
     <p className="recipe-sheet-name">{publicTitle(recipe.title)}</p>
     {error ? <p role="alert">{error}</p> : !url ? <p role="status">Готовлю ссылку…</p> : <>

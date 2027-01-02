@@ -60,7 +60,7 @@ test('restores comparison refs offline and asks to choose again when a record is
   await expect(row(/Расчётный EY/)).toHaveText(['10%', '21%'])
 
   const selection = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null'), selectionKey)
-  const expected = { version: 1, firstId: 'A', secondId: 'B', firstRecordId: 'a2', secondRecordId: 'b1' }
+  const expected = { version: 1, firstId: 'A', secondId: 'B', firstRecordId: 'a2', secondRecordId: '' }
   await expect.poll(selection).toEqual(expected)
   const bytes = () => page.evaluate(({ journal, measurements, selectionKey }) => ({
     logs: localStorage.getItem(journal),
@@ -115,4 +115,63 @@ test('restores comparison refs offline and asks to choose again when a record is
   await expect(missingCup.getByRole('combobox', { name: 'Первая чашка', exact: true })).toHaveValue('A')
   await expect(missingCup.getByRole('combobox', { name: 'Вторая чашка', exact: true })).toHaveValue('')
   await expect(missingCup.getByRole('table', { name: 'Сохранённые измерения чашек' })).toHaveCount(0)
+})
+
+
+test('an automatic single measurement is not a saved choice when another arrives', async ({ context, page, request }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
+  const logsJson = JSON.stringify([a, b]), initialRecords = JSON.stringify([saved[0], saved[2]])
+  await page.addInitScript(({ journal, measurements, logsJson, initialRecords }) => {
+    if (localStorage.getItem('qa134-automatic-seeded')) return
+    localStorage.setItem(journal, logsJson)
+    localStorage.setItem(measurements, initialRecords)
+    localStorage.setItem('qa134-automatic-seeded', '1')
+  }, { journal, measurements, logsJson, initialRecords })
+  await page.goto('/#/journal')
+  const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+  if (await notice.isVisible()) await notice.click()
+  await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+  const panel = page.getByRole('region', { name: 'Сравнение чашек' })
+  await panel.getByRole('combobox', { name: 'Первая чашка', exact: true }).selectOption('A')
+  await panel.getByRole('combobox', { name: 'Вторая чашка', exact: true }).selectOption('B')
+  const table = panel.getByRole('table', { name: 'Сохранённые измерения чашек' })
+  const row = (name: RegExp) => table.getByRole('row', { name }).getByRole('cell')
+  const selection = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null'), selectionKey)
+  await expect(row(/TDS напитка/)).toHaveText(['1,2%', '1,4%'])
+  await expect(panel.getByRole('combobox', { name: 'Замер первой чашки', exact: true })).toHaveCount(0)
+
+  // Model a measurement saved by another open tab: the current comparison
+  // receives the real StorageEvent and sees both valid records.
+  const writer = await context.newPage()
+  await writer.goto('/#/journal')
+  const updatedRecords = JSON.stringify(saved)
+  await writer.evaluate(({ key, value }) => localStorage.setItem(key, value), { key: measurements, value: updatedRecords })
+  const picker = panel.getByRole('combobox', { name: 'Замер первой чашки', exact: true })
+  await expect(picker).toHaveValue('')
+  await expect(row(/TDS напитка/)).toHaveText(['—', '1,4%'])
+  await expect(panel.getByText('Вторая минус первая: TDS нет данных; EY нет данных', { exact: true })).toBeVisible()
+  await expect.poll(selection).toEqual({ version: 1, firstId: 'A', secondId: 'B', firstRecordId: '', secondRecordId: '' })
+
+  await picker.scrollIntoViewIfNeeded()
+  await page.screenshot({path: info.outputPath('choose-measurement.png')})
+  await page.reload()
+  await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+  await expect(picker).toHaveValue('')
+  await expect(row(/TDS напитка/)).toHaveText(['—', '1,4%'])
+  await picker.selectOption('a2')
+  await expect(row(/TDS напитка/)).toHaveText(['2%', '1,4%'])
+  await expect.poll(selection).toMatchObject({ firstRecordId: 'a2', secondRecordId: '' })
+  const third = manualRecord(a, 'a3', 1.8)
+  const threeRecords = JSON.stringify([...saved, third])
+  await writer.evaluate(({ key, value }) => localStorage.setItem(key, value), { key: measurements, value: threeRecords })
+  await expect(picker.getByRole('option')).toHaveCount(4)
+  await expect(picker).toHaveValue('a2')
+  await expect(row(/TDS напитка/)).toHaveText(['2%', '1,4%'])
+  await page.reload()
+  await page.getByRole('button', { name: 'Сравнить чашки', exact: true }).click()
+  await expect(picker).toHaveValue('a2')
+  await expect(row(/TDS напитка/)).toHaveText(['2%', '1,4%'])
+  expect(await page.evaluate(({ journal, measurements }) => [localStorage.getItem(journal), localStorage.getItem(measurements)], { journal, measurements })).toEqual([logsJson, threeRecords])
+  await writer.close()
 })

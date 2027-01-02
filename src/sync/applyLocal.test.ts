@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { applyLocalData } from './applyLocal'
 import { emptyData } from './merge'
 import { assertLocalJournalWritable, canRepeatStoredPlan, deleteJournalEntry, loadLogs, prependRepeatedRecipe, saveDeleted, saveJournalChange, saveLogs } from '../storage'
@@ -8,11 +8,20 @@ import { prepareLocalBackupDownload } from '../backup'
 import { emptyProfile } from '../grinders/profile'
 import { DIAL_IN_PROFILES_KEY } from '../beans/dialInProfile'
 import { EXTRACTION_RECORDS_KEY } from '../extraction/storedHistoryReader'
+import { GRIND_CHECKS_KEY, GRIND_CHECKS_PROTECTED, loadChecks } from '../grind/store'
 
 const store: Record<string, string> = {}
 
 function fakeStorage(failOn?: string, readError = false) {
   return {
+    get length() {
+      if (readError) throw new Error('SecurityError')
+      return Object.keys(store).length
+    },
+    key(index: number) {
+      if (readError) throw new Error('SecurityError')
+      return Object.keys(store)[index] ?? null
+    },
     getItem(k: string) {
       if (readError) throw new Error('SecurityError')
       return store[k] ?? null
@@ -37,6 +46,26 @@ describe('локальная запись импортированных дан�
     expect(Object.keys(store)).toContain(DIAL_IN_PROFILES_KEY)
   })
 
+  const check={id:'grind-1',at:10,setting:20,size:'medium',d10:100,d50:500,d90:900,n:300,source:'photo',calibrationFactor:1}
+  it.each([{flags:['clumps','future_flag']},{flags:'clumps'}])('rejects explicit malformed grinder quality before any bulk write: %j', ({flags}) => {
+    store[GRIND_CHECKS_KEY]=JSON.stringify([{...check,flags}],null,2)
+    store['brewmate.recipes.v1']='[]'
+    const storage=fakeStorage()
+    const writes=vi.spyOn(storage,'setItem')
+    ;(globalThis as unknown as {localStorage:Storage}).localStorage=storage
+    const before={...store}
+    expect(()=>applyLocalData({...emptyData(),grindChecks:loadChecks()})).toThrow(GRIND_CHECKS_PROTECTED)
+    expect(writes).not.toHaveBeenCalled()
+    expect(store).toEqual(before)
+  })
+  it('ordinary absent and genuine empty quality allow a bulk update without promoting legacy evidence', () => {
+    store[GRIND_CHECKS_KEY]=JSON.stringify([check,{...check,id:'clear',flags:[]}])
+    ;(globalThis as unknown as {localStorage:Storage}).localStorage=fakeStorage()
+    expect(applyLocalData({...emptyData(),grindChecks:loadChecks()})).toEqual([])
+    expect(loadChecks()).toHaveLength(2)
+    expect(loadChecks().find(row=>row.id==='grind-1')).not.toHaveProperty('flags')
+    expect(loadChecks().find(row=>row.id==='clear')?.flags).toEqual([])
+  })
   it('сбой одного ключа: остальные записаны, упавший назван', () => {
     ;(globalThis as unknown as { localStorage: Storage }).localStorage = fakeStorage(DIAL_IN_PROFILES_KEY)
     expect(applyLocalData(emptyData())).toEqual(['dial-in профили'])

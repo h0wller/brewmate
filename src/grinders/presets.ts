@@ -260,7 +260,12 @@ export function parseDialValue(settingInput: string | number, scale?: GrinderSca
     const clicksPerNum = clicksPerRot / numbersOnDial
     const rot = Number(rnc[1])
     const num = Number(rnc[2])
-    const sub = rnc[3] !== undefined ? Number(rnc[3]) : 0
+    if (rnc[3] === undefined) {
+      // The two-part notation is rotations + remaining clicks, not dial number.
+      return num < clicksPerRot ? rot * clicksPerRot + num : null
+    }
+    const sub = Number(rnc[3])
+    if (num >= numbersOnDial || sub >= clicksPerNum) return null
     return rot * clicksPerRot + num * clicksPerNum + sub
   }
 

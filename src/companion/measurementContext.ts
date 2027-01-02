@@ -1,6 +1,6 @@
 import type { BrewLog } from '../types'
 import { readExtractionHistory } from '../extraction/history'
-import { calculateCupExtraction, readExtractionMeasurement } from '../extraction/measurement'
+import { calculateCupExtraction, readExtractionMeasurement, readMassObservation } from '../extraction/measurement'
 import { EXTRACTION_RECORDS_KEY } from '../extraction/storedHistoryReader'
 import { formatMeasurementNumber as number } from '../extraction/measurementFormat'
 
@@ -15,10 +15,11 @@ export function measurementContext(log: BrewLog): string {
     const measurement = readExtractionMeasurement(record.measurement)
     return measurement ? [measurement] : []
   })
+  const masses = records.flatMap(record => { const mass = readMassObservation(record.measurement); return mass ? [mass] : [] })
   const parts: string[] = []
-  if (known.length === 0) parts.push(records.length || unanchored
+  if (known.length === 0) parts.push(records.length !== masses.length || unanchored
     ? 'Нет замеров напитка с подтверждённой привязкой и поддерживаемым форматом.'
-    : 'Замеров напитка не сохранено.')
+    : masses.length ? 'Замеров TDS напитка не сохранено.' : 'Замеров напитка не сохранено.')
   else {
     parts.push(known.length > visibleLimit
       ? 'Сохранённые замеры напитка (не воды), показано ' + visibleLimit + ' из ' + known.length + ' по порядку хранения:'
@@ -34,9 +35,16 @@ export function measurementContext(log: BrewLog): string {
       facts.push(result ? 'расчётный EY ' + number(result.yieldPercent) + '% (растворённое в напитке)' : 'EY не рассчитан')
       parts.push('Замер ' + (known.length - Math.min(known.length, visibleLimit) + i + 1) + ': ' + facts.join('; ') + '.')
     }
+    const selected = known.map(m => m.readings[m.selectedReadingIndex])
+    const differentTds = new Set(selected.map(r => r.tdsPercent)).size > 1
+    const differentInstruments = new Set(selected.map(r => r.instrument)).size > 1
+    if (differentTds) parts.push('Значения TDS различаются; причина не установлена.')
+    if (differentInstruments) parts.push('Указаны разные типы рефрактометра; сопоставимость измерений не подтверждена.')
+    if (differentTds || differentInstruments) parts.push('Не усредняю отдельные записи и не выбираю одну автоматически. Проверь условия измерений.')
     parts.push('TDS/EY сами по себе не определяют вкус или причину изменения экстракции.')
   }
-  if (records.length !== known.length) parts.push('Замеры в неподдерживаемом формате не интерпретируются.')
+  for (const mass of masses.slice(-visibleLimit)) parts.push('Фактическая доза ' + number(mass.actualDryDose.grams) + ' г (со слов пользователя)' + (mass.beverageMass ? '; масса напитка ' + number(mass.beverageMass.grams) + ' г (со слов пользователя)' : '') + '; TDS не записан, EY не рассчитан.')
+  if (records.length !== known.length + masses.length) parts.push('Замеры в неподдерживаемом формате не интерпретируются.')
   if (unanchored) parts.push('Старые замеры без привязки к чашке не используются.')
   return parts.join('\n')
 }

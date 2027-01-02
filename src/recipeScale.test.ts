@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fromDose, fromWater, ratioOf, scaleSteps } from './recipeScale'
+import { fromDose, fromWater, ratioOf, scaleSteps, v60WaterHint } from './recipeScale'
 import type { BrewStep } from './types'
 
 const STEPS: BrewStep[] = [
@@ -8,6 +8,20 @@ const STEPS: BrewStep[] = [
   { duration: 25, pourTo: 180 },
   { duration: 25, pourTo: 240 },
 ]
+
+describe('v60WaterHint', () => {
+  const plan = { method: 'v60', waterG: 240, steps: STEPS } as const
+  it('показывает первый выход за общий вес без пересчёта шагов', () => {
+    expect(v60WaterHint({ ...plan, waterG: 150 })).toBe('Шаг 3 — до 180 г, а всего воды 150 г.')
+    expect(STEPS.map(step => step.pourTo)).toEqual([45, 120, 180, 240])
+  })
+  it('не складывает накопительные цели и не угадывает неизвестную воду', () => {
+    expect(v60WaterHint(plan)).toBeUndefined()
+    expect(v60WaterHint({ ...plan, waterG: 0 })).toBeUndefined()
+    expect(v60WaterHint({ ...plan, waterG: NaN })).toBeUndefined()
+    expect(v60WaterHint({ ...plan, method: 'hario-switch', waterG: 150 })).toBeUndefined()
+  })
+})
 
 describe('ratioOf', () => {
   it('вода на грамм кофе; для нуля и отрицательных — ничего', () => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { METHODS, type MethodKey } from '../beans/engine'
 import { formatRoute } from '../route'
+import { supportsSharedSetup } from '../planOrigin'
 import { brewTime, decodeSharePreview } from './sharePreview'
 import { readSharedRecipe, type SharedRecipe } from './recipeShare'
 import { saveSharedRecipe } from './saveSharedRecipe'
@@ -66,7 +67,7 @@ export function ReceivedRecipe({ hash }: { hash: string }) {
           <div><dt>Нагрев</dt><dd>{plan.tempC} °C</dd></div>
           <div><dt>Время</dt><dd>{brewTime(plan.steps.reduce((total, step) => total + step.duration, 0))}</dd></div>
         </dl>
-        {saved ? <Saved {...saved} setup={plan.method === 'v60' || plan.method === 'hario-switch'} /> : <>
+        {saved ? <Saved {...saved} setup={supportsSharedSetup(plan.method)} /> : <>
           <button type="button" className="btn" onClick={save} disabled={busy}>{busy ? 'Сохраняю…' : 'Сохранить себе'}</button>
           {failed && <p role="alert">Не удалось сохранить. Проверьте доступ к хранилищу и повторите попытку.</p>}
         </>}
@@ -76,7 +77,8 @@ export function ReceivedRecipe({ hash }: { hash: string }) {
           <ol aria-label="Шаги заваривания">
             {plan.steps.map((step, i) => <li key={i}>
               <strong>{brewTime(step.duration)}</strong>
-              <span>{step.pourTo === (plan.steps[i - 1]?.pourTo ?? 0) ? 'Без долива' : `До ${step.pourTo} г`}
+              <span>{plan.method === 'moccamaster' && step.note ? step.note : step.pourTo === (plan.steps[i - 1]?.pourTo ?? 0) ? 'Без долива' : `До ${step.pourTo} г`}
+                {plan.method === 'moccamaster' && step.note && step.pourTo > (plan.steps[i - 1]?.pourTo ?? 0) && <small>{Number((step.pourTo - (plan.steps[i - 1]?.pourTo ?? 0)).toFixed(2))} г</small>}
                 {plan.method === 'hario-switch' && <small>{step.valve === 'closed' ? 'Клапан закрыт'
                   : step.valve === 'open' ? 'Клапан открыт' : 'Положение клапана не указано'}</small>}
               </span>

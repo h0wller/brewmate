@@ -1,3 +1,5 @@
+import { RepeatNavigation, type RepeatPlan as EspressoPlan } from './extraction/espresso/repeatPlan'
+import { LivingEnsoProvider, LivingEnsoDock } from './companion/LivingEnsoCue'
 import { recipeBeanLabel, recipeSuggestion } from './recipeStart'
 import { confirmedRoasterSource } from './beans/roasterPlan'
 import { isSharedCopy, planOriginText } from './planOrigin'
@@ -35,6 +37,8 @@ import { MixInstruction } from './water/MixInstruction'
 import { describeWater, waterSnapshot, type WaterSnapshot } from './water/profiles'
 import { repeatWaterContext } from './brewlog/repeatWater'
 import { RepeatWaterDialog } from './RepeatWaterDialog'
+import { RepeatDoseDialog } from './RepeatDoseDialog'
+import { readRepeatDoseContext, doseChoiceStillCurrent, type RepeatDoseContext, type RepeatDoseChoice } from './brewlog/repeatDose'
 import { CuppingList } from './CuppingList'
 import { CuppingSessionView } from './CuppingSession'
 import { BeansList } from './BeansList'
@@ -42,6 +46,7 @@ import { BeanView } from './BeanView'
 import { selectRoasterPlan, type RoasterPlan } from './beans/roasterPlan'
 import { selectSameLotPlan, type SameLotContext, type SameLotPlan } from './beans/sameLotPlan'
 import { TodayBagEntry } from './ui/shell/TodayBagEntry'
+import { TodayFocus } from './ui/shell/TodayFocus'
 import { readPackageLabel, type PackageLabel } from './ai/packageLabel'
 import type { BeanRecipeSelection } from './companion/types'
 import { beanSelectionFor } from './companion/selection'
@@ -64,14 +69,14 @@ import { formatRoute, shellSectionOf } from './route'
 import { WeeklySummary } from './ui/shell/WeeklySummary'
 import { LiveNavigation, LabHome } from './ui/shell/LiveNavigation'
 import type { Route } from './route'
-import { goBack, navigate, useRoute } from './useRoute'
+import { getAcceptedNavigationKind, goBack, navigate, useRoute } from './useRoute'
 import { LazyVisionBench } from './LazyVisionBench'
 import { EnsoGuidance, beanHint, seedHint, cupHint } from './companion/EnsoGuidance'
 import { activeBrewSessionKey, clearActiveBrewSession, getActiveBrewSessionStatus, inspectActiveBrewSession } from './brewlog/activeSession'
 import { createBrewLogProvenance } from './brewlog/provenance'
 import { savedDraftMatches } from './brewlog/savedDraftMatch'
 import { carryLogGrindSource } from './brewlog/grindSource'
-import { planValue, repeatPlanFromLog, type RepeatPlan } from './brewlog/repeatPlan'
+import { planValue, repeatPlanFromLog, repeatPlanWithDose, type RepeatPlan } from './brewlog/repeatPlan'
 import { hasHiddenGrindFields, recipeSaveFailure, type RecipeListSnapshot, type RecipeSaveIntent, type RecipeSaveFailure } from './recipeListStorage'
 import { reportStorageError } from './storageError'
 import { useConfirmedSection } from './useConfirmedSection'
@@ -102,12 +107,17 @@ type SameLotRepeatGuard = { bean: BeanProfile; context: SameLotContext; displaye
 type RepeatWaterChoiceRequest = {
   log: BrewLog; plan: RepeatPlan; seriesFrom?: BrewLog; sameLot?: SameLotRepeatGuard
   routeKey: string; originHash: string
-  planned: WaterSnapshot; actual: WaterSnapshot; target: boolean
+  planned: WaterSnapshot; actual: WaterSnapshot; target: boolean; doseChoice?: RepeatDoseChoice
 }
+type RepeatDoseChoiceRequest = { log: BrewLog; plan: RepeatPlan; seriesFrom?: BrewLog; sameLot?: SameLotRepeatGuard; routeKey: string; originHash: string; context: Exclude<RepeatDoseContext,{kind:'none'}> }
 
 export default function App() {
   const [settingsOperation] = useState(createSettingsOperationOwner)
   const route = useRoute()
+  const [espressoPlan, setEspressoPlan] = useState<EspressoPlan|null>(null)
+  useEffect(() => {
+    if (route.name === 'lab' && route.tool === 'espresso') return () => setEspressoPlan(null)
+  }, [route])
   const recipesHeading = useRef<HTMLHeadingElement>(null)
   const focusRecipes = useRef(false)
   const [expandedComparison, setExpandedComparison] = useState<string>()
@@ -132,12 +142,24 @@ export default function App() {
       navigate({ name: 'recipes' })
     }
   }
+  const cupPreflight = useRef<(() => string | undefined) | null>(null)
   const repeatDestination = useRef<string | null>(null)
   const routeKey = formatRoute(route)
+  // A new brew should begin at its own controls, not inherit the scroll
+  // position of the pack or the previous cup (WebKit retains it across hashes).
+  useLayoutEffect(() => {
+    if (route.name !== 'timer' || getAcceptedNavigationKind() !== 'internal' ||
+        !document.querySelector('.guided-timer-page')) return
+    window.scrollTo(0, 0)
+    const frame = requestAnimationFrame(() => window.scrollTo(0, 0))
+    return () => cancelAnimationFrame(frame)
+  }, [route.name, routeKey])
   const [repeatWaterChoice, setRepeatWaterChoice] = useState<RepeatWaterChoiceRequest>()
   const repeatWaterRequest = useRef<RepeatWaterChoiceRequest | undefined>(undefined)
   // Discard the pending choice only when leaving its originating route.
-  useEffect(() => () => { repeatWaterRequest.current = undefined; setRepeatWaterChoice(undefined) }, [routeKey])
+  const [repeatDoseChoice,setRepeatDoseChoice]=useState<RepeatDoseChoiceRequest>()
+  const repeatDoseRequest=useRef<RepeatDoseChoiceRequest | undefined>(undefined)
+  useEffect(() => () => { repeatWaterRequest.current = undefined; setRepeatWaterChoice(undefined);repeatDoseRequest.current=undefined;setRepeatDoseChoice(undefined) }, [routeKey])
   const prebrewDestination = useRef<string | null>(null)
   // Persist local changes before publishing the next projection. A rejected
   // stale snapshot must not navigate away or publish deletion intent.
@@ -273,18 +295,32 @@ export default function App() {
     return true
   }
   const saveRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, seriesFrom?: BrewLog, sameLot?: SameLotRepeatGuard): string | undefined => {
-    if (repeatDestination.current || repeatWaterRequest.current) return
+    if (cupPreflight.current?.()) return
+    if (repeatDestination.current || repeatWaterRequest.current || repeatDoseRequest.current) return
+    const dose=readRepeatDoseContext(log)
+    if(dose.kind!=='none'){
+      if(!canRepeatStoredPlan(log))return 'Исходная чашка изменилась. Откройте её заново перед повтором.'
+      const request={log,plan,seriesFrom,sameLot,routeKey,originHash:window.location.hash,context:dose}
+      repeatDoseRequest.current=request;setRepeatDoseChoice(request)
+      return
+    }
+    return continueRepeatedRecipe(log,plan,seriesFrom,sameLot)
+  }
+  const continueRepeatedRecipe=(log:BrewLog,plan:RepeatPlan,seriesFrom?:BrewLog,sameLot?:SameLotRepeatGuard,doseChoice?:RepeatDoseChoice):string|undefined=>{
     const water = repeatWaterContext(log)
     if (water.kind === 'different') {
       if (!canRepeatStoredPlan(log)) return 'Исходная чашка изменилась. Откройте её заново перед повтором.'
-      const request = { log, plan, seriesFrom, sameLot, routeKey, originHash: window.location.hash, planned: water.planned, actual: water.actual, target: water.target }
+      const request = { log, plan, seriesFrom, sameLot, routeKey, originHash: window.location.hash, planned: water.planned, actual: water.actual, target: water.target, doseChoice }
       repeatWaterRequest.current = request
       setRepeatWaterChoice(request)
       return
     }
-    return commitRepeatedRecipe(log, plan, water.planned ?? water.actual, seriesFrom)
+    return commitRepeatedRecipe(log, plan, water.planned ?? water.actual, seriesFrom,doseChoice)
   }
-  const commitRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, waterPlan: WaterSnapshot | undefined, seriesFrom?: BrewLog): string | undefined => {
+  const commitRepeatedRecipe = (log: BrewLog, plan: RepeatPlan, waterPlan: WaterSnapshot | undefined, seriesFrom?: BrewLog,doseChoice?:RepeatDoseChoice): string | undefined => {
+    // The water choice may have outlived the initial check.
+    const blocked = cupPreflight.current?.()
+    if (blocked) return blocked
     if (repeatDestination.current) return
     if (seriesFrom) {
       // A verdict, water record or link can change in another tab without changing the recipe.
@@ -306,14 +342,17 @@ export default function App() {
     // A selection may have stayed open while another tab changed the original.
     // Refuse before creating a link; the writer also rechecks persisted source.
     if (!canRepeatStoredPlan(log)) return 'Не удалось подтвердить сохранённый помол или план записи. Обновите экран перед повтором.'
+    if(!doseChoiceStillCurrent(log,readRepeatDoseContext(log),doseChoice)||doseChoice&&plan.doseG!==doseChoice.chosen)return 'Замеры дозы изменились. Откройте чашку заново перед повтором.'
     // A repeat is a new plan, not a trial or confirmation of today's actual water.
     const effectivePlan = { ...plan, waterPlan }
     const recipe = stamp({ ...effectivePlan, id: uid(), createdAt: Date.now() })
-    const linked = plan.method === 'v60' || plan.method === 'hario-switch'
+    const canReuseRepeat = plan.method === 'v60' || plan.method === 'hario-switch'
+    // Machine repeats need source lineage, not V60/Switch recipe reuse.
+    const linked = canReuseRepeat || plan.method === 'moccamaster'
     const unlink = linked ? linkSource(recipe.id, log, 'repeat') : undefined
     if (unlink === false) return 'Не удалось связать план с исходной чашкой. Проверьте хранилище.'
     const reuseSavedSwitch = plan.method === 'hario-switch' && readDecision(log) === 'Повторить'
-    const reuse = linked ? (existing: Recipe) => {
+    const reuse = canReuseRepeat ? (existing: Recipe) => {
       if (plan.method === 'hario-switch') {
         // Keep explicit “Создать рецепт” separate from reopening an already saved favourite plan.
         if (!(reuseSavedSwitch && existing.id === log.recipeId) && !isRepeatOf(existing.id, log)) return false
@@ -405,7 +444,6 @@ export default function App() {
     return true
   }
   const delLog = async (id: string): Promise<boolean> => {
-    const originHash = window.location.hash
     const commit = () => {
       const result = deleteJournalEntry(logs, id, Date.now(), pendingUnrelatedDeletes.current)
       if (result.status === 'failed') return false
@@ -413,7 +451,6 @@ export default function App() {
       publishSavedDeleted(result.deleted)
       if (result.status === 'marker_only') return false
       setLogs(result.logs)
-      if (window.location.hash === originHash) navigate({ name: 'journal' }, { replace: true })
       return true
     }
     try {
@@ -617,6 +654,22 @@ export default function App() {
       if (window.location.hash === originHash) setBeanCommandError(error instanceof Error ? error.message : String(error))
     } finally { beanRecipeWritePending.current = false }
   }
+  const dismissRepeatDose=(request:RepeatDoseChoiceRequest)=>{
+    if(repeatDoseRequest.current!==request)return
+    repeatDoseRequest.current=undefined;setRepeatDoseChoice(undefined)
+  }
+  const chooseRepeatDose=(request:RepeatDoseChoiceRequest,dose:number)=>{
+    const stillCurrent=()=>repeatDoseRequest.current===request&&window.location.hash===request.originHash
+    if(!stillCurrent())return 'Экран изменился. Откройте чашку заново.'
+    const choice={planned:request.plan.doseG,chosen:dose,witness:request.context.witness}
+    const proceed=(log:BrewLog,plan:RepeatPlan)=>{
+      if(!stillCurrent()||!canRepeatStoredPlan(log)||!doseChoiceStillCurrent(log,readRepeatDoseContext(log),choice))return 'Исходная чашка или замеры дозы изменились. Откройте чашку заново перед повтором.'
+      return continueRepeatedRecipe(log,repeatPlanWithDose(plan,dose),request.seriesFrom,request.sameLot,choice)
+    }
+    if(!request.sameLot)return proceed(request.log,request.plan)
+    const guard=request.sameLot
+    return withBeanRecipeCreation(()=>{const selected=verifySameLot(guard);return proceed(selected.log,selected.plan)}).catch(error=>error instanceof Error?error.message:String(error))
+  }
   const dismissRepeatWater = (request: RepeatWaterChoiceRequest) => {
     if (repeatWaterRequest.current !== request) return
     repeatWaterRequest.current = undefined
@@ -625,7 +678,7 @@ export default function App() {
   const chooseRepeatWater = (request: RepeatWaterChoiceRequest, water: WaterSnapshot) => {
     const stillCurrent = () => repeatWaterRequest.current === request && window.location.hash === request.originHash
     if (!stillCurrent()) return 'Экран изменился. Откройте чашку заново.'
-    if (!request.sameLot) return commitRepeatedRecipe(request.log, request.plan, water, request.seriesFrom)
+    if (!request.sameLot) return commitRepeatedRecipe(request.log, request.plan, water, request.seriesFrom,request.doseChoice)
     const guard = request.sameLot
     // The first same-lot lock was deliberately released while the picker was open.
     // Reacquire both existing gates and validate the same bean, grinder, verdict and source.
@@ -633,7 +686,7 @@ export default function App() {
       if (!stillCurrent()) return 'Экран изменился. Откройте чашку заново.'
       const selected = verifySameLot(guard)
       if (!canRepeatStoredPlan(request.log)) return 'Исходная чашка изменилась. Откройте её заново перед повтором.'
-      return commitRepeatedRecipe(selected.log, selected.plan, water)
+      return commitRepeatedRecipe(selected.log, request.doseChoice?repeatPlanWithDose(selected.plan,request.doseChoice.chosen):selected.plan, water,undefined,request.doseChoice)
     }).catch(error => error instanceof Error ? error.message : String(error))
   }
   const openRoasterRecipe = (bean: BeanProfile, context: SameLotContext, shown: RoasterPlan) => {
@@ -758,45 +811,62 @@ export default function App() {
         const studyTitle = r && document.documentElement.dataset.recipeStudy === 'recipe32' &&
           r.title.startsWith('Проба · Проба · ') && (r.trial || trialSource({ recipeId: r.id }, logs))
           ? r.title.replace(/^(?:Проба · ){2,}/, 'Проба · ') : r?.title
+        const guidedTimer = !!r && document.documentElement.dataset.recipeStudy === 'recipe32' &&
+          ['v60','hario-switch','moccamaster'].includes(r.method)
+        const compactOrigin = guidedTimer
+        // The title often already contains the bean and method. Keep context
+        // for custom titles without repeating the same information above Start.
+        const titleKey = (studyTitle ?? '').toLocaleLowerCase()
+        const guidedContext = r ? [METHODS[r.method as MethodKey]?.label ?? r.method,
+          r.beanId ? recipeBeanLabel(r, beans) : undefined]
+          .filter((part): part is string => !!part && !titleKey.includes(part.toLocaleLowerCase()))
+          .join(' · ') : ''
+        const planOrigin = r && <details className="study-timer-origin"><summary>План · {METHODS[r.method as MethodKey]?.label ?? 'Рецепт'}</summary>{recipeContext(r,true)}</details>
         return r ? (
-          <div className="timer-page">
+          <div className={guidedTimer ? "timer-page guided-timer-page" : "timer-page"}>
             <div className="timer-links">
               <button className="back" onClick={() => navigate({ name: 'recipes' })}>← Рецепты</button>
               <button className="chip" onClick={editRecipe}>{sharedCopy ? 'Зерно и кофемолка' : '✏️ Изменить рецепт'}</button>
+              {guidedTimer && <LivingEnsoDock />}
             </div>
             <h1 tabIndex={-1} ref={heading => {
               if (heading && (repeatDestination.current === r.id || prebrewDestination.current === r.id)) {
                 repeatDestination.current = null
                 prebrewDestination.current = null
-                heading.focus()
+                heading.focus({preventScroll:guidedTimer})
               }
             }}>{studyTitle}</h1>
             <div className="timer-summary">
-              {document.documentElement.dataset.recipeStudy === 'recipe32' && !grindCaveat
-                ? <details className="study-timer-origin"><summary>План · {METHODS[r.method as MethodKey]?.label ?? 'Рецепт'}</summary>{recipeContext(r,true)}</details>
-                : recipeContext(r,true)}
+              {compactOrigin ? (guidedContext && <div className="meta guided-method-context">{guidedContext}</div>) : (document.documentElement.dataset.recipeStudy === 'recipe32' && !grindCaveat ? planOrigin : recipeContext(r,true))}
               {waterSnapshot(r.waterPlan) && <div className="meta" style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(r.waterPlan)}</div>}
-              {(r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
+              {!guidedTimer && (r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
               {grind && <div className="meta" style={{ overflowWrap: 'anywhere' }}>
                 Помол · {savedGrindUnconfirmed && 'Настройка из исходного плана · '}{grind}
               </div>}
-              {sharedCopy && !grindView?.hasGrind && <div className="small">Помол можно указать перед стартом.</div>}
+              {sharedCopy && !(r.method === 'moccamaster' ? r.grind?.setting?.trim() : grindView?.hasGrind) && <div className="small">Помол можно указать перед стартом.</div>}
+              {sharedCopy && r.method === 'moccamaster' && r.grind?.setting?.trim() && !r.grind.grinder && <div className="small">Кофемолка не указана. Сверьте настройку перед стартом.</div>}
               {!sharedCopy && grindView && !grindView.hasGrind &&
-                <div className="small">Помол не указан в плане. Настройка не указана — укажи её в редакторе.</div>}
+                <div className="small">{guidedTimer ? 'Помол не указан. Настройка — в редакторе.' : 'Помол не указан в плане. Настройка не указана — укажи её в редакторе.'}</div>}
               {grindView && grindView.hasGrind && !grindView.saved && !grindView.savedApprox &&
                 <div className="small">Клики в этом плане не записаны. Укажи настройку в редакторе.</div>}
               {grindView?.saved && !savedGrindUnconfirmed && <div className="small">Настройка сохранена в плане.</div>}
               {grindView?.savedApprox && !grindView.saved &&
                 <div className="small">В плане указан ориентир, а не точная настройка. Проверь его на кофемолке.</div>}
               {grindCaveat && <div className="small">{grindCaveat}</div>}
-              {!sharedCopy && canSetGrind &&
+              {!guidedTimer && !sharedCopy && canSetGrind &&
                 <button type="button" className="chip" onClick={editRecipe}>Указать настройку</button>}
             </div>
             <BrewTimer key={r.id} recipe={r} onLog={addLog} onEditDose={editRecipe}
               checkGrinder={isLinkedGrindTrial(r, logs)
                 ? () => sameGrinderProfile(r.grind?.grinder, loadProfile().grinder)
                 : undefined}
-              history={logs} />
+              history={logs}
+              planDetails={compactOrigin ? <div className="study-plan-source">
+                {recipeContext(r,false)}
+                {r.planOrigin && <p className="small">{r.planOrigin.reason}</p>}
+                {(r.method === 'v60' || r.method === 'hario-switch') && <MixInstruction water={r.waterPlan} label="Как приготовить воду по плану" />}
+              </div> : undefined} />
+            {compactOrigin && canSetGrind && !sharedCopy && <button type="button" className="chip guided-grinder-edit" onClick={editRecipe}>Указать настройку</button>}
           </div>
         ) : <NotFound to={{ name: 'recipes' }} label="Рецепты" />
       }
@@ -912,16 +982,17 @@ export default function App() {
         return l ? (
           <LogView
             key={l.id}
+            preflightRef={cupPreflight}
             log={l}
             sourceLog={l.trial ? logs.find(x => x.id === l.trial?.sourceLogId) : l.reference ? logs.find(x => x.id === l.reference?.sourceLogId) : undefined}
             history={logs}
             beans={beans}
-            studyObservation={document.documentElement.dataset.recipeStudy === 'recipe32' ? <EnsoGuidance key={routeKey} readHint={readEnsoHint} /> : undefined}
+            studyObservation={document.documentElement.dataset.recipeStudy === 'recipe32' ? direct => <EnsoGuidance key={routeKey} readHint={() => readEnsoHint(direct)} /> : undefined}
             pendingDeletion={Object.hasOwn(deleted, l.id) && deleted[l.id] >= (l.updatedAt ?? 0)}
             onChange={changeLog}
             onBack={() => navigate({ name: 'journal' })}
             repeatPlanAvailable={canRepeatStoredPlan(l)}
-            doseTrialIntent={route.intent === 'dose-trial' && l.method === 'v60'}
+            doseTrialIntent={route.intent === 'dose-trial' && ['v60','hario-switch','moccamaster'].includes(l.method)}
             resumeTrial={trials?.length ? {
               recipes: trials,
               open: id => {
@@ -960,17 +1031,32 @@ export default function App() {
             return status ? [{ recipe, status }] : []
           } catch { return [] }
         })
-        const prepared = !active.length && !prebrewBlocked && typeof rawRecipes === 'string'
+        const study = document.documentElement.dataset.recipeStudy === 'recipe32'
+        // A mixed library is a deliberate choice, not evidence that V60 is today's plan.
+        const prepared = !active.length && !prebrewBlocked && typeof rawRecipes === 'string' && (!study || recipes.length === 1)
           ? selectPreparedV60({ recipes, beans, recipesUnavailable, activeSessions: sessionPresence })
           : null
         const firstBagPrimary = !active.length && !prepared && sessionPresence === 'none' &&
-          !prebrewBlocked && !recipesUnavailable && !beanState.error && !beanWritesPending && !beans.length
+          !prebrewBlocked && !recipesUnavailable && !beanState.error && !beanWritesPending && !beans.length && (!study || !recipes.length)
+        const mayChooseBean = sessionPresence === 'none' && !prebrewBlocked && !beanState.error && !recipesUnavailable && beans.length > 0
+        const chooseBeanFirst = mayChooseBean && (!study || !recipes.length)
+        const focus = active.length ? {title: 'Текущая чашка', detail: 'Продолжи или сохрани заваривание.', scene: 'today-active'}
+          : prepared ? {title: 'Сохранённый план', detail: 'Открой свой V60.', scene: 'today-prepared'}
+          : firstBagPrimary ? {title: 'Время для кофе', detail: 'Выбери способ и рецепт.', scene: 'today-first-cup'}
+          : sessionPresence !== 'none' || prebrewBlocked || recipesUnavailable ? {title: 'Проверь рецепт', detail: 'Данные не изменены.', scene: 'today-review'}
+          : chooseBeanFirst ? {title: 'Выбери зерно', detail: 'Найди план для своей пачки.', scene: 'today-bean'}
+          : {title: 'Выбери рецепт', detail: 'Открой свой план или создай новый.', scene: 'today-recipe'}
+        const shortcuts = <div className="today-shortcuts">
+          <button type="button" className="today-shortcut" onClick={() => navigate({ name: 'cupping' })}><Icon name="cup" size={20} /><span>Каппинг с друзьями</span><Icon name="arrow" size={18} /></button>
+          <button type="button" className="today-shortcut" onClick={() => navigate({ name: 'journal' })}><Icon name="clock" size={20} /><span>История чашек</span><Icon name="arrow" size={18} /></button>
+        </div>
         return (
-        <div className="today">
+        <div className={study ? "today today-workspace" : "today"} data-first-cup={study && firstBagPrimary ? '' : undefined}>
           <div className="today-title">
-            <h1>Сегодня</h1>
-            <span>{new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+            {study ? <div className="today-date-heading"><h1>Сегодня</h1><p>{new Date().toLocaleDateString('ru-RU', {day: 'numeric', month: 'long'})}</p></div> : <h1>Сегодня</h1>}
+            {study ? <><StudyMasthead route={route} routeKey={routeKey} /><button className="settings-link" aria-label="Настройки" onClick={() => navigate({name: 'settings'})}><Icon name="settings" size={22} /></button></> : <span>{new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</span>}
           </div>
+          {study && <TodayFocus {...focus} />}
           {active.length > 0 ? (
             <section aria-labelledby="today-active-brews">
               <h2 id="today-active-brews">Текущие чашки</h2>
@@ -984,7 +1070,7 @@ export default function App() {
           ) : null}
           {(beanCommandError || beanState.error) && <p role="alert">{beanCommandError || beanState.error}</p>}
           {prepared && <PreparedV60Card
-            model={prepared}
+            model={prepared} openLabel={study ? 'Открыть план' : undefined}
             grindLabel={formatGrind(prepared.recipe.grind)}
             waterLabel={isWaterTdsBand(prepared.recipe.waterTdsBand) ? WATER_TDS_BAND_LABEL[prepared.recipe.waterTdsBand] : undefined}
             onChooseRecipe={openBrew}
@@ -1008,11 +1094,17 @@ export default function App() {
             <p role="status">Незавершённое заваривание не удалось прочитать. Проверьте рецепт, исходные данные не изменены.</p>
           )}
           {!active.length && !prepared && !firstBagPrimary && (
-            sessionPresence === 'none' && !prebrewBlocked && !beanState.error && !recipesUnavailable && beans.length > 0
+            chooseBeanFirst
               ? <button type="button" className="btn" onClick={() => navigate({ name: 'beans' })}>Выбрать зерно</button>
               : <button type="button" className="btn" onClick={openBrew}>Выбрать рецепт</button>
           )}
-          <TodayBagEntry primary={firstBagPrimary} onConfirm={createBean} />
+          {study && !active.length && !prepared && !firstBagPrimary && mayChooseBean && !chooseBeanFirst &&
+            <button type="button" className="btn secondary today-secondary" onClick={() => navigate({ name: 'beans' })}>Выбрать зерно</button>}
+          {study && !firstBagPrimary && shortcuts}
+          {study && firstBagPrimary &&
+            <button type="button" className="btn today-brew-action" onClick={openBrew}><span>Заварить кофе</span><Icon name="arrow" size={22} /></button>}
+          <TodayBagEntry primary={firstBagPrimary} onConfirm={createBean} compact={study} />
+          {study && firstBagPrimary && shortcuts}
           <WeeklySummary logs={logs} />
         </div>
         )
@@ -1088,8 +1180,8 @@ export default function App() {
   const activeBeanSelection = !beanWritesPending && route.name === 'bean' && beanRecipeSelection?.beanId === route.id
     ? beanRecipeSelection
     : undefined
-  const readEnsoHint = () => {
-    if (repeatWaterChoice?.routeKey === routeKey || window.location.hash !== formatRoute(route)) return null
+  const readEnsoHint = (measurementSurface = false) => {
+    if (repeatDoseChoice?.routeKey===routeKey||repeatWaterChoice?.routeKey === routeKey || window.location.hash !== formatRoute(route)) return null
     try {
       if (route.name === 'bean' && activeBeanSelection) {
         const bean = beans.find(item => item.id === route.id)
@@ -1108,30 +1200,38 @@ export default function App() {
         const markers = readStoredDeleted()
         if (matches?.length !== 1 || stableJson(sanitizeData({logs: matches}).logs[0]) !== stableJson(log) ||
             (Object.hasOwn(markers, log.id) && markers[log.id] >= (log.updatedAt ?? 0))) return null
-        return cupHint(log)
+        return cupHint(log, measurementSurface)
       }
     } catch { /* Unconfirmed or unavailable state is not a hint. */ }
     return null
   }
 
   return (
+    <LivingEnsoProvider route={routeKey}>
     <div>
       <header className="masthead">
         <a href="#/" className="wordmark"><Icon name="bean" size={29} />BrewMate</a>
         <LiveNavigation section={section} onOpen={navigate} onBrew={openBrew} />
-        {route.name === 'brew' && <button className="settings-link" aria-label="Настройки"
+        {route.name === 'brew' && document.documentElement.dataset.recipeStudy !== 'recipe32' && <button className="settings-link" aria-label="Настройки"
           onClick={() => navigate({ name: 'settings' })}><Icon name="settings" size={22} /></button>}
       </header>
       <main data-study-cycle={document.documentElement.dataset.recipeStudy === 'recipe32' &&
         (['brew','beans','bean','recipes','edit','timer','journal','entry'].includes(route.name) || (route.name === 'lab' && !route.tool)) ? '' : undefined}>
-        {document.documentElement.dataset.recipeStudy === 'recipe32' && <StudyMasthead route={route} routeKey={routeKey} />}
+        {document.documentElement.dataset.recipeStudy === 'recipe32' && route.name !== 'brew' && <StudyMasthead route={route} routeKey={routeKey} showDock={!(route.name === 'timer' && recipes.some(recipe => recipe.id === route.id && ['v60','hario-switch','moccamaster'].includes(recipe.method)))} />}
         <StorageWarning
           backup={() => ({ recipes, sessions, beans, logs, grindChecks, dialInProfiles: loadDialInProfiles(), photoProfiles: loadPhotoProfiles(), deleted })}
           profile={profile}
         />
         <SettingsOperationStatus owner={settingsOperation} inSettings={route.name === 'settings'} />
         {beanFeedback}
-        {content()}
+        <RepeatNavigation.Provider value={{plan:espressoPlan,open:plan=>{
+          setEspressoPlan(plan)
+          navigate({name:'lab',tool:'espresso'})
+          if(location.hash!==formatRoute({name:'lab',tool:'espresso'}))setEspressoPlan(null)
+        }}}>
+          {content()}
+        </RepeatNavigation.Provider>
+        {repeatDoseChoice && repeatDoseChoice.routeKey===routeKey && <RepeatDoseDialog planned={repeatDoseChoice.plan.doseG} context={repeatDoseChoice.context} onChoose={dose=>chooseRepeatDose(repeatDoseChoice,dose)} onDismiss={()=>dismissRepeatDose(repeatDoseChoice)}/>}
         {repeatWaterChoice && repeatWaterChoice.routeKey === routeKey && <RepeatWaterDialog
           planned={repeatWaterChoice.planned} actual={repeatWaterChoice.actual} target={repeatWaterChoice.target}
           onDismiss={() => dismissRepeatWater(repeatWaterChoice)}
@@ -1140,5 +1240,6 @@ export default function App() {
       </main>
       <PWAUpdatePrompt settingsOperation={settingsOperation} beanQueue={beanQueue} beanBusy={beanState.pending > 0 || beanState.saving} showOfflineReady={route.name !== 'settings'} />
     </div>
+    </LivingEnsoProvider>
   )
 }

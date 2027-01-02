@@ -12,6 +12,7 @@ import { formatGrind } from '../grinders/grind'
 import { METHODS, WATER_PROFILES } from '../beans/engine'
 import type { BeanRecipeSelection } from './types'
 import { isWaterTdsBand, WATER_TDS_BAND_LABEL } from '../water/tds'
+import { actualCupWater } from '../brewlog/actualWater'
 import { hasUserReportedBrewLogField } from '../brewlog/provenance'
 import { describeWater, waterSnapshot } from '../water/profiles'
 
@@ -307,9 +308,10 @@ export function buildContext(
     const contextTitle = title.length > MAX_BREWLOG_TITLE_CHARS
       ? title.slice(0, MAX_BREWLOG_TITLE_CHARS) + '… [название сокращено]'
       : title
+    const recordedWater = log.method === 'moccamaster' ? actualCupWater(log) : waterSnapshot(log.waterSnapshot)
     return boundedContext([
       ...(waterSnapshot(log.waterPlan) ? ['Плановая вода: ' + describeWater(log.waterPlan)] : []),
-      ...(waterSnapshot(log.waterSnapshot) ? ['Записанная вода чашки (не независимое измерение): ' + describeWater(log.waterSnapshot)] : []),
+      ...(recordedWater ? ['Записанная вода чашки (не независимое измерение): ' + describeWater(recordedWater)] : []),
       waterContext(log.waterTdsBand, sourceLabel(log, 'waterTdsBand')),
       'Запись BrewLog: ' + contextTitle +
       ' [' + sourceLabel(log, 'title') + '].',

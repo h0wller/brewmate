@@ -4,6 +4,7 @@ import { previewLocale } from '../../i18n/firstBagMessages'
 import { WaterProfiles } from '../../water/WaterProfiles'
 import { Icon } from './Icon'
 import { useId } from 'react'
+import { EspressoLab } from '../../extraction/espresso/EspressoLab'
 import { R2ReadOnlyTool } from '../../extraction/readonlyLab/R2ReadOnlyTool'
 import { EquipmentCatalog } from '../../equipment/EquipmentCatalog'
 import type { Route, ShellSection } from '../../route'
@@ -52,6 +53,7 @@ const groups = [
     { label: 'Моя кофемолка', detail: 'Модель и настройки', icon: 'grinder', route: { name: 'grinder' } },
     { label: 'Анализ помола', detail: 'Замеры и помощь с настройкой', icon: 'lens', route: { name: 'grind' } },
     { label: 'Справочник', detail: 'Разновидности, обработка, происхождение', icon: 'bean', route: { name: 'lab', tool: 'glossary' } },
+    { label: 'Эспрессо', detail: 'Доза, выход, TDS и следующая проба', icon: 'cup', route: { name: 'lab', tool: 'espresso' } },
   ] },
   { title: 'Дегустации', emphasis: 'cupping', items: [
     { label: 'Каппинг', detail: 'Дегустации и оценки', icon: 'cup', route: { name: 'cupping' } },
@@ -62,6 +64,7 @@ export function LabHome({ onOpen }: { onOpen: (route: Route) => void }) {
   const labId = useId()
   const route = useRoute()
   if (route.name === 'lab' && route.tool === 'water') return <WaterProfiles onBack={() => onOpen({ name: 'lab' })} />
+  if (route.name === 'lab' && route.tool === 'espresso') return <EspressoLab onBack={() => onOpen({name:'lab'})} onOpenJournal={() => onOpen({name:'journal'})} />
   if (route.name === 'lab' && route.tool === 'glossary') return <GlossaryBrowser locale={previewLocale(window.location.search)} onBack={() => onOpen({ name: 'lab' })} />
   return (
     <div className="bmux-lab-home">

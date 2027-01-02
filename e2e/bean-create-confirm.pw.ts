@@ -1,3 +1,4 @@
+import { acceptPaddleSuggestions, paddleFixture, paddleRuntimeRoute } from './paddle-fixture'
 import { openBeanPassport } from './bean-disclosures'
 import { expect, test } from '@playwright/test'
 
@@ -55,13 +56,15 @@ test('library confirms a scanned bag only after review, and retries a refused wr
   }, original)
   let cloud=0
   await page.route('**/api/vision',route=>{cloud++;return route.abort()})
-  await page.route(/\/(?:assets\/localLabelOcr-[^/]+\.js|src\/ai\/localLabelOcr\.ts)(?:\?.*)?$/,route=>route.fulfill({contentType:'application/javascript',body:`export const readLabelOnDevice=async()=> 'Название: Индонезия\\nРазновидность: Excelsa\\nОбработка: натуральная анаэробная'`}))
+  await page.route(paddleRuntimeRoute,route=>route.fulfill({contentType:'application/javascript',body:paddleFixture(['Название: Индонезия\nРазновидность: Excelsa\nОбработка: натуральная анаэробная'])}))
   await page.goto('/#/beans')
   await page.getByRole('button', { name: 'Добавить зерно' }).click()
   const bag = page.getByRole('region', { name: 'Новая пачка кофе' })
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: 'Галерея', exact: true }).click()])
   await chooser.setFiles({ name: 'bag.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGN8tD6fgRTARJLqUQ2jGoaUBgBQ3QIggE2fygAAAABJRU5ErkJggg==', 'base64') })
   await bag.getByRole('button', { name: 'Прочитать на устройстве' }).click()
+  await expect(bag.getByLabel('Название зерна')).toHaveValue('')
+  await acceptPaddleSuggestions(bag,['Индонезия','Excelsa','натуральная анаэробная'])
   await expect(bag.getByLabel('Название зерна')).toHaveValue('Индонезия')
   expect(await stored()).toEqual([original])
   await bag.getByLabel('Название зерна').fill('Воносалам А')

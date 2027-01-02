@@ -11,12 +11,14 @@ const base: BrewLog = { id: 'cup', title: 'V60', method: 'v60', doseG: 15, water
 describe('recorded water for an explicit repeated plan', () => {
   afterEach(() => vi.unstubAllGlobals())
   it('refuses a stale raw water witness even when its known projection did not change', () => {
-    for (const method of ['v60', 'hario-switch']) {
+    for (const method of ['v60', 'hario-switch', 'moccamaster']) {
       const opaque = { ...actual, future: { schema: 2, value: 'original' } }
       const displayed = { ...base, method, waterPlan: planned, waterSnapshot: opaque }
       let raw = JSON.stringify([displayed])
       vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'brewmate.logs.v1' ? raw : null })
       expect(canRepeatStoredPlan(displayed)).toBe(true)
+      raw=JSON.stringify([{...displayed,startedAt:displayed.startedAt+1}])
+      expect(canRepeatStoredPlan(displayed)).toBe(false)
       raw = JSON.stringify([{ ...displayed, waterSnapshot: { ...opaque, future: { schema: 2, value: 'changed' } } }])
       expect(canRepeatStoredPlan(displayed)).toBe(false)
       raw = JSON.stringify([{ ...displayed, createdAt: displayed.createdAt + 1 }])
@@ -64,4 +66,10 @@ describe('recorded water for an explicit repeated plan', () => {
     expect(repeatWaterContext(base)).toEqual({ kind: 'none', target: false })
     expect(repeatWaterContext({ ...base, method: 'french', waterPlan: planned, waterSnapshot: actual })).toEqual({kind:'none',target:false})
   })
+})
+
+it('repeats only the Moccamaster plan, never an unverified actual or water trial', () => {
+  const machine = { ...base, method: 'moccamaster', waterSnapshot: actual, waterTrialTarget: actual }
+  expect(repeatWaterContext(machine)).toEqual({ kind: 'none', target: false })
+  expect(repeatWaterContext({ ...machine, waterPlan: planned })).toEqual({ kind: 'planned-only', planned, target: false })
 })

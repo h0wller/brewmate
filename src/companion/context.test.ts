@@ -1,5 +1,6 @@
 import {describe,expect,it} from 'vitest'
 import {buildContext} from './context'
+import {createBrewLogProvenance} from '../brewlog/provenance'
 import type {BeanProfile,BrewLog,Recipe} from '../types'
 import type {BeanRecipeSelection} from './types'
 const recipe=(p:Partial<Recipe>={}):Recipe=>({id:'r1',title:'V60',method:'v60',doseG:15,waterG:250,tempC:92,steps:[],createdAt:1,...p} as Recipe)
@@ -363,4 +364,12 @@ it('keeps named planned water in the bean, timer and journal without substitutin
   const fromCup = buildContext({ name: 'entry', id: 'l1' }, [], [], [log({ waterPlan: planned, waterSnapshot: actual })])
   expect(fromCup).toContain('Плановая вода: 60/30')
   expect(fromCup).toContain('Записанная вода чашки (не независимое измерение): 60/25')
+})
+
+it('machine context does not promote an unmarked actual snapshot to user selection',()=>{
+ const raw=log({method:'moccamaster',waterPlan:{name:'Plan'},waterSnapshot:{name:'Unverified',tds:20}})
+ const entry={name:'entry',id:'l1'} as const
+ expect(buildContext(entry,[],[],[raw])).not.toContain('Unverified')
+ const selected={...raw,provenance:createBrewLogProvenance(raw,raw.createdAt)}
+ expect(buildContext(entry,[],[],[selected])).toContain('Записанная вода чашки (не независимое измерение): Unverified · TDS 20')
 })

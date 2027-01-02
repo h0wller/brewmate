@@ -1,3 +1,4 @@
+import { subscribeStorageError, type StorageErrorInfo } from '../storageError'
 import { describe, expect, it, vi } from 'vitest'
 import { commitExtractionRestore, extractionBackupPayload, extractionImportRecords, planExtractionRestore } from './backupRecords'
 import { EXTRACTION_RECORDS_KEY } from './storedHistoryReader'
@@ -57,4 +58,37 @@ it('exports live measurements after deletion while keeping archived raw bytes ou
   const file = extractionBackupPayload(raw, [liveCup], { a: 20 })
   expect(file).toEqual({ extractionRecords: [liveRecord], archivedExtractionRecordsRecovery: raw })
   expect(extractionImportRecords(file, [liveCup], { a: 20 })).toEqual([liveRecord])
+})
+
+describe('optional exact readback after an attempted manual write throws',()=>{
+  it.each(['exact','missing','changed','unreadable','default'] as const)('reports success only for the opted-in, exact target (%s)',(mode)=>{
+    const original={...record,id:'previous'}
+    const source=JSON.stringify([original])
+    const plan=planExtractionRestore(source,[record],[cup],{})!
+    let raw:string|null=source
+    let readFails=false
+    const store={
+      getItem:vi.fn(()=>{if(readFails)throw Error('QA unreadable');return raw}),
+      setItem:vi.fn((_key:string,value:string)=>{
+        if(mode==='exact'||mode==='default'||mode==='unreadable')raw=value
+        if(mode==='changed')raw=JSON.stringify([record]) // lost unrelated opaque record
+        if(mode==='unreadable')readFails=true
+        throw new DOMException('QA write acknowledgement','QuotaExceededError')
+      }),
+    }
+    const warnings:StorageErrorInfo[]=[]
+    const off=subscribeStorageError(e=>warnings.push(e))
+    try{
+      expect(commitExtractionRestore(plan,store,[cup],{},mode!=='default')).toBe(mode==='exact')
+      expect(store.setItem).toHaveBeenCalledOnce()
+      expect(warnings).toHaveLength(mode==='exact'?0:1)
+      if(mode==='exact')expect(raw).toBe(JSON.stringify([original,record]))
+    }finally{off()}
+  })
+  it('does not attempt a write after raw compare failure, even with exact-recovery opt-in',()=>{
+    const plan=planExtractionRestore(null,[record],[cup],{})!
+    const store={getItem:vi.fn(()=>JSON.stringify([record])),setItem:vi.fn()}
+    expect(commitExtractionRestore(plan,store,[cup],{},true)).toBe(false)
+    expect(store.setItem).not.toHaveBeenCalled()
+  })
 })

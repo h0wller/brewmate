@@ -28,8 +28,27 @@
 .taste-guided { margin-top: 12px; }
 .taste-guided h3 { font-size: 15px; margin: 12px 0 6px; }
 .taste-guided .lotChips { display: flex; flex-wrap: wrap; gap: 6px; }
-.taste-question { border: 0; padding: 0; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.taste-evidence, .taste-question { border: 0; padding: 0; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .taste-question legend { padding: 0 0 6px; font-weight: 600; }
+.body-strength-choice > .chip, .body-strength-skip { min-height: 44px; }
+/* Reserve only the active heading's cue space; the existing decorative actor
+   never takes the choices' hit area. Legacy and passive states are unchanged. */
+[data-recipe-study] .body-strength-choice[data-enso-cue] > legend[data-enso-target],
+[data-recipe-study] .temperature-memory-card[data-enso-cue] > h3[data-enso-target] {min-block-size:44px}
+[data-recipe-study] .temperature-memory-card[data-enso-cue] > h3[data-enso-target] {display:flex;align-items:center}
+[data-recipe-study] .dryness-review[data-enso-cue] > h3[data-enso-target] {min-block-size:64px;display:flex;align-items:center}
+/* The wider walking gesture needs a little more room between the existing
+   edit button and the verdict options. Do not expand quiet/reduced cards. */
+@media (min-width:351px) and (prefers-reduced-motion:no-preference) {
+  [data-recipe-study] .dryness-review[data-enso-cue] > h3[data-enso-target][tabindex="-1"] {min-block-size:84px}
+}
+/* At the wider motion scale the first row can share the actor's x-axis. */
+@media (min-width:351px) {
+  [data-recipe-study] .body-strength-choice[data-enso-cue] > legend[data-enso-target] {padding-block-end:22px}
+}
+.dryness-review .chip { min-block-size: 48px; min-inline-size: 44px; max-inline-size: 100%; white-space: normal; }
+.dryness-review .dry-save { min-block-size: 48px; min-height: 48px; padding: 8px 12px; font-size: 14px; }
+.dryness-review .dry-save + .chip { margin-block-start: 6px; }
 .taste-trial { margin-top: 12px; padding: 10px; border: 1px solid var(--bmux-border); border-radius: 12px; background: var(--bmux-panel); }
 .taste-trial h3 { margin-top: 0; }
 .taste-trial dl { display: grid; gap: 4px; margin: 0 0 8px; }
@@ -77,3 +96,114 @@
 [data-recipe-study] .guided-proposal-actions .btn.secondary {background:transparent;color:var(--bmux-text);border:1px solid #69766a}
 
 .guided-goal-choice > summary:not([hidden]) {scroll-margin-top:12px}
+.guided-grinder-confirm {display:flex;align-items:center;gap:8px;min-height:44px}
+.guided-grinder-confirm input {flex:none;inline-size:20px;block-size:20px;margin:0}
+
+/* Same before/after grammar as numeric trials, without inventing a grind setting. */
+.guided-grind-proposal .guided-grind-values {align-items:center;gap:6px}
+.guided-grind-proposal .guided-grind-value {
+  display:grid;gap:2px;min-inline-size:0;margin:0;text-align:end
+}
+.guided-grind-proposal .guided-grind-value input {
+  inline-size:100%;min-inline-size:0;min-block-size:48px;margin:0;padding:6px 8px;
+  font-size:1rem;font-variant-numeric:tabular-nums;text-align:start
+}
+.guided-grind-proposal .guided-grind-values strong {overflow-wrap:anywhere}
+[data-recipe-study] .guided-grind-proposal .guided-grind-value input {
+  background:#f6dfa0;color:#18211f;border:1px solid #9a893d
+}
+.guided-grind-proposal .guided-grinder-confirm {margin:4px 0}
+
+/* A real question, not a mascot badge. Reserve the right-hand stage so that
+   the same living rig can rest beside the decision without covering controls. */
+[data-recipe-study] .study-cup-question {
+  background:var(--study-dark);color:var(--study-reading);
+  border-radius:var(--study-panel-radius);padding:8px 10px;
+  min-inline-size:0;
+}
+[data-recipe-study] .study-cup-question[data-enso-hero] {
+  padding-inline-end:88px;
+}
+[data-recipe-study] .study-cup-question h2 {
+  font-size:clamp(15px,4.6vw,19px);line-height:1.2;margin:0 0 5px;
+  color:var(--study-reading);
+}
+[data-recipe-study] .study-cup-question .guided-answer {gap:5px}
+[data-recipe-study] .study-cup-question .guided-answer button {
+  min-block-size:44px;min-height:44px;border-radius:4px;
+  border:1px solid var(--study-dark-rule);color:var(--study-reading);
+  background:transparent;font-weight:650;
+}
+/* Until a taste is marked, neither answer should compete with optional flavor feedback. */
+[data-recipe-study] .study-cup-question[data-ready-to-improve] .guided-answer button:first-child:not(:disabled) {
+  background:var(--study-yellow);color:var(--study-dark);border-color:var(--study-accent-border);
+}
+[data-recipe-study] .study-cup-question .guided-answer button[aria-pressed=true]:last-child {
+  background:var(--study-reading);color:var(--study-dark);
+}
+[data-recipe-study] .study-cup-question .guided-answer button:focus-visible {
+  outline:2px solid var(--study-yellow);outline-offset:2px;
+}
+@media (max-width:350px) and (max-height:650px) {
+  [data-recipe-study] .log-view:has(.study-cup-question) > h1 {margin-block:0 2px}
+  [data-recipe-study] .log-view:has(.study-cup-question) > .cup-decision {padding-block-start:4px}
+}
+
+/* Keep the living guide on its small ink header; the editable plan stays on paper. */
+[data-recipe-study] .study-proposal-heading {
+  display:grid;align-content:center;min-block-size:0;min-inline-size:0;
+  background:var(--study-dark);color:var(--study-reading);
+  border-radius:var(--study-panel-radius);padding:8px 10px;margin-block-end:6px;
+}
+[data-recipe-study] .study-proposal-heading[data-enso-hero] {
+  padding-inline-end:86px;min-block-size:64px;
+}
+[data-recipe-study] .study-proposal-heading > .small {
+  margin:0 0 3px;color:var(--study-dark-muted);font-size:12px;
+}
+[data-recipe-study] .study-proposal-heading h3 {
+  color:var(--study-reading);font-size:16px;line-height:1.2;
+  margin:0;overflow-wrap:break-word;
+}
+[data-recipe-study] .guided-proposal .guided-parameter {padding-block:5px}
+[data-recipe-study] .guided-proposal .guided-parameter > span {color:var(--bmux-muted)}
+[data-recipe-study] .guided-proposal .guided-values > span {display:grid;place-items:center;min-block-size:32px}
+[data-recipe-study] .guided-grind-proposal .guided-grind-values {align-items:end}
+[data-recipe-study] .guided-grind-proposal .guided-grind-values > span,
+[data-recipe-study] .guided-grind-proposal .guided-grind-values strong {min-block-size:48px;display:grid;align-content:center}
+[data-recipe-study] .guided-proposal .guided-grinder-confirm {
+  font-size:13px;line-height:1.35;min-block-size:44px;
+}
+/* Edit is already written in the label. Keep the native disclosure but
+   remove the duplicate affordance and bulky surrounding border. */
+[data-recipe-study] .log-view .guided-goal-choice > summary:not([hidden]) {
+  border:0;background:transparent;padding:4px 2px;min-block-size:44px;
+  font-size:13px;line-height:1.25;text-decoration:underline;text-underline-offset:3px;
+  color:var(--bmux-text);
+}
+[data-recipe-study] .log-view .guided-goal-choice > summary:not([hidden])::after {content:none}
+
+@media (max-width:350px) and (max-height:650px) {
+  /* Keep the complete Switch pour explanation and the action row visible above
+     fixed navigation on short screens, including wider system fonts. */
+  html:not([data-recipe-study]) .switch-water-proposal {padding:6px 8px}
+  html:not([data-recipe-study]) .switch-water-proposal > .small {margin-block:3px}
+  html:not([data-recipe-study]) .switch-water-proposal .guided-parameter {padding-block:3px}
+  [data-recipe-study] .guided-proposal:has(> .guided-parameter):not(.guided-grind-proposal) {
+    margin-top:2px;padding:5px 8px;
+  }
+  [data-recipe-study] .guided-proposal:not(.guided-grind-proposal) .study-proposal-heading {
+    padding-block:4px;padding-inline-start:6px;margin-block-end:2px;
+  }
+  [data-recipe-study] .guided-proposal:not(.guided-grind-proposal) .study-proposal-heading h3 {font-size:15px}
+  [data-recipe-study] .guided-proposal:not(.guided-grind-proposal) .guided-parameter {padding-block:2px}
+  [data-recipe-study] .guided-proposal:not(.guided-grind-proposal) > .small {margin-block:3px}
+}
+
+/* Remembered comparison: one short evidence statement and action row, using
+   the same existing treatment and tap targets as other guided proposals. */
+.temperature-memory-card {display:grid;gap:6px}
+.temperature-memory-card > :is(h3,p) {margin:0;line-height:1.35}
+.temperature-memory-card > h3 {font-size:16px}
+.temperature-memory-card > .guided-proposal-actions {margin-block:2px 0}
+.temperature-memory-card .guided-proposal-actions .btn {min-block-size:48px;min-height:48px;padding:6px;line-height:1.2}

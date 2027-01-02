@@ -1,4 +1,5 @@
 import type { Recipe } from '../types'
+import { moccamasterModeForPlan, moccamasterNotes } from '../moccamasterPlan'
 import { COFFEEJSON_VERSION, METHOD_OUT } from './coffeejson'
 import { MAX_BYTES } from './sharePreview'
 
@@ -35,11 +36,13 @@ export function publicDocument(plan: SharedRecipe) {
     return step
   })
   if (previous !== waterG || !Number.isSafeInteger(seconds)) invalid()
+  const machineMode = method === 'moccamaster' ? moccamasterModeForPlan(steps, waterG) : undefined
   return { coffeejson: COFFEEJSON_VERSION, recipes: [{
     title: publicTitle(title), method: mapped.method, ...(mapped.brewer && { brewer: { id: mapped.brewer } }),
     coffee: grams(doseG), water: grams(waterG), water_temp: { value: tempC, unit: 'celsius' },
     steps: timeline, finish_s: seconds,
     ...(method === 'hario-switch' && { ext: { 'org.brewmate': { switch_valves: steps.map(s => s.valve ?? null) } } }),
+    ...(machineMode && { ext: { 'org.brewmate': { moccamaster_mode: machineMode } } }),
   }] }
 }
 
@@ -53,13 +56,17 @@ export function readSharedRecipe(original: string): SharedRecipe {
     return m.method === r.method && m.brewer === r.brewer?.id
   })
   if (!method) invalid()
+  const ext = r.ext?.['org.brewmate']
+  const mode = ext && 'moccamaster_mode' in ext ? ext.moccamaster_mode : undefined
+  if (mode !== undefined && (method !== 'moccamaster' || (mode !== 'standard' && mode !== 'manual-prewet'))) invalid()
+  const notes = mode ? moccamasterNotes(mode) : []
   const plan = {
     title: r.title, method, doseG: r.coffee.value, waterG: r.water.value, tempC: r.water_temp.value,
     steps: r.steps.map((step, i) => {
-      const valve = r.ext?.['org.brewmate'].switch_valves[i]
+      const valve = method === 'hario-switch' && ext && 'switch_valves' in ext ? ext.switch_valves?.[i] : undefined
       return {
         duration: (r.steps[i + 1]?.at_s ?? r.finish_s) - step.at_s,
-        pourTo: step.to_water.value, ...(valve && { valve }),
+        pourTo: step.to_water.value, ...(valve && { valve }), ...(notes[i] && { note: notes[i] }),
       }
     }),
   }

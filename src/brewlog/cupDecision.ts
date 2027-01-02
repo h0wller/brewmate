@@ -1,10 +1,16 @@
 import { fromDose, scaleSteps } from '../recipeScale'
 import { sameGrinderProfile } from '../grinders/grind'
+import { findGrinder } from '../grinders/catalog'
+import { getGrinderScale } from '../grinders/presets'
+import { parseActualSetting } from '../grind/setting'
 import type { BrewLog, Grind, Recipe } from '../types'
 import { repeatPlanFromLog, type RepeatPlan } from './repeatPlan'
 import { waterSnapshot, type WaterSnapshot } from '../water/profiles'
 import { sameWaterRecord } from './waterTrial'
 import { largestClosedPour } from './switchCapacity'
+import { analyzeBrewEvidence } from './brewEvidence'
+import { proposeV60PourExperiment, type PourExperimentDirection } from './v60PourExperiment'
+import { stableJson } from '../sync/merge'
 
 export const decisions = ['Не повторять', 'Доработать', 'Повторить'] as const
 export type Decision = typeof decisions[number]
@@ -39,15 +45,22 @@ export function saveDecision(log: BrewLog, previous: Decision | null, next: Deci
 }
 
 /** `doseOnlyG` (Switch) keeps water and steps; `doseG` rescales them by the ratio. */
-export type TrialField = 'doseG' | 'doseOnlyG' | 'waterG' | 'tempC' | 'grind' | 'waterPlan'
+export type TrialField = 'doseG' | 'doseOnlyG' | 'waterG' | 'tempC' | 'grind' | 'waterPlan' | 'pourSteps'
 type TrialValue = number | string | WaterSnapshot | undefined
 
-export function canAdjustGrind(plan: RepeatPlan, grinder?: Grind['grinder']) {
+// A catalogue model is not a physical grinder identity. The brewer can
+// explicitly confirm the same device for a manual Moccamaster experiment.
+export function needsManualMoccamasterGrinder(plan: RepeatPlan) {
+  return plan.method === 'moccamaster' && !!plan.grind?.setting?.trim() &&
+    !!plan.grind.grinder?.id && !plan.grind.grinder.profileId
+}
+
+export function canAdjustGrind(plan: RepeatPlan, grinder?: Grind['grinder'], confirmedSameGrinder = false) {
   // A Switch setting can be recorded by hand without attaching today's grinder.
   if (plan.method === 'hario-switch')
     return !plan.grind?.grinder || sameGrinderProfile(plan.grind.grinder, grinder)
-  return plan.method === 'v60' && !!plan.grind?.setting?.trim() &&
-    sameGrinderProfile(plan.grind.grinder, grinder)
+  return (plan.method === 'v60' || plan.method === 'moccamaster') && !!plan.grind?.setting?.trim() &&
+    (sameGrinderProfile(plan.grind.grinder, grinder) || (confirmedSameGrinder && needsManualMoccamasterGrinder(plan)))
 }
 
 export function sameSetting(left: string, right: string) {
@@ -55,12 +68,33 @@ export function sameSetting(left: string, right: string) {
   return key(left) === key(right)
 }
 
+/** Only expand spelling equivalence on one identified physical scale.
+ * Keep raw text and legacy guard semantics; never infer a setting or convert units. */
+export function sameSettingOnProfile(left: string, right: string, saved?: Grind['grinder'], current?: Grind['grinder']) {
+  if (sameSetting(left, right)) return true
+  if (!sameGrinderProfile(saved, current)) return false
+  const model = findGrinder(saved?.id)
+  // Filter logs do not record the Red Clix mode. Do not equate its alternate notation.
+  if (!model || model.id === 'comandante-c40') return false
+  const scale = getGrinderScale(model.id)
+  // Drogheria has manual divisions but no preset scale; accept only whole division notation.
+  const divisions = /^(?:\d+(?:[.,]\d+)?|[.,]\d+)\s*(?:дел\.?|делени(?:е|я|й)|divisions?)?$/iu
+  if (!scale && (model.id !== 'eureka-drogheria' || !divisions.test(left.trim()) || !divisions.test(right.trim()))) return false
+  if (scale?.unit === 'мкм') return false
+  const a = parseActualSetting(left, scale), b = parseActualSetting(right, scale)
+  if (a === null || b === null || a < 0 || a !== b || scale?.unit === 'кл.' && !Number.isSafeInteger(a)) return false
+  const range = scale?.dialRange?.match(/^(\d+(?:\.\d+)?)\s*[–-]\s*(\d+(?:\.\d+)?)(?=\s|$)/)
+  // Non-numeric catalogue scales do not establish numeric equivalence.
+  return range ? a >= Number(range[1]) && a <= Number(range[2]) : !scale && model.id === 'eureka-drogheria'
+}
+
 export function validChange(plan: RepeatPlan, field: TrialField, value: TrialValue,
-  grinder?: Grind['grinder'], sourceWater?: WaterSnapshot) {
+  grinder?: Grind['grinder'], sourceWater?: WaterSnapshot, confirmedSameGrinder = false) {
+  if (field === 'pourSteps') return (value === 'more' || value === 'fewer') && proposeV60PourExperiment(plan, value).kind === 'experiment'
   if (field === 'waterPlan') return plan.method === 'v60' && !!waterSnapshot(value) && !sameWaterRecord(sourceWater, value)
   if (field === 'grind') {
-    return canAdjustGrind(plan, grinder) && typeof value === 'string' && value.trim().length > 0 &&
-      value.length <= 200 && !sameSetting(plan.grind?.setting ?? '', value)
+    return canAdjustGrind(plan, grinder, confirmedSameGrinder) && typeof value === 'string' && value.trim().length > 0 &&
+      value.length <= 200 && !sameSettingOnProfile(plan.grind?.setting ?? '', value, plan.grind?.grinder, grinder)
   }
   if (field === 'doseOnlyG') {
     // New guided fallback must have a complete readable source plan. The
@@ -80,12 +114,16 @@ export function validChange(plan: RepeatPlan, field: TrialField, value: TrialVal
 }
 
 export function makeTrial(plan: RepeatPlan, value: TrialValue, id: string, createdAt: number,
-  field: TrialField, grinder?: Grind['grinder'], sourceWater?: WaterSnapshot): Recipe | undefined {
-  if (!validChange(plan, field, value, grinder, sourceWater)) return
+  field: TrialField, grinder?: Grind['grinder'], sourceWater?: WaterSnapshot, confirmedSameGrinder = false): Recipe | undefined {
+  if (!validChange(plan, field, value, grinder, sourceWater, confirmedSameGrinder)) return
   const name = plan.title.replace(/^Повтор · /, '').replace(/^Стартовый V60 · 15 г$/, 'Стартовый V60')
   const recipe = { ...plan, id, createdAt, title: 'Проба · ' + name }
+  if (field === 'pourSteps' && (value === 'more' || value === 'fewer')) {
+    const experiment = proposeV60PourExperiment(plan, value)
+    return experiment.kind === 'experiment' ? { ...recipe, steps: experiment.plan.steps } : undefined
+  }
   if (field === 'grind' && typeof value === 'string') {
-    return { ...recipe, ...(plan.grind?.grinder ? { grindTrial: true } : {}), grind: { ...plan.grind, setting: value.trim() } }
+    return { ...recipe, ...(plan.grind?.grinder && !needsManualMoccamasterGrinder(plan) ? { grindTrial: true } : {}), grind: { ...plan.grind, setting: value.trim() } }
   }
   if (field === 'waterPlan') {
     const target = waterSnapshot(value)
@@ -145,7 +183,7 @@ export function linkSource(recipeId: string, log: BrewLog, kind: 'trial' | 'repe
 
 // Timer routes also open from Today, Recipes and bookmarks, bypassing the journal.
 export function isLinkedGrindTrial(recipe: Recipe, history: BrewLog[]) {
-  if (recipe.method === 'hario-switch') return recipe.grindTrial === true
+  if (recipe.method === 'hario-switch' || recipe.method === 'moccamaster') return recipe.grindTrial === true
   if (recipe.method !== 'v60') return false
   // New recipes keep the safety requirement even after importing a backup or
   // losing the source cup. The older two-part link can only classify a trial
@@ -185,6 +223,16 @@ export function trialSource(log: { recipeId?: string; id?: string }, history: Br
   } catch { return }
 }
 
+/** Regenerate both permitted variants: a different plan or a changed second
+ * variable must never be treated as the same pending pour experiment. */
+export function pourTrialDirection(source: RepeatPlan, next: RepeatPlan | undefined): PourExperimentDirection | undefined {
+  if (!next || source.method !== 'v60' || next.method !== 'v60') return
+  return (['more', 'fewer'] as const).find(direction => {
+    const proposal = proposeV60PourExperiment(source, direction)
+    return proposal.kind === 'experiment' && stableJson(proposal.plan) === stableJson({ ...next, title: source.title })
+  })
+}
+
 // A local link identifies the source, but an edited recipe may no longer be
 // a one-variable trial. Compare only repeatable plan fields, never outcomes.
 export function unfinishedTrials(source: BrewLog, recipes: Recipe[], history: BrewLog[], grinder?: Grind['grinder']) {
@@ -213,6 +261,20 @@ export function unfinishedTrials(source: BrewLog, recipes: Recipe[], history: Br
       pending.push(recipe)
       continue
     }
+    if (source.method === 'v60' && stableJson(next.steps) !== stableJson(plan.steps)) {
+      // A pour trial never carries the water-experiment marker (BrewTimer
+      // would copy it into the saved cup). Also compare the raw retained
+      // plan fields: the repeat projection deliberately strips future data.
+      const lossless = (raw: Recipe | BrewLog, projected: RepeatPlan) =>
+        (['steps', 'grind', 'waterPlan'] as const).every(key =>
+          stableJson(raw[key]) === stableJson(projected[key]))
+      if (recipe.waterTrialTarget === undefined &&
+          analyzeBrewEvidence(source).plan?.source === 'recipe-snapshot' &&
+          lossless(source, plan) && lossless(recipe, next) && pourTrialDirection(plan, next)) {
+        pending.push(recipe)
+      }
+      continue
+    }
     const target = waterSnapshot(recipe.waterTrialTarget)
     if (target) {
       if (!validChange(plan, 'waterPlan', target, grinder, source.waterSnapshot) ||
@@ -223,7 +285,7 @@ export function unfinishedTrials(source: BrewLog, recipes: Recipe[], history: Br
     }
     const field = next.doseG !== plan.doseG ? 'doseG' : next.tempC !== plan.tempC ? 'tempC' : 'grind'
     const value = field === 'grind' ? next.grind?.setting : next[field]
-    if (value === undefined || !validChange(plan, field, value, grinder)) continue
+    if (value === undefined || !validChange(plan, field, value, grinder, undefined, field === 'grind' && needsManualMoccamasterGrinder(plan))) continue
     // Restore only the setting, so a change of grinder or grind size also rejects the trial.
     const restored = field === 'grind'
       ? { ...next, grind: { ...next.grind, setting: plan.grind?.setting } }
@@ -238,8 +300,12 @@ export function unfinishedTrials(source: BrewLog, recipes: Recipe[], history: Br
 export const tasteImprovements = ['too-strong', 'too-weak', 'sour', 'bitter', 'astringent', 'low-sweetness'] as const
 export type TasteImprove = typeof tasteImprovements[number]
 export type TasteClarify = 'sharp' | 'soft' | 'harsh' | 'dry'
+export type TasteFlow = 'slow' | 'normal' | 'fast' | 'timer-left-running' | 'unknown'
+
 export interface TasteAnswers {
   liked: string[]
+  // An explicit, local answer about the flow, not a sensor measurement.
+  flow?: TasteFlow
   improve?: TasteImprove
   clarify?: TasteClarify
 }
@@ -265,8 +331,8 @@ export type TasteProposal =
       capacity?: string
     }
   | { kind: 'question'; question: string; options: { value: TasteClarify; label: string }[] }
-  | { kind: 'manual-grind'; field: 'grind'; title: string; was: string; next: string; unchanged: string[]; compare: string; why: string }
-  | { kind: 'none'; title: string; reason: string; needsGrinder?: boolean }
+  | { kind: 'manual-grind'; field: 'grind'; title: string; was: string; next: string; unchanged: string[]; compare: string; why: string; actionLabel?: string; confirmSameGrinder?: boolean }
+  | { kind: 'none'; title: string; reason: string; needsGrinder?: boolean; repeatTiming?: boolean }
 
 /** A sensory comparison in a finished portion, independent of the next-brew
  * proposal. No plan, dose, extraction or measurement is modified. */
@@ -276,7 +342,14 @@ export type InCupTasteProposal =
   | { kind: 'in-cup'; beverageG: number; addedWaterG: number; compare: string }
 
 export function proposeInCupTasteTrial(answers: TasteAnswers, explicitlyIntense?: boolean,
-  cupAvailable?: boolean): InCupTasteProposal | undefined {
+  cupAvailable?: boolean, method?: string): InCupTasteProposal | undefined {
+  // Moccamaster: a voluntary A/B of the finished cup tests concentration,
+  // not extraction. Liked strength is a constraint, not permission to dilute.
+  if (method === 'moccamaster' && answers.improve === 'astringent') {
+    if (answers.liked.includes('strength')) return
+    if (cupAvailable !== true) return { kind: 'confirm-cup' }
+    return { kind: 'in-cup', beverageG: 100, addedWaterG: 15, compare: answers.liked.length ? 'сухость, крепость и понравившиеся свойства' : 'сухость и крепость' }
+  }
   if (answers.improve !== 'too-strong') {
     const canClarify = (answers.improve === 'sour' && answers.clarify === 'sharp') ||
       answers.improve === 'low-sweetness' || (answers.improve === 'bitter' && answers.clarify !== 'dry')
@@ -292,12 +365,113 @@ export function proposeInCupTasteTrial(answers: TasteAnswers, explicitlyIntense?
 
 const round1 = (value: number) => Math.round(value * 10) / 10
 
+export type TasteTiming = { kind: 'unknown' } | { kind: 'ordinary' | 'overrun' | 'early'; planS: number; timerS: number }
+
+/** A conservative product guard for a major recorded timer deviation; not an
+ * extraction target or contact measurement. Use the same lossless saved-plan
+ * and timer evidence guard as the visible analysis. */
+export function assessTasteTiming(log: BrewLog, plan: RepeatPlan, evidence = analyzeBrewEvidence(log).timer): TasteTiming {
+  const { recordedS, deviationS } = evidence
+  if (recordedS === null || deviationS === null || recordedS <= 0 ||
+      stableJson(repeatPlanFromLog(log)?.steps) !== stableJson(plan.steps)) return { kind: 'unknown' }
+  const planS = recordedS - deviationS
+  if (planS <= 0 || !Number.isFinite(planS)) return { kind: 'unknown' }
+  const boundary = Math.max(60, planS * 0.5)
+  return { kind: deviationS >= boundary ? 'overrun' : deviationS <= -boundary ? 'early' : 'ordinary', planS, timerS: recordedS }
+}
+
+// Optional operator report for a delayed Switch brew. This is transient
+// guidance context, not valve telemetry or a persisted observation.
+export const switchDelayChoices = [
+  ['hold','Дольше держал клапан закрытым'], ['drain','Медленный слив после открытия'],
+  ['both','Оба этапа'], ['unknown','Не могу определить'], ['timer','Таймер остался включён'],
+] as const
+export type SwitchDelayPhase = typeof switchDelayChoices[number][0]
+
+export function proposeSwitchTimingRepeat(plan: RepeatPlan, timing: TasteTiming, goal: TasteImprove | undefined,
+  phase?: SwitchDelayPhase): TasteProposal | undefined {
+  if (plan.method !== 'hario-switch' || timing.kind !== 'overrun' || !goal) return
+  const context = phase === 'hold' ? 'Ты отметил более долгую выдержку при закрытом клапане.'
+    : phase === 'drain' ? 'Ты отметил медленный слив после открытия клапана.'
+    : phase === 'both' ? 'Ты отметил задержку обоих этапов.'
+    : phase === 'timer' ? 'Ты отметил, что таймер оставался включён. Фактическое время не подтверждено.'
+    : 'Какой этап затянулся, пока неизвестно.'
+  return { kind:'none', title:'Сначала повтори исходный план', repeatTiming:true,
+    reason:context + ' По таймеру нельзя измерить время каждого этапа. Повтори план без изменений; фактическую воду выбери заново. Отметь открытие клапана и готовность напитка.' }
+}
+
+// A positive raw legacy duration is not a trusted timer. Only use its major
+// discrepancy with the independently proven saved plan to withhold advice.
+export type UnconfirmedMoccamasterDuration = { rawS:number; planS:number }
+export function unconfirmedMoccamasterDuration(log:BrewLog,plan:RepeatPlan,evidence=analyzeBrewEvidence(log)):UnconfirmedMoccamasterDuration|undefined {
+  const planS=evidence.plan?.durationS
+  if(log.method!=='moccamaster'||plan.method!=='moccamaster'||evidence.plan?.source!=='recipe-snapshot'||evidence.timer.recordedS!==null||
+    typeof planS!=='number'||!Number.isFinite(planS)||planS<=0||!Number.isFinite(log.durationS)||log.durationS<=0||
+    stableJson(repeatPlanFromLog(log)?.steps)!==stableJson(plan.steps)||log.durationS-planS<Math.max(60,planS*.5))return undefined
+  return {rawS:log.durationS,planS}
+}
+
+// A voluntary report, not measurements of machine feed or drawdown.
+export const moccamasterDelayChoices = [
+  ['feed','Кофеварка дольше подавала воду'], ['drain','Вода медленно стекала после подачи'],
+  ['both','Оба этапа'], ['unknown','Не могу определить'], ['timer','Таймер остался включён'],
+] as const
+export type MoccamasterDelayPhase = typeof moccamasterDelayChoices[number][0]
+
+export function proposeMoccamasterTimingRepeat(plan:RepeatPlan,timing:TasteTiming,goal:TasteImprove|undefined,
+  flow:TasteFlow|undefined,phase?:MoccamasterDelayPhase,unconfirmed?:UnconfirmedMoccamasterDuration):TasteProposal|undefined {
+  if(plan.method!=='moccamaster'||!goal)return undefined
+  const repeat=(reason:string):TasteProposal=>({kind:'none',title:'Сначала повтори исходный план',repeatTiming:true,reason})
+  if(unconfirmed&&timing.kind==='unknown')return repeat('Повтори план без изменений; фактическую воду выбери заново. Отметь готовность напитка.')
+  if(timing.kind!=='overrun'||(flow!=='slow'&&flow!=='fast'))return undefined
+  if(flow==='fast')return repeat('Ты отметил более быстрый цикл, а таймер вышел за план. Причина неизвестна. Повтори план без изменений; фактическую воду выбери заново.')
+  const context = phase==='feed'?'Ты отметил более долгую подачу воды.'
+    : phase==='drain'?'Ты отметил медленный слив после подачи.'
+    : phase==='both'?'Ты отметил задержку обоих этапов.'
+    : phase==='timer'?'Ты отметил, что таймер оставался включён. Фактическое время не подтверждено.'
+    : 'Какой этап затянулся, пока неизвестно.'
+  return repeat(context+' По таймеру нельзя измерить этапы. Повтори план без изменений; фактическую воду выбери заново. Отметь конец подачи и готовность напитка.')
+}
+
+// More body is not necessarily more perceived intensity. These methods
+// require an explicit preference before the existing stronger trial.
+export const bodyStrengthQuestion='Крепость нравится. Хочешь более плотное ощущение во рту при той же крепости или более насыщенный напиток?'
+export const bodyStrengthChoices=[['same','Плотнее, та же крепость'],['more','Насыщеннее'],['unknown','Не уверен']] as const
+export type BodyStrengthChoice=typeof bodyStrengthChoices[number][0]
+export function hasBodyStrengthConflict(plan:RepeatPlan,answers:TasteAnswers):boolean {
+  return (plan.method==='v60'||plan.method==='hario-switch'||plan.method==='moccamaster')&&answers.improve==='too-weak'&&answers.liked.includes('strength')
+}
+export type BodyStrengthGate={kind:'ask'|'wait'|'allow'|'timing'}|{kind:'control';reason:string}
+export function assessBodyStrengthGate(plan:RepeatPlan,answers:TasteAnswers,timing:TasteTiming,choice:BodyStrengthChoice|undefined,
+  context:{planVerified:boolean;observationAvailable:boolean;savedDisagreement:boolean;methodTimingPriority?:boolean}):BodyStrengthGate|undefined {
+  if(!hasBodyStrengthConflict(plan,answers))return undefined
+  // Do not supersede established timing and flow guards. The generic early
+  // repeat is V60-only; other methods with an early timer need safe control.
+  if(context.methodTimingPriority||timing.kind==='overrun'||answers.flow==='timer-left-running'||(plan.method==='v60'&&timing.kind==='early'))return {kind:'timing'}
+  if(context.savedDisagreement||!context.observationAvailable)return {kind:'control',reason:'Сохранённые ответы требуют проверки. Повтори исходный план или настрой пробу вручную.'}
+  if(timing.kind!=='ordinary'||!context.planVerified||(answers.flow!==undefined&&answers.flow!=='normal'))
+    return {kind:'control',reason:'Сопоставимое выполнение не подтверждено. Повтори исходный план или настрой пробу вручную.'}
+  // Switch/Moccamaster have no ordinary-flow questionnaire. Missing report
+  // is not a measured normal flow and does not become an asserted fact.
+  if(plan.method==='v60'&&answers.flow===undefined)return {kind:'wait'}
+  if(choice===undefined)return {kind:'ask'}
+  if(choice==='more')return {kind:'allow'}
+  return {kind:'control',reason:choice==='same'
+    ?'Не могу гарантировать более плотное тело при той же крепости. Повтори исходный план для сравнения или настрой вручную.'
+    :'Не буду менять крепость без выбора. Повтори исходный план или настрой вручную.'}
+}
+
+/** A sensory report conflicting with the directional fast-flow hypothesis. */
+export function hasSlowSharpAcidity(plan:RepeatPlan,answers:TasteAnswers):boolean {
+  return plan.method==='v60'&&answers.flow==='slow'&&answers.improve==='sour'&&answers.clarify==='sharp'
+}
+
 /**
  * One next cup from a short taste request. It only uses fields the existing
  * trial rules accept and never turns a single taste word into a diagnosis.
  */
 export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
-  grinder?: Grind['grinder']): TasteProposal {
+  grinder?: Grind['grinder'], timing?: TasteTiming): TasteProposal {
   const facts = `Кофе ${plan.doseG} г · вода ${plan.waterG} г`
   const trial = (field: TrialField, value: number, title: string, why: string): TasteProposal => {
     if (!validChange(plan, field, value, grinder)) return {
@@ -322,7 +496,9 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
             'Вместимость воронки не подтверждена.',
         }
       }
-      if (bothKnown && before !== after) note = `Закрытый залив: ${before} → ${after} г (сколько воды добавляется при закрытом клапане).`
+      const targets = next.steps.map((step, i) => `${plan.steps[i].pourTo} → ${step.pourTo} г`).join(' · ')
+      note = `Вода по шагам (накопительно): ${targets}.`
+      if (bothKnown && before !== after) note += ` Закрытый залив: ${before} → ${after} г (максимум за одно закрытие).`
     }
     return {
       kind: 'trial', field, value, title,
@@ -333,11 +509,13 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
         : field === 'waterG'
           ? [`доза ${plan.doseG} г`, plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', 'помол', 'время шагов и клапан']
           : [`вода ${plan.waterG} г`, ...(field === 'doseOnlyG' ? ['шаги и клапан'] : []), plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', field === 'doseOnlyG' ? 'помол по плану не меняется' : 'помол', ...(field === 'doseOnlyG' ? [] : ['шаги пролива'])],
-      compare: answers.improve === 'too-weak'
-        ? 'Сравни насыщенность и тело с исходной чашкой; другие параметры не меняй.'
-        : field === 'waterG'
-          ? 'Сравни крепость и вкус с исходной чашкой; помол и температуру не меняй.'
-          : 'Сравни вкус и крепость с исходной чашкой; другие параметры не меняй.',
+      compare: plan.method === 'moccamaster' && answers.improve === 'too-strong' && answers.liked.includes('aroma')
+        ? 'Сравни вкус и крепость с исходной чашкой. Сохранился ли аромат?'
+        : answers.improve === 'too-weak'
+          ? 'Сравни насыщенность и тело с исходной чашкой; другие параметры не меняй.'
+          : field === 'waterG'
+            ? 'Сравни крепость и вкус с исходной чашкой; помол и температуру не меняй.'
+            : 'Сравни вкус и крепость с исходной чашкой; другие параметры не меняй.',
       why, ...(note ? { capacity: note } : {}),
     }
   }
@@ -345,6 +523,75 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
   if (!answers.improve) return {
     kind: 'none', title: 'Сначала выбери, что улучшить',
     reason: 'Ответ необязателен для сохранения чашки, но без него я не придумываю цифры.',
+  }
+  // Only an explicit observation can support a directional V60 flow experiment.
+  // The timer is not an observation of the water path or contact time.
+  const slower = answers.flow === 'slow'
+  const faster = answers.flow === 'fast'
+  const v60 = plan.method === 'v60'
+  // An early stop cannot establish the actual brew duration. Even a reported
+  // quick drawdown does not establish that the saved plan was fully executed.
+  // Repeat the unchanged baseline before changing another variable.
+  if (v60 && timing?.kind === 'early') return {
+    kind: 'none', title: 'Сначала повтори исходный план', repeatTiming: true,
+    reason: 'Таймер значительно раньше плана. По нему нельзя определить, когда напиток был готов и сколько длился контакт. Повтори план без изменения дозы, объёма воды, температуры и помола; фактическую воду выбери заново. Отметь фактическое завершение.',
+  }
+  if (hasSlowSharpAcidity(plan,answers)) return {
+    kind:'none', title:'Контрольная проба без изменений', repeatTiming:true,
+    reason:'Ты отметил медленный слив и резкую кислотность. Причина по этим признакам не ясна. Повтори исходный план; фактическую воду выбери заново. Сравни кислотность и слив.',
+  }
+  const confirmedCoarser = v60 && slower && (answers.improve === 'bitter' || answers.improve === 'astringent')
+  const finer = v60 && faster && answers.improve === 'sour' && answers.clarify === 'sharp'
+  if (confirmedCoarser || finer) {
+    if (!plan.grind?.setting?.trim()) return {
+      kind: 'none', title: 'Сначала нужна исходная настройка помола',
+      reason: 'Ты описал фактический слив, но исходная настройка той же кофемолки не подтверждена. Не переношу число на чужую шкалу. Запиши исходную настройку, прежде чем менять помол.',
+    }
+    if (!canAdjustGrind(plan, grinder)) return {
+      kind: 'none', title: 'Настройка записана, но совпадение кофемолок не подтверждено',
+      reason: 'Не переношу число на чужую шкалу. Для контрольной чашки укажи настройку текущей кофемолки. Сравни вкус и слив.',
+      needsGrinder: !!grinder,
+    }
+    const direction = finer ? 'мельче' : 'крупнее'
+    return {
+      kind: 'manual-grind', field: 'grind', title: 'Попробуй помол чуть ' + direction, was: plan.grind.setting,
+      next: 'На той же кофемолке настрой чуть ' + direction + '. Введи новое значение по её шкале.',
+      actionLabel: 'Заварить пробу · помол ' + direction,
+      unchanged: [`доза ${plan.doseG} г`, `вода ${plan.waterG} г`, plan.tempC > 0 ? `температура ${plan.tempC} °C` : 'температура не указана', 'вода и план проливов'],
+      compare: finer ? 'Сравни кислотность, сладость и реальный слив.' : 'Сравни горечь, сухость и реальный слив.',
+      why: finer ? 'Ты отметил быстрый слив и резкую кислотность. Чуть более мелкий помол — гипотеза, не диагноз.'
+        : 'Ты отметил медленный слив и горечь или сухость. Чуть более крупный помол — гипотеза, не диагноз.',
+    }
+  }
+  if (timing?.kind === 'overrun' || answers.flow === 'timer-left-running' || timing?.kind === 'unknown' && (slower || faster)) {
+    if (v60 && faster && answers.improve === 'sour' && !answers.clarify) return {
+      kind: 'question', question: 'Кислота резкая, как лимон, или мягкая, как ягоды?',
+      options: [{ value: 'sharp', label: 'Резкая' }, { value: 'soft', label: 'Мягкая' }],
+    }
+    if (slower || faster) return {
+      kind: 'none', title: 'Сначала уточни, что изменилось во вкусе',
+      reason: v60
+        ? 'Крепость, горечь, сухость и кислотность — разные ощущения. Выбери точную цель: медленный слив с горечью или сухостью и быстрый слив с резкой кислотностью требуют разных проб. Без этой связи не меняю дозу автоматически.'
+        : 'Ты отметил отличие фактического процесса. У этого метода время таймера не отделяет этапы приготовления. Уточни, какой этап длился иначе, и не меняй несколько параметров одновременно.',
+    }
+    return {
+      kind: 'none', title: 'Сначала повтори исходный план', repeatTiming: true,
+      reason: answers.flow === 'timer-left-running'
+        ? 'Таймер оставался включён после готовности: фактическое время не подтверждено. Повтори план без изменения дозы, объёма воды, температуры и помола; фактическую воду выбери заново. Останови таймер, когда напиток будет готов.'
+        : 'Таймер сильно вышел за план. Пока неизвестно, изменился сам процесс или только время записи. Повтори план без изменения дозы, объёма воды, температуры и помола; фактическую воду выбери заново. Отметь фактическое завершение.',
+    }
+  }
+  // A small explicit temperature experiment is a hypothesis, not a diagnosis
+  // from taste or TDS. A verified ordinary timer plus reported normal flow
+  // avoids proposing it while a major timing discrepancy is unresolved.
+  const sharpAcid = answers.improve === 'sour' && answers.clarify === 'sharp'
+  if (v60 && timing?.kind === 'ordinary' && answers.flow === 'normal' && plan.tempC > 0 && plan.tempC <= 100 &&
+      (answers.improve === 'bitter' || answers.improve === 'astringent' || sharpAcid)) {
+    const next = plan.tempC + (sharpAcid ? 1 : -1)
+    if (validChange(plan, 'tempC', next, grinder)) return trial('tempC', next,
+      sharpAcid ? 'Попробуй воду чуть горячее' : 'Попробуй воду чуть прохладнее',
+      sharpAcid ? 'Ты отметил резкую кислотность и равномерный слив. +1 °C по плану — пробная гипотеза; сравни кислотность и сладость, не меняя остальное.'
+        : 'Ты отметил горечь или сухость и равномерный слив. −1 °C по плану — пробная гипотеза; сравни горечь, сухость и сладость, не меняя остальное.')
   }
   const likedFlavor = answers.liked.includes('flavor')
   if (answers.improve === 'too-strong') {
@@ -378,6 +625,25 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
     : ''
   const filter = plan.method === 'v60' || plan.method === 'hario-switch'
   const coarser = flow + 'Если слив был медленным и фильтр забивался, попробуй чуть крупнее. Измени только помол. Это гипотеза.'
+  if (plan.method === 'moccamaster' &&
+      (answers.improve === 'bitter' || answers.improve === 'astringent' ||
+       (answers.improve === 'sour' && answers.clarify === 'sharp'))) {
+    const finer = answers.improve === 'sour'
+    const confirmSameGrinder = needsManualMoccamasterGrinder(plan)
+    if (!plan.grind?.setting?.trim() || (!confirmSameGrinder && !canAdjustGrind(plan, grinder))) {
+      return { kind: 'none', title: 'Сначала нужна исходная настройка помола',
+        reason: 'Запиши настройку той же кофемолки в исходной чашке. Не переношу число на чужую шкалу.', needsGrinder: true }
+    }
+    const direction = finer ? 'мельче' : 'крупнее'
+    return { kind: 'manual-grind', field: 'grind',
+      title: 'Попробуй помол чуть ' + direction, was: plan.grind.setting,
+      next: 'На своей кофемолке настрой чуть ' + direction + '. Введи новое значение по её шкале.',
+      actionLabel: 'Заварить пробу · помол ' + direction, confirmSameGrinder,
+      unchanged: [`доза ${plan.doseG} г`, `вода ${plan.waterG} г`, 'температура', 'цикл кофеварки'],
+      compare: finer ? 'Сравни кислотность и сладость двух чашек.' : 'Сравни горечь, сухость и сладость двух чашек.',
+      why: finer ? 'Резкая кислота может быть признаком недостаточной экстракции. Проверь одной пробой, не меняя остальное.'
+        : 'Горечь или сухость могут усиливаться при слишком мелком помоле, но также зависят от крепости и зерна. Это обратимая проба, не диагноз.' }
+  }
   // Astringency is a tactile sensation, not a kind of bitterness. Legacy
   // answers from the old guided question still lead to this separate hypothesis.
   if (answers.improve === 'astringent' || (answers.improve === 'bitter' && answers.clarify === 'dry')) {
@@ -397,7 +663,7 @@ export function proposeTasteTrial(plan: RepeatPlan, answers: TasteAnswers,
   }
   if (answers.improve === 'low-sweetness') return {
     kind: 'none', title: 'Проверить сладость при остывании',
-    reason: 'Сравни сладость тёплой и остывшей чашки. Недостаток сладости не означает, что кофе слабый. Если хочется новой пробы, измени только один параметр вручную.',
+    reason: `Сравни сладость тёплой и остывшей чашки${(v60 || plan.method === 'hario-switch' || plan.method === 'moccamaster') && answers.liked.includes('aroma') ? ' и отметь, по-прежнему ли тебе нравится аромат' : ''}. Недостаток сладости не означает, что кофе слабый. Если хочется новой пробы, измени только один параметр вручную.`,
   }
   if (answers.improve === 'sour') {
     return { kind: 'none', title: 'Числовой совет по кислоте не даю',

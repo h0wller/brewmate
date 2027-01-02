@@ -23,28 +23,36 @@ async function mockLocalOcr(page: Page, outcomes: Array<string | null | { pendin
     return route.abort()
   })
   await page.route('**/api/vision', async route => { cloud++; await route.abort() })
-  await page.route(/\/(?:assets\/localLabelOcr-[^/]+\.js|src\/ai\/localLabelOcr\.ts)(?:\?.*)?$/, route =>
+  // Controlled post-recognition boxes. This does not claim optical accuracy.
+  await page.route('**/local-ocr/paddle-rd-v4/runtime.js*', route =>
     route.fulfill({ contentType: 'application/javascript', body: `
       const outcomes = ${JSON.stringify(outcomes)};
       let i = 0;
-      export async function readLabelOnDevice(image) {
-        (window.qaOcrReads ??= []).push(image);
-        const result = outcomes[i++];
-        if (result === null) throw new Error('Synthetic local OCR failure');
-        if (typeof result === 'object') {
-          await new Promise(resolve => { window.qaReleaseOcr = resolve; });
-          return result.pending;
-        }
-        return result ?? '';
+      const rows = text => String(text ?? '').split('\\n').filter(Boolean).map((text,index) => {
+        const y=40+70*index;
+        return {text,score:.99,poly:[[30,y],[960,y],[960,y+24],[30,y+24]]};
+      });
+      export async function scan(photo) {
+        const bytes=new Uint8Array(await photo.arrayBuffer());
+        (window.qaOcrReads ??= []).push('data:'+photo.type+';base64,'+btoa(String.fromCharCode(...bytes)));
+        let result=outcomes[i++];
+        if(result === null) throw new Error('Synthetic local OCR failure');
+        if(typeof result === 'object') { await new Promise(resolve=>{window.qaReleaseOcr=resolve;}); result=result.pending; }
+        const items=rows(result);
+        return {image:{width:1000,height:Math.max(500,100+items.length*70)},items};
       }` }))
   return () => expect(cloud).toBe(0)
+}
+async function selectSuggestions(bag:Locator,values:string[]) {
+  const choices=bag.getByRole('region',{name:'Распознанные данные'});
+  for(const value of values) await choices.getByRole('button',{name:value,exact:true}).click();
 }
 async function selectPhoto(page: Page, bag: Locator, label = 'Камера', file = image) {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), bag.getByRole('button', { name: label, exact: true }).click()])
   await chooser.setFiles(file)
 }
 async function openDetails(bag: Locator) {
-  const details = bag.locator('.compact-bag-details')
+  const details = bag.locator('details.compact-bag-details').filter({hasText:'Ещё о зерне (необязательно)'})
   if (!await details.evaluate(el => (el as HTMLDetailsElement).open)) await details.locator('summary').click()
 }
 async function assertOneForm(bag: Locator) {
@@ -108,11 +116,11 @@ for (const width of [320, 390]) {
     await page.getByRole('button', { name: /Записать в журнал/ }).click()
     await expect(page.getByRole('region', { name: 'Быстрая оценка' })).toBeVisible()
     if (width === 320) {
-      const mark = page.locator('details:not([open]) > summary').filter({ hasText: /^Отметка чашки ·/ })
+      const mark = page.locator('details.guided-stored-decision:not([open]) > summary')
       if (await mark.isVisible()) await mark.click()
       await button('Повторить').click()
     } else {
-      const rating = page.locator('details:not([open]) > summary').filter({ hasText: /^Оценка ·/ })
+      const rating = page.locator('details.study-rating:not([open]) > summary')
       if (await rating.isVisible()) await rating.click()
       await button('Оценка: 4 из 5').click()
       await button('Баланс').click()
@@ -141,6 +149,8 @@ for (const width of [320, 390]) {
     expect(await storedBeans(page)).toEqual([])
     expect(await reads(page)).toEqual([])
     await bag.getByRole('button', { name: readLocal, exact: true }).click()
+    await expect(bag.getByLabel('Название зерна')).toHaveValue('')
+    await selectSuggestions(bag,['Руанда','Red Bourbon','washed','Altitude: 1700–1900 m','light'])
     await expect(bag.getByLabel('Название зерна')).toHaveValue('Руанда')
     await expect(bag.getByLabel('Страна или регион')).toHaveValue('')
     await expect(bag.getByLabel('Разновидность')).toBeHidden()
@@ -218,7 +228,7 @@ test('local photo failure and manual path both keep the first bean editable', as
   const photoUrl = await photo.getAttribute('src')
   expect(photoUrl).toMatch(/^blob:/)
   await bag.getByRole('button', { name: readLocal }).click()
-  await expect(bag.getByRole('status')).toContainText('Не удалось прочитать фото')
+  await expect(bag.getByRole('status')).toContainText('Распознавание недоступно')
   await expect(bag.getByRole('button', { name: retryLocal })).toBeVisible()
   await expect(photo).toHaveAttribute('src', photoUrl!)
   await expect(bag.getByLabel('Название зерна')).toHaveValue('')
@@ -227,7 +237,7 @@ test('local photo failure and manual path both keep the first bean editable', as
   expect(await storedBeans(page)).toEqual([])
   await selectPhoto(page, bag, 'Галерея')
   await bag.getByRole('button', { name: readLocal }).click()
-  await expect(bag.getByRole('status')).toContainText('Не удалось прочитать фото')
+  await expect(bag.getByRole('status')).toContainText('Распознавание недоступно')
   await expect(photo).toBeVisible()
   await bag.getByLabel('Название зерна').fill('Зерно без сети')
   await openDetails(bag)
@@ -264,7 +274,7 @@ test('V60 saves a simple water choice without guessing chemistry or adding a pro
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!)[0].waterSnapshot))
     .toEqual({ name: 'Бутилированная без газа' })
   expect(await page.evaluate(() => localStorage.getItem('brewmate.water-profiles.v1'))).toBeNull()
-  const mark = page.getByText(/^Отметка чашки ·/)
+  const mark = page.locator('details.guided-stored-decision:not([open]) > summary')
   if (await mark.isVisible()) await mark.click()
   await page.getByRole('button', { name: 'Создать рецепт', exact: true }).click()
   await expect(page.getByText('Вода исходной чашки · Бутилированная без газа', { exact: true })).toBeVisible()
@@ -279,7 +289,7 @@ test('empty scans and local failures keep the same photo and require explicit re
   const photo = bag.getByRole('img')
   const url = await photo.getAttribute('src')
   await bag.getByRole('button', { name: readLocal }).click()
-  for (const [index, reason] of [/Не нашёл надёжных данных/, /Не удалось прочитать фото/, /Не удалось прочитать фото/].entries()) {
+  for (const [index, reason] of [/Не нашёл надёжных данных/, /Распознавание недоступно/, /Распознавание недоступно/].entries()) {
     await expect(bag.getByRole('status')).toContainText(reason)
     await expect(bag.getByLabel('Название зерна')).toHaveValue('')
     await expect(photo).toHaveAttribute('src', url!)
@@ -288,6 +298,8 @@ test('empty scans and local failures keep the same photo and require explicit re
     expect(await storedBeans(page)).toEqual([])
     await bag.getByRole('button', { name: retryLocal }).click()
   }
+  await expect(bag.getByLabel('Название зерна')).toHaveValue('')
+  await selectSuggestions(bag,['Кения'])
   await expect(bag.getByLabel('Название зерна')).toHaveValue('Кения')
   const inputs = await reads(page)
   expect(inputs).toHaveLength(4)
@@ -295,7 +307,7 @@ test('empty scans and local failures keep the same photo and require explicit re
   noCloud()
 })
 
-test('camera fallback creates a local JPEG for OCR and never transmits the original', async ({ page }) => {
+test('camera scan accepts a local PNG without createImageBitmap and never transmits the original', async ({ page }) => {
   await page.addInitScript(() => {
     window.createImageBitmap = async () => { throw new DOMException('Format not supported', 'NotSupportedError') }
   })
@@ -304,8 +316,9 @@ test('camera fallback creates a local JPEG for OCR and never transmits the origi
   const bag = bagRegion(page)
   await selectPhoto(page, bag)
   await bag.getByRole('button', { name: readLocal }).click()
+  await selectSuggestions(bag,['С камеры'])
   await expect(bag.getByLabel('Название зерна')).toHaveValue('С камеры')
-  expect(await reads(page)).toEqual([expect.stringMatching(/^data:image\/jpeg;base64,/)])
+  expect(await reads(page)).toEqual(['data:image/png;base64,'+tinyPng.toString('base64')])
   noCloud()
 })
 
@@ -391,7 +404,11 @@ for (const width of [320, 390]) test(`can read a clear label on device without s
   expect(assets).toHaveLength(0)
   await assertOneForm(bag)
   await bag.getByRole('button', { name: readLocal }).click()
-  await expect(bag.getByRole('textbox', { name: 'Название зерна', exact: true })).toHaveValue('Rwanda Kivu', { timeout: 60_000 })
+  await expect(bag.getByRole('status')).toContainText('Проверь предложения',{timeout:70_000})
+  await expect(bag.getByLabel('Название зерна')).toHaveValue('')
+  await expect(bag.getByLabel('Страна или регион')).toHaveValue('')
+  await selectSuggestions(bag,['Rwanda Kivu','Rwanda','Bourbon','washed','Altitude: 1850 m'])
+  await expect(bag.getByRole('textbox', { name: 'Название зерна', exact: true })).toHaveValue('Rwanda Kivu')
   const raw = bag.getByRole('region', { name: 'Текст с этикетки' })
   await expect(raw).toBeHidden()
   await expect(bag.locator('.compact-bag-details summary')).toContainText(/Bourbon.*1850/)
@@ -415,7 +432,8 @@ for (const width of [320, 390]) test(`can read a clear label on device without s
   await process.selectOption('natural')
   await elevation.fill('1700')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
-  expect(assets).toContain('/local-ocr/v7/worker.min.js')
+  expect(assets).toContain('/local-ocr/paddle-rd-v4/runtime.js')
+  expect(assets.some(path=>path.includes('/local-ocr/v7/'))).toBe(false)
   expect(outbound).toEqual([])
   expect(await storedBeans(page)).toEqual([])
   await bag.getByRole('button', { name: 'Подтвердить зерно' }).click()
@@ -550,13 +568,15 @@ for (const width of [320, 390]) {
     const preview = bag.getByRole('img')
     const photo = await preview.getAttribute('src')
     await bag.getByRole('button', { name: readLocal }).click()
-    await expect(bag.getByRole('status')).toContainText('Не удалось прочитать фото')
+    await expect(bag.getByRole('status')).toContainText('Распознавание недоступно')
     const retry = bag.getByRole('button', { name: retryLocal })
     await expect(retry).toBeVisible()
     await expect(preview).toHaveAttribute('src', photo!)
     await assertOneForm(bag)
     await retry.click()
     const name = bag.getByLabel('Название зерна')
+    await expect(bag.getByLabel('Страна или регион')).toHaveValue('')
+    await selectSuggestions(bag,['Руанда','washed','Red Bourbon'])
     await expect(bag.getByLabel('Страна или регион')).toHaveValue('Руанда')
     await expect(name).toHaveValue('')
     const sent = await reads(page)
@@ -599,6 +619,8 @@ for (const width of [320, 390]) {
     await selectPhoto(page, bag)
     await bag.getByRole('button', { name: readLocal }).click()
     const name = bag.getByLabel('Название зерна')
+    await expect(name).toHaveValue('')
+    await selectSuggestions(bag,[bean.name,'light','2026-03-10','Мёд'])
     await expect(name).toHaveValue(bean.name)
     expect(await name.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
     await expect(bag.getByLabel('Страна или регион')).toBeVisible()
@@ -890,7 +912,7 @@ test('local failure stays beside scan and pending read cannot overwrite manual i
   const bag = bagRegion(page)
   await selectPhoto(page, bag)
   await bag.getByRole('button', { name: readLocal }).click()
-  await expect(bag.getByRole('status')).toContainText('Не удалось прочитать фото')
+  await expect(bag.getByRole('status')).toContainText('Распознавание недоступно')
   const photo = bag.getByRole('img')
   const url = await photo.getAttribute('src')
   await bag.getByRole('button', { name: retryLocal }).click()
@@ -900,7 +922,7 @@ test('local failure stays beside scan and pending read cannot overwrite manual i
     await bag.getByLabel('Название зерна').fill('QA')
     await bag.getByLabel('Страна или регион').fill('Моя страна')
     await page.evaluate(() => Reflect.get(window, 'qaReleaseOcr')())
-    await expect(bag.getByRole('status')).toContainText('Проверь заполненные поля')
+    await expect(bag.getByRole('status')).toContainText('Проверь предложения')
     await expect(bag.getByLabel('Название зерна')).toHaveValue('QA')
     await expect(bag.getByLabel('Страна или регион')).toHaveValue('Моя страна')
     await expect(photo).toHaveAttribute('src', url!)
@@ -1043,5 +1065,442 @@ for (const width of [320,390]) {
       grind:{setting:'5,8',grinder:{id:'eureka-drogheria',label:'Eureka Drogheria MCD4'}}})
     expect(state.recipe.waterPlan.gh).toBeUndefined()
     expect(state.recipe.grind.grinder.profileId).toBeUndefined()
+  })
+}
+
+for (const width of [320,390]) {
+  test('Moccamaster pack to two cups with one Enso grind trial '+width, async ({page},info) => {
+    test.setTimeout(60_000)
+    page.setDefaultTimeout(7500)
+    const pageErrors:string[]=[]
+    page.on('pageerror',error=>pageErrors.push(error.message))
+    await page.setViewportSize({width,height:width===320?568:844})
+    await page.goto('/#/')
+    const button=(name:string)=>page.getByRole('button',{name,exact:true})
+    const capture=async (name:string)=>{expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);await page.screenshot({path:info.outputPath(name+'.png'),fullPage:true})}
+    await button('Ввести вручную').click()
+    await page.getByLabel('Название зерна').fill('Руанда Киву QA')
+    await button('Подтвердить зерно').click()
+    await page.getByLabel('Способ заваривания').selectOption('moccamaster')
+    const mainPlan=page.getByRole('region',{name:'Стартовый рецепт'})
+    await expect(mainPlan.locator('.clean-starter-instrument')).toBeInViewport({ratio:1})
+    await expect(button('Заварить')).toBeInViewport({ratio:1})
+    expect(await button('Заварить').evaluate(el=>{
+      const r=el.getBoundingClientRect(),nav=document.querySelector('.tabs')?.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))&&(!nav||r.bottom<=nav.top-2)
+    })).toBe(true)
+    await page.screenshot({path:info.outputPath('01a-plan-ready.png')})
+    const study = process.env.VITE_BM_RECIPE_STUDY === '1'
+    const dose=page.getByLabel('Своя доза, г')
+    if (study) {
+      await expect(dose).toBeVisible()
+      await expect(page.getByRole('region',{name:'Настроить рецепт'})).toContainText('Доза кофе')
+    } else if (!await dose.isVisible()) await page.locator('summary').filter({hasText:/Доза кофе ·/}).click()
+    await dose.fill('75')
+    await button('Добавить воду').click()
+    await page.getByLabel('Название воды').fill('Фильтр дома')
+    await button('Сохранить и выбрать').click()
+    await button('Выбрать кофемолку').click()
+    await page.getByLabel('Модель для рецепта').fill('Drogheria')
+    await button('Eureka Drogheria MCD4').click()
+    await page.getByLabel('Настройка помола',{exact:true}).fill('6.1')
+    await capture('01-plan')
+    await button('Заварить').click()
+    await expect(button('Старт')).toBeEnabled()
+    const savedRecipes=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')??'[]'))
+    await expect.poll(async()=> (await savedRecipes()).length).toBeGreaterThan(0)
+    const recipe=(await savedRecipes())[0]
+    const actor = page.locator('[data-living-enso]')
+    if (study) {
+      // The authored gesture must actually appear in the real app, not just
+      // exist as an offscreen/invisible SVG or a static screenshot.
+      await expect(actor).toHaveCount(1)
+      // The first action must be usable without scrolling on the tested phones.
+      const firstAction=page.locator('.guided-clock [data-enso-target]')
+      await expect(firstAction).toBeInViewport({ratio:.8})
+      await expect(page.getByRole('timer')).toBeInViewport({ratio:1})
+      await expect(button('Старт')).toBeInViewport({ratio:1})
+      // A fixed bottom bar must not cover the main start control.
+      expect(await button('Старт').evaluate(el=>{
+        const r=el.getBoundingClientRect()
+        const nav=document.querySelector('.tabs')?.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)) && (!nav || r.bottom<=nav.top-2)
+      })).toBe(true)
+      await expect(actor).toBeVisible()
+      await expect(actor.locator('#held-pointer')).toBeVisible()
+      await expect.poll(()=>actor.locator('#held-pointer').evaluate(el=>Number(getComputedStyle(el).opacity))).toBeGreaterThan(.7)
+      await page.screenshot({path:info.outputPath('02a-ready-enso-pointer.png')})
+    }
+    await capture('02-ready')
+    if (study) {
+      const planPanel=page.locator('details.guided-plan-sheet')
+      await expect(planPanel).toHaveCount(1)
+      await expect(page.locator('.study-timer-origin')).toHaveCount(0)
+      await planPanel.locator('> summary').click()
+      await expect(planPanel.getByRole('region',{name:'План рецепта'})).toBeVisible()
+      await expect(planPanel.locator('.study-plan-source')).toBeVisible()
+      await capture('02b-unified-plan')
+      await planPanel.locator('> summary').click()
+    }
+    await page.clock.install()
+    await button('Старт').click()
+    await page.clock.runFor(2500)
+    if (study) {
+      await expect(actor).toBeVisible()
+      await expect(actor).toHaveAttribute('data-enso-placement', /dock|anchor/)
+    }
+    await capture('03-active')
+    await button('Пауза').click()
+    const paused=await page.getByRole('timer').innerText()
+    await page.clock.runFor(3000)
+    await expect(page.getByRole('timer')).toHaveText(paused)
+    await button('Продолжить').click()
+    const planS=recipe.steps.reduce((sum:number,s:{duration:number})=>sum+s.duration,0)
+    await page.clock.fastForward((planS+10)*1000)
+    await expect(button('Завершить заваривание')).toBeVisible()
+    await expect(button('📓 Записать в журнал')).toHaveCount(0)
+    await capture('04-over-plan')
+    await button('Завершить заваривание').click()
+    await button('📓 Записать в журнал').click()
+    await expect(page).toHaveURL(/#\/journal\//)
+    const logs=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.logs.v1')!))
+    expect((await logs())[0].durationS).toBeGreaterThan(planS)
+    if (study) {
+      const question=page.locator('.study-cup-question')
+      await expect(question).toBeInViewport({ratio:1})
+      await expect(actor).toHaveCount(1)
+      await expect(actor).toBeVisible()
+      await expect(actor.locator('#held-pointer')).toBeVisible()
+      await expect.poll(()=>actor.locator('#held-pointer').evaluate(el=>Number(getComputedStyle(el).opacity))).toBeGreaterThan(.7)
+      const actorBox=await actor.locator('.ring-core').boundingBox()
+      expect(actorBox?.width??0).toBeGreaterThanOrEqual(45)
+      await page.screenshot({path:info.outputPath('05-enso-question.png')})
+      for (const answer of ['Да','Нет']) {
+        const control=question.getByRole('button',{name:answer,exact:true})
+        await expect(control).toBeInViewport({ratio:1})
+        expect(await control.evaluate(el=>{
+          const r=el.getBoundingClientRect()
+          return r.height>=44 && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
+        })).toBe(true)
+      }
+    }
+    await capture('05-receipt')
+    if (study) {
+      const feedback=page.locator('details.study-cup-feedback')
+      await expect(feedback).toHaveCount(1)
+      await expect(page.locator('details.guided-stored-decision')).toHaveCount(1)
+      await expect(feedback).toHaveClass(/guided-stored-decision/)
+      await expect(page.locator('details.study-notes')).toHaveCount(0)
+      const save=page.locator('.study-cup-actions').getByRole('button',{name:'Создать рецепт',exact:true})
+      const manual=page.locator('.study-cup-actions summary')
+      await expect(manual).toHaveText('Настроить вручную')
+      expect(await manual.evaluate(el=>getComputedStyle(el,'::after').content)).toBe('none')
+      // Both direct actions must be usable on entry, not clipped by fixed tabs.
+      for (const action of [save,manual]) {
+        await expect(action).toBeInViewport({ratio:1})
+        expect(await action.evaluate(el=>{
+          const r=el.getBoundingClientRect(),nav=document.querySelector('.tabs')?.getBoundingClientRect()
+          return (!nav||r.bottom<=nav.top-2) && r.height>=44 &&
+            el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
+        })).toBe(true)
+      }
+      const disclosure=feedback.locator('> summary')
+      await expect(disclosure).toHaveCSS('list-style-type','none')
+      await disclosure.click()
+      await expect(feedback.getByRole('button',{name:'Оценка: 4 из 5'})).toBeVisible()
+      await expect(feedback.getByRole('group',{name:'Отметка для чашки'})).toBeVisible()
+      await expect(feedback.getByLabel('Заметка о вкусе или следующей пробе')).toBeVisible()
+      await capture('05a-cup-feedback')
+      await disclosure.click()
+      await button('Нет').click()
+      await expect(actor).toHaveCount(1)
+      await expect(actor).toHaveAttribute('data-enso-placement','dock')
+      await expect(actor.locator('#held-pointer')).toBeHidden()
+    }
+    await button('Горько').click()
+    await button('Да').click()
+    // The recorded taste is an explicit next-experiment goal after Yes.
+    await expect(page.getByRole('region',{name:'Быстрая оценка'})).toContainText('Цель: Меньше горечи')
+    const proposal=page.getByText('Попробуй помол чуть крупнее',{exact:true})
+    await expect(proposal).toBeVisible()
+    if (study) {
+      await proposal.scrollIntoViewIfNeeded()
+      await expect(proposal).toBeInViewport({ratio:.8})
+      await expect(page.locator('.guided-proposal')).toHaveCSS('background-color','rgb(249, 246, 236)')
+      await expect(page.locator('.study-proposal-heading')).toHaveCSS('background-color','rgb(24, 33, 31)')
+      const arrow=page.locator('.guided-grind-values > span')
+      const input=page.getByLabel('Настройка для пробного помола')
+      expect(await arrow.evaluate((el) => {
+        const a=el.getBoundingClientRect(), b=el.parentElement!.querySelector('input')!.getBoundingClientRect()
+        return Math.abs(a.top+a.height/2-b.top-b.height/2)
+      })).toBeLessThanOrEqual(2)
+      await expect(input).toBeVisible()
+      await expect(page.locator('.guided-proposal .guided-locked-essential')).toContainText('цикл кофеварки')
+      await expect(actor).toHaveCount(1)
+      await expect(actor).toBeVisible()
+      expect((await actor.locator('.ring-core').boundingBox())?.width??0).toBeGreaterThanOrEqual(45)
+      await expect(actor.locator('#held-pointer')).toBeVisible()
+      await expect.poll(()=>actor.locator('#held-pointer').evaluate(el=>Number(getComputedStyle(el).opacity))).toBeGreaterThan(.7)
+      await page.screenshot({path:info.outputPath('06a-proposal-enso-pointer.png')})
+    }
+    const trial=button(study?'Заварить пробу':'Заварить пробу · помол крупнее')
+    const trialInput=page.getByLabel('Настройка для пробного помола')
+    await trialInput.fill('6.3')
+    await expect(trial).toBeDisabled()
+    // Valid different setting: the remaining prerequisite is explicit same-grinder confirmation in either presentation.
+    const guidance=()=>trialInput.evaluate(el=>document.getElementById(el.getAttribute('aria-describedby')!)?.textContent ?? '')
+    await expect.poll(guidance).toContain('Подтверди ту же кофемолку.')
+    expect(await guidance()).not.toContain('Укажи другую настройку.')
+    if (study) {
+      // The visible reserved character must not flash out on input.
+      expect(await actor.isVisible()).toBe(true)
+      await expect(actor.locator('#held-pointer')).toBeHidden()
+    }
+    await expect(page.getByText('Проба · деления',{exact:true})).toBeVisible()
+    await page.getByLabel(/Да, использую ту же кофемолку/i).check()
+    await expect(trial).toBeEnabled()
+    if (study) {
+      expect(await actor.isVisible()).toBe(true)
+      await expect(actor.locator('#held-pointer')).toBeHidden()
+      await page.emulateMedia({reducedMotion:'reduce'})
+      await expect(actor).toBeVisible()
+      await expect(actor.locator('#held-pointer')).toBeHidden()
+      await page.emulateMedia({reducedMotion:'no-preference'})
+      // The completed suggestion must be operable above the fixed tabs.
+      await expect(trial).toBeInViewport({ratio:1})
+      expect(await trial.evaluate(el=>{
+        const r=el.getBoundingClientRect(),nav=document.querySelector('.tabs')?.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))&&(!nav||r.bottom<=nav.top-2)
+      })).toBe(true)
+      await page.screenshot({path:info.outputPath('06b-grind-ready.png')})
+    }
+    await capture('06-enso-proposal')
+    const original=(await logs())[0]
+    expect(original.waterPlan).toEqual({ name: 'Фильтр дома' })
+    expect(original.waterSnapshot).toBeUndefined()
+    await trial.click()
+    await expect(button('Старт')).toBeEnabled()
+    await expect.poll(async()=> (await savedRecipes())[0]?.id).not.toBe(recipe.id)
+    const next=(await savedRecipes())[0]
+    expect(next).toMatchObject({method:recipe.method,doseG:recipe.doseG,waterG:recipe.waterG,tempC:recipe.tempC,steps:recipe.steps,grind:{...recipe.grind,setting:'6.3'}})
+    expect(next.id).not.toBe(recipe.id)
+    expect(next.waterPlan).toEqual(original.waterPlan)
+    await capture('07-trial-plan')
+    await button('Старт').click()
+    await page.clock.fastForward((planS+5)*1000)
+    await button('Завершить заваривание').click()
+    await button('📓 Записать в журнал').click()
+    await expect(page).toHaveURL(/#\/journal\//)
+    const compareNow=page.getByText(study?'Сравнение с исходной чашкой':'Сравнить с исходной чашкой',{exact:true})
+    await expect(compareNow).toBeVisible()
+    if (study) {
+      // A linked second cup exposes its actual comparison as soon as it is saved.
+      const linked=page.locator('section.study-linked-comparison')
+      await expect(linked.getByRole('heading',{name:'Сравнение с исходной чашкой'})).toBeVisible()
+      await expect(linked.getByRole('region',{name:'Длительность по таймеру'})).toBeVisible()
+      const firstReading=linked.locator('.study-paired-readings strong').first()
+      // The first real time reading is already on screen on arrival, without scrolling.
+      await expect(firstReading).toBeInViewport({ratio:1})
+      expect(await firstReading.evaluate(el=>{
+        const r=el.getBoundingClientRect(),nav=document.querySelector('.tabs')?.getBoundingClientRect()
+        return !nav||r.bottom<=nav.top-2
+      })).toBe(true)
+      expect(await linked.evaluate(el=>{
+        const tasting=document.querySelector('[aria-labelledby="log-tasting"]')
+        const decision=document.querySelector('.cup-decision')
+        return !!tasting && !!decision &&
+          !!(tasting.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING) &&
+          !!(el.compareDocumentPosition(decision)&Node.DOCUMENT_POSITION_FOLLOWING)
+      })).toBe(true)
+      await page.screenshot({path:info.outputPath('080-comparison-open.png')})
+    } else await compareNow.click()
+    const cups=await logs()
+    expect(cups.length).toBe(2)
+    for (const cup of cups) {
+      expect(cup.waterPlan).toEqual(original.waterPlan)
+      expect(cup.waterSnapshot).toBeUndefined()
+    }
+    expect(cups.find((row:{id:string})=>row.id===original.id)).toEqual(original)
+    expect(cups.find((row:{id:string})=>row.id!==original.id)).toMatchObject({grind:{...recipe.grind,setting:'6.3'}})
+    if (study) {
+      await expect(page.getByRole('region',{name:'Длительность по таймеру'})).toBeVisible()
+      await expect(page.getByRole('region',{name:'Записанные настройки помола'})).toContainText('6.3')
+      const detail=page.getByText('Подробнее · все параметры чашек',{exact:true})
+      await expect(detail).toBeVisible()
+      await expect(detail.locator('..')).not.toHaveAttribute('open','')
+      const delta=page.locator('.study-time-delta [data-enso-target]')
+      await delta.scrollIntoViewIfNeeded()
+      await expect(delta).toBeInViewport({ratio:.8})
+      await expect(actor.locator('#held-pointer')).toBeVisible()
+      await expect.poll(()=>actor.locator('#held-pointer').evaluate(el=>Number(getComputedStyle(el).opacity))).toBeGreaterThan(.7)
+      await page.screenshot({path:info.outputPath('08a-comparison-enso-pointer.png')})
+    }
+    await capture('08-comparison')
+    expect(pageErrors).toEqual([])
+  })
+}
+
+// A linked cup can have the same measured duration while the plan changes.
+// This is an observation of saved values, not an extraction diagnosis.
+for (const width of [320,390]) test(`Moccamaster pack to two cups — Enso points to recorded plan when duration agrees ${width}`, async ({page},info) => {
+  test.skip(process.env.VITE_BM_RECIPE_STUDY !== '1', 'Production Recipe32 observation')
+  const {createBrewLogProvenance} = await import('../src/brewlog/provenance')
+  const {sourceKey} = await import('../src/brewlog/cupDecision')
+  const first: import('../src/types').BrewLog = {
+    id:'equal-time-a', recipeId:'equal-recipe-a', title:'Руанда · Moccamaster',method:'moccamaster',
+    beanId:'equal-bean',beanName:'Руанда',doseG:75,waterG:1250,tempC:94,
+    steps:[{duration:20,pourTo:0,note:'Подготовь фильтр и кофе'},{duration:280,pourTo:1250,note:'Налей воду в резервуар'}],
+    startedAt:1000,createdAt:301000,durationS:300,
+  }
+  const second = {...first,id:'equal-time-b',recipeId:'equal-recipe-b',doseG:77,startedAt:401000,createdAt:701000}
+  const journal = JSON.stringify([first,second].map(cup=>({...cup,provenance:createBrewLogProvenance(cup,cup.createdAt)})))
+  await page.setViewportSize({width,height:width===320?568:844})
+  await page.addInitScript(({journal,key,link})=>{
+    localStorage.setItem('brewmate.logs.v1',journal)
+    localStorage.setItem(key,link)
+    // Reproduce a late layout/scroll event in the intro before the pointer has
+    // appeared. Real WebKit 390 evidence showed the ring vanish at this point.
+    const observer = new MutationObserver(() => {
+      const actor=document.querySelector('[data-living-enso]:not([hidden])')
+      if(!actor)return
+      observer.disconnect()
+      document.documentElement.dataset.qaEnsoEarlyScroll='1'
+      document.dispatchEvent(new Event('scroll'))
+    })
+    observer.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden']})
+  },{journal,key:sourceKey(second.recipeId),link:JSON.stringify([first.id,first.createdAt])})
+  await page.goto('/#/journal/'+second.id)
+  const panel=page.locator('section.study-linked-comparison')
+  await expect(panel.getByRole('heading',{name:'Сравнение с исходной чашкой'})).toBeVisible()
+  await expect(panel.getByText('Одинаковое время',{exact:true})).toBeVisible()
+  await expect(panel.locator('.study-paired-readings strong')).toHaveText(['5:00','5:00'])
+  const changes=panel.getByRole('region',{name:'Что изменилось в плане'})
+  await expect(changes).toContainText('75 г')
+  await expect(changes).toContainText('77 г')
+  const target=changes.locator('[data-enso-target]')
+  await expect(target).toHaveText('Доза по плану:')
+  await target.scrollIntoViewIfNeeded()
+  const actor=page.locator('[data-living-enso]')
+  await expect(actor).toHaveCount(1)
+  await expect(actor).toHaveAttribute('data-on-dark','')
+  await expect(page.locator('html')).toHaveAttribute('data-qa-enso-early-scroll','1')
+  const pointer=actor.locator('#held-pointer')
+  await expect(pointer).toBeVisible()
+  await expect.poll(()=>pointer.evaluate(el=>Number(getComputedStyle(el).opacity))).toBeGreaterThan(.7)
+  // The actual pointer targets the text in the changed-parameter card.
+  const expected=await target.evaluate(el=>{const r=new Range();r.selectNodeContents(el);const b=r.getBoundingClientRect();return {x:b.right+2,y:b.top+b.height/2}})
+  const actual=await pointer.evaluate(el=>({x:Number((el as SVGElement).dataset.targetX),y:Number((el as SVGElement).dataset.targetY)}))
+  expect(Math.abs(actual.x-expected.x)).toBeLessThan(3)
+  expect(Math.abs(actual.y-expected.y)).toBeLessThan(3)
+  await page.screenshot({path:info.outputPath('equal-time-plan-enso.png')})
+  await expect(actor).toBeVisible()
+  await expect(actor).toHaveAttribute('data-enso-placement','dock',{timeout:8000})
+  await expect(pointer).toBeHidden()
+  expect(await page.evaluate(()=>localStorage.getItem('brewmate.logs.v1'))).toBe(journal)
+})
+
+test('English first-bag water knowledge stays optional and localized',async({page},info)=>{
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('/?lang=en#/')
+  const bag = page.getByRole('region',{name:'New bag of coffee'})
+  await bag.getByRole('button',{name:'Enter manually',exact:true}).click()
+  await bag.getByLabel('Coffee name').fill('QA coffee')
+  await bag.getByRole('button',{name:'Confirm coffee'}).click()
+  await page.getByLabel('Brew method').selectOption('v60')
+  await expect(page.getByRole('region',{name:'Starting recipe'})).toBeVisible()
+  const recipe = page.getByRole('region',{name:'Recipe settings'})
+  const draft = recipe.locator('.context-edit').filter({has:page.getByLabel('Water name')})
+  const raw = () => page.evaluate(()=>localStorage.getItem('brewmate.water-profiles.v1'))
+  const before = await raw()
+  const open = async () => { await recipe.getByRole('button',{name:'Add water',exact:true}).click(); await draft.getByLabel('Water name').fill('Home filter QA') }
+  await open()
+  const details = draft.locator('details').filter({hasText:'Known minerals (optional)'})
+  const hint = details.locator('[data-knowledge-rule="EK-W03"]')
+  await expect(hint).toBeHidden()
+  await details.getByText('Known minerals (optional)',{exact:true}).click()
+  await expect(details.getByLabel('GH · mg/L CaCO₃')).toHaveValue('')
+  await expect(details.getByLabel('Alkalinity · mg/L CaCO₃')).toHaveValue('')
+  await expect(hint).toContainText('not a measurement of the water in this cup')
+  await expect(hint).toContainText('mg/L CaCO₃')
+  await expect(hint).toContainText('measure alkalinity (KH)')
+  await expect(hint).not.toContainText(/[А-Яа-я]/)
+  await page.screenshot({path:info.outputPath('english-water-help.png'),fullPage:true})
+  expect(await raw()).toBe(before)
+  await draft.getByRole('button',{name:'Cancel',exact:true}).click(); expect(await raw()).toBe(before)
+  await open(); await draft.getByRole('button',{name:'Save and select',exact:true}).click()
+  expect(JSON.parse((await raw())!)).toEqual([{id:expect.any(String),name:'Home filter QA'}])
+})
+for (const [method, name] of [['v60','V60'],['moccamaster','Moccamaster'],['hario-switch','Hario Switch']] as const) {
+ test('starter editor '+name,async({page},info)=>{
+  test.setTimeout(30000)
+  await page.setViewportSize({width:320,height:568})
+  await page.goto('/#/')
+  const b=(name:string)=>page.getByRole('button',{name,exact:true})
+  const snap=()=>page.evaluate(()=>['brewmate.beans.v1','brewmate.recipes.v1','brewmate.logs.v1','brewmate.extraction-records.v1'].map(k=>localStorage.getItem(k)))
+  if(await b('Понятно').isVisible())await b('Понятно').click()
+  await b('Ввести вручную').click()
+  await page.getByLabel('Название зерна').fill('Руанда QA')
+  await b('Подтвердить зерно').click()
+  await page.getByLabel('Способ заваривания').selectOption(method)
+  const starter=page.getByRole('region',{name:'Стартовый рецепт'})
+  await expect(starter).toBeVisible()
+  await expect(starter.getByRole('button',{name:'Заварить',exact:true})).toBeInViewport({ratio:1})
+  const before=await snap()
+  expect(before[1]).toBeNull()
+  await page.screenshot({path:info.outputPath('starter.png'),fullPage:true})
+  await expect(starter.getByRole('button',{name:'Создать свой рецепт',exact:true})).toBeVisible({timeout:2000})
+  await starter.getByRole('button',{name:'Создать свой рецепт',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Новый рецепт'})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'Параметры · '+name,exact:true})).toBeVisible()
+  await expect(page.getByLabel('Название',{exact:true})).toHaveValue(new RegExp(name))
+  expect(await snap()).toEqual(before)
+  await b('← Назад').click()
+  await expect(starter).toBeVisible()
+  expect(await snap()).toEqual(before)
+  await starter.getByRole('button',{name:'Создать свой рецепт',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Новый рецепт'})).toBeVisible()
+  await b('Сохранить').click()
+  await expect(page).toHaveURL(/#\/recipes$/)
+  const after=await snap()
+  expect(JSON.parse(after[1]!)).toMatchObject([{method}])
+  expect([after[0],after[2],after[3]]).toEqual([before[0],before[2],before[3]])
+ })
+}
+
+for (const [roastLevel, width] of [['light', 320], ['dark', 390]] as const) {
+  test('Moccamaster auto temperature '+roastLevel, async ({page}) => {
+    await page.setViewportSize({width,height:width===320?568:844})
+    await page.goto('/#/')
+    const b=(name:string)=>page.getByRole('button',{name,exact:true})
+    if(await b('Понятно').isVisible())await b('Понятно').click()
+    await b('Ввести вручную').click()
+    await page.getByLabel('Название зерна').fill('Руанда QA')
+    await page.getByText('Ещё о зерне (необязательно)',{exact:true}).click()
+    await page.getByLabel('Обжарка',{exact:true}).selectOption(roastLevel)
+    await b('Подтвердить зерно').click()
+    await page.getByLabel('Способ заваривания').selectOption('moccamaster')
+    const starter=page.getByRole('region',{name:'Стартовый рецепт'})
+    await expect(starter.locator('.starter-plan')).toContainText('автонагрев')
+    await expect(starter.locator('.starter-plan')).not.toContainText('°C')
+    await expect(b('Заварить')).toBeInViewport({ratio:1})
+    await starter.locator('summary').filter({hasText:/Почему такой рецепт|Подробнее о рецепте/}).click()
+    await expect(starter).toContainText('Температуру штатного залива задаёт кофеварка')
+    await expect(starter).not.toContainText('92–96 °C')
+    await expect(starter).not.toContainText(/вода холоднее|горячее вода/)
+    await expect(starter.getByRole('link',{name:'Про нагрев воды · Moccamaster USA'})).toHaveAttribute('href','https://us.moccamaster.com/blogs/blog/the-science-behind-the-perfect-cup-of-coffee')
+    await starter.locator('summary').filter({hasText:/Почему такой рецепт|Подробнее о рецепте/}).click()
+    expect(await page.evaluate(()=>localStorage.getItem('brewmate.recipes.v1'))).toBeNull()
+    await b('Создать свой рецепт').click()
+    await expect(page.getByLabel('Температура, °C',{exact:true})).toHaveValue('94')
+    await expect(page.getByText('Плановый ориентир, не настройка автоматики.',{exact:true})).toBeVisible()
+    await b('← Назад').click()
+    expect(await page.evaluate(()=>localStorage.getItem('brewmate.recipes.v1'))).toBeNull()
+    await expect(b('Заварить')).toBeVisible()
+    await b('Заварить').click()
+    await expect(b('Старт')).toBeEnabled()
+    await expect(page.locator('.timer-facts')).toContainText('94 °C · ориентир')
+    const rows=await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))
+    expect(rows).toMatchObject([{method:'moccamaster',tempC:94}])
+    expect(await page.evaluate(()=>localStorage.getItem('brewmate.logs.v1'))).toBeNull()
   })
 }

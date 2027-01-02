@@ -12,6 +12,19 @@ export function AddPlanWater({ choices, onSave, en = false }: {
 }) {
   const [draft,setDraft] = useState<{name:string;gh:string;alk:string}>()
   const [error,setError] = useState('')
+  const [waterAdvice,setWaterAdvice] = useState<string>()
+  // Only an explicit opening of the existing optional disclosure requests
+  // education. Draft profile values do not establish measured water evidence.
+  const explainWater = async () => {
+    try {
+      const { evaluateEnsoKnowledge } = await import('./brewlog/ensoKnowledgePure')
+      const result = evaluateEnsoKnowledge({ task:'water', method:'unknown', waterRequestKind:'educational', waterEvidence:'missing', equipment:'unknown' })
+      if (result.kind === 'decision' && result.decision.ruleId === 'EK-W03' &&
+          result.decision.action === 'measure_buffer' && result.decision.variable === null && result.decision.message) {
+        setWaterAdvice(result.decision.message)
+      }
+    } catch { /* Optional education must never prevent manual entry or saving. */ }
+  }
   if (!draft) return <button type="button" className="linkBtn context-action" onClick={() => {
     setError('')
     setDraft({name:'',gh:'',alk:''})
@@ -39,8 +52,11 @@ export function AddPlanWater({ choices, onSave, en = false }: {
       <input maxLength={100} value={draft.name} placeholder={en ? 'Kitchen filter' : 'Например, домашний фильтр'}
         onChange={e=>setDraft({...draft,name:e.target.value})}/>
     </label>
-    <details>
+    <details onToggle={event=>{if(event.currentTarget.open && waterAdvice === undefined) void explainWater()}}>
       <summary>{en ? 'Known minerals (optional)' : 'Если знаешь состав'}</summary>
+      {waterAdvice && <p className="small" data-knowledge-rule="EK-W03">{en
+        ? 'These are profile values, not a measurement of the water in this cup. Enter mg/L CaCO₃; do not copy other units without a verified conversion. Ppm, pH or a profile name cannot establish buffering. If you want to check the water, measure alkalinity (KH) with units.'
+        : 'Это данные профиля, не замер воды в чашке. Укажи мг/л CaCO₃; другие единицы не переноси без подтверждённого пересчёта. ' + waterAdvice}</p>}
       <label>GH · {en ? 'mg/L' : 'мг/л'} CaCO₃<input inputMode="decimal" value={draft.gh} onChange={e=>setDraft({...draft,gh:e.target.value})}/></label>
       <label>{en ? 'Alkalinity · mg/L' : 'Щёлочность · мг/л'} CaCO₃<input inputMode="decimal" value={draft.alk} onChange={e=>setDraft({...draft,alk:e.target.value})}/></label>
     </details>

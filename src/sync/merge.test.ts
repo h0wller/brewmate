@@ -532,7 +532,7 @@ describe('замеры помола в слиянии', () => {
     const once = mergeData(data({ grindChecks: [chk('a', 1, { flags: [] })] }), incoming)
     expect(mergeData(once, incoming).grindChecks.map(c => c.id)).toEqual(['a'])
   })
-  it('невалидные flags отбрасываются, старая запись остаётся без поля', () => {
+  it('невалидные flags не доказывают качество, все замеры сохраняются', () => {
     const d = sanitizeData({
       grindChecks: [
         chk('mixed', 1, { flags: ['clumps', 'weird', 'clumps'] as never }),
@@ -540,7 +540,8 @@ describe('замеры помола в слиянии', () => {
         chk('nonArray', 3, { flags: 'clumps' as never }),
       ],
     })
-    expect(d.grindChecks.find(c => c.id === 'mixed')!.flags).toEqual(['clumps'])
+    expect(d.grindChecks).toHaveLength(3)
+    expect(Object.hasOwn(d.grindChecks.find(c => c.id === 'mixed')!, 'flags')).toBe(false)
     expect(Object.hasOwn(d.grindChecks.find(c => c.id === 'old')!, 'flags')).toBe(false)
     expect(Object.hasOwn(d.grindChecks.find(c => c.id === 'nonArray')!, 'flags')).toBe(false)
   })

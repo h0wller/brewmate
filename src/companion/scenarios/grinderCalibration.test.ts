@@ -11,3 +11,19 @@ describe('grinderCalibrationAdvice',()=>{
  it('explains missing grind size',()=>{const a=grinderCalibrationAdvice(profile,recipe({setting:'24 clicks'}));expect(a).toContain('не задан');expect(a).not.toContain('средний')})
  it('uses real newlines',()=>{const a=grinderCalibrationAdvice(profile,recipe({size:'medium_coarse'}));expect(a.split('\n').length).toBeGreaterThan(2);expect(a).not.toContain('\\n')})
 })
+
+describe('physical grinder identity', () => {
+ const home={id:'timemore-c3',label:'Дом',profileId:'01234567-1234-4321-8123-456789abcdef'}
+ const work={...home,profileId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'}
+ const active:GrinderProfile={grinder:home,calibration:{}}
+ it('does not treat a different physical grinder or a legacy model-only setting as confirmed',()=>{
+   for (const grinder of [work,{id:home.id,label:home.label}]) {
+     const a=grinderCalibrationAdvice(active,recipe({grinder,size:'medium',setting:'24 клика'}))
+     expect(a).toContain('не подтверждён')
+     expect(a).not.toContain('В рецепте сохранена настройка: 24 клика.')
+   }
+ })
+ it('keeps the setting for the confirmed physical profile',()=>{
+   expect(grinderCalibrationAdvice(active,recipe({grinder:home,size:'medium',setting:'24 клика'}))).toContain('В рецепте сохранена настройка: 24 клика.')
+ })
+})

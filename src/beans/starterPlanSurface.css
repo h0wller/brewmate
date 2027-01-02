@@ -1,0 +1,77 @@
+/* Recipe31's light passport and dark instrument, with native controls below. */
+.clean-starter-page { gap: 8px; min-inline-size: 0; }
+.clean-starter-passport {
+  padding: 8px 10px;
+  border: 1px solid var(--bmux-border);
+  border-radius: 10px 10px 3px 3px;
+  display: grid;
+  gap: 3px;
+  min-inline-size: 0;
+}
+.clean-starter-passport h1 {
+  margin: 0;
+  font-size: clamp(1.2rem, 5.2vw, 1.55rem);
+  line-height: 1.18;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.clean-starter-passport .small { margin: 0; line-height: 1.35; }
+.clean-starter-plan { gap: 8px; min-inline-size: 0; }
+.clean-starter-instrument {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  border-radius: 12px 12px 4px 4px;
+  background: #18231e;
+  color: #f0f3e8;
+  min-inline-size: 0;
+}
+.clean-starter-instrument h2 { font-size: 1.12rem; line-height: 1.25; text-wrap: balance; }
+.clean-starter-instrument p { margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.clean-starter-instrument .starter-plan { font-size: 1.06rem; font-variant-numeric: tabular-nums; }
+.clean-starter-eyebrow, .clean-starter-meta { color: #becbc0; font-size: .82rem; }
+.clean-starter-grind { color: #e4ecdf; font-size: .88rem; }
+.clean-starter-actions { display: grid; gap: 6px; min-inline-size: 0; }
+.clean-starter-actions .btn { min-block-size: 44px; margin: 0; white-space: normal; }
+.clean-starter-actions .btn:not(.secondary):not(:disabled) { background: #f4d653; color: #17211a; border-color: #b19d41; }
+.clean-starter-actions .secondary { min-block-size: 44px; }
+.clean-starter-context { display: grid; gap: 6px; min-inline-size: 0; }
+.clean-starter-page .bean-plan-context { margin-block: 4px; gap: 4px; }
+.clean-starter-page .bean-plan-context .context-action {
+  min-block-size: 44px; text-align: start; overflow-wrap: anywhere; white-space: normal;
+}
+.clean-starter-page details > summary { min-block-size: 44px; align-content: center; padding-block: 8px; }
+.clean-starter-page .brew-mode label {
+  display: flex; align-items: center; gap: 8px; min-block-size: 44px;
+}
+.clean-starter-page .brew-mode input[type="radio"] { flex: none; inline-size: 18px; block-size: 18px; min-block-size: 0; }
+html:has(.clean-starter-page) { scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+
+/* Keep each value with its unit and the actual start control above mobile tabs. */
+.clean-starter-instrument .starter-plan span { white-space: nowrap; }
+@media (max-width: 360px) {
+  .clean-starter-page, .clean-starter-plan { gap: 5px; }
+  .clean-starter-passport { padding-block: 6px; gap: 2px; }
+  .clean-starter-instrument { padding: 9px 10px; gap: 3px; }
+  .clean-starter-instrument h2 { font-size: 1.03rem; }
+  .clean-starter-instrument .starter-plan { font-size: .96rem; }
+  .clean-starter-instrument p { line-height: 1.3; }
+}
+
+.bean-source-plan { min-inline-size:0; overflow-wrap:anywhere; }
+.bean-source-plan .bean-source-grind {
+  display:grid;
+  gap:3px;
+  margin:0;
+  padding:8px 10px;
+  background:var(--study-dark,#18231e);
+  color:var(--study-reading,#f0f3e8);
+  border-radius:4px;
+  font-variant-numeric:tabular-nums;
+}
+.bean-source-grind span { color:#c6d0c3; font-size:.875rem; }
+.bean-source-plan > .starter-recipe {
+  margin-block-start:0;
+  cursor:default;
+}
+.bean-source-plan .btn { scroll-margin-block:8px 88px; }

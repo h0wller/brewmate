@@ -1,3 +1,4 @@
+import { acceptPaddleSuggestions, expectPaddleReview } from './paddle-fixture'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 
 const EN = ['Coffee name: Amber Hill','Country: Rwanda','Variety: Bourbon','Process: washed','Altitude: 1850 m','Roast date: 2026-12-20']
@@ -31,7 +32,11 @@ async function startLocal(page:Page,retry=false) {
 }
 async function checkLabel(page:Page,key:'en'|'ru',width:number) {
   const exp=expected[key],section=bag(page)
-  await expect(section.getByRole('textbox',{name:'Название зерна',exact:true})).toHaveValue(exp.name,{timeout:60_000})
+  await expectPaddleReview(section)
+  await expect(section.getByRole('textbox',{name:'Название зерна',exact:true})).toHaveValue('')
+  await expect(section.getByRole('textbox',{name:'Страна или регион',exact:true})).toHaveValue('')
+  await acceptPaddleSuggestions(section,[exp.name,exp.origin,exp.variety,key==='en'?'washed':'мытая',key==='en'?'Altitude: 1850 m':'Высота: 1800 м','2026-12-20'])
+  await expect(section.getByRole('textbox',{name:'Название зерна',exact:true})).toHaveValue(exp.name)
   await expect(section.getByRole('textbox',{name:'Страна или регион',exact:true})).toHaveValue(exp.origin)
   if(!await section.getByLabel('Разновидность',{exact:true}).isVisible())await section.getByText('Ещё о зерне (необязательно)',{exact:true}).click()
   await expect(section.getByLabel('Разновидность',{exact:true})).toHaveValue(exp.variety)
@@ -80,10 +85,12 @@ for(const width of [320,390])for(const first of ['en','ru'] as const) {
     await bag(page).getByRole('button',{name:'Отмена',exact:true}).click()
     expect(await stored(page)).toEqual([])
     const cache=await page.evaluate(async()=>{
-      const c=await caches.open('brewmate-local-ocr-v7');return (await c.keys()).map(r=>new URL(r.url).pathname)
+      const c=await caches.open('brewmate-paddle-rd-v4');return (await c.keys()).map(r=>new URL(r.url).pathname)
     })
-    expect(cache).toContain('/local-ocr/v7/worker.min.js')
-    expect(cache.some(path=>path.includes('tesseract-core'))).toBe(true)
+    expect(cache).toContain('/local-ocr/paddle-rd-v4/runtime.js')
+    expect(cache.some(path=>path.includes('/models/')&&path.endsWith('.tar'))).toBe(true)
+    expect(cache.some(path=>path.includes('/wasm/')&&path.endsWith('.wasm'))).toBe(true)
+    expect(cache.some(path=>path.includes('/local-ocr/v7/'))).toBe(false)
     await context.setOffline(true)
     await page.reload()
     expect(await page.evaluate(()=>navigator.onLine)).toBe(false)
@@ -111,13 +118,13 @@ for(const width of [320,390]) {
     const forbidden=await preventOutbound(context,baseURL!)
     await controlPwa(page)
     const picture=await labelImage(page,EN,'retry.png')
-    expect(await page.evaluate(async()=> (await (await caches.open('brewmate-local-ocr-v7')).keys()).length)).toBe(0)
+    expect(await page.evaluate(async()=> (await (await caches.open('brewmate-paddle-rd-v4')).keys()).length)).toBe(0)
     await context.setOffline(true)
     await photo(page,picture,'Камера')
     const preview=bag(page).getByRole('img',{name:'Выбранное фото пачки'})
     const original=await preview.getAttribute('src')
     await startLocal(page)
-    await expect(bag(page).getByRole('status')).toContainText('Не удалось прочитать фото',{timeout:55_000})
+    await expect(bag(page).getByRole('status')).toContainText('Распознавание недоступно',{timeout:70_000})
     await expect(preview).toHaveAttribute('src',original!)
     await expect(bag(page).getByRole('button',{name:'Повторить на устройстве',exact:true})).toBeVisible()
     expect(await stored(page)).toEqual([])
@@ -148,9 +155,9 @@ test.describe('actual OCR delayed response cancellation',()=>{
       Object.defineProperty(prototype,'onmessage',{...descriptor,set(handler){
         if(typeof handler!=='function')return descriptor.set!.call(this,handler)
         descriptor.set!.call(this,(event:MessageEvent)=>{
-          if(!held&&event.data?.action==='recognize'&&event.data?.status==='resolve'){
+          if(!held&&event.data?.kind==='worker-transport-response'&&event.data?.status==='success'&&Array.isArray(event.data.payload)&&Array.isArray(event.data.payload[0]?.items)){
             held=true
-            Object.assign(window,{__ocrHeldText:event.data.data.text,__ocrRelease:()=>handler.call(this,event)})
+            Object.assign(window,{__ocrHeldText:event.data.payload[0].items.map((row:{text:string})=>row.text).join('\n'),__ocrRelease:()=>handler.call(this,event)})
             return
           }
           return handler.call(this,event)
@@ -194,13 +201,16 @@ test.describe('actual OCR negated process',()=>{
     rows[3]=lang==='ru'?'Обработка: немытая':'Process: not washed'
     await photo(page,await labelImage(page,rows,'negation.png'),'Камера')
     await startLocal(page)
-    await expect(bag(page).getByRole('textbox',{name:'Название зерна',exact:true})).toHaveValue(expected[lang].name,{timeout:60_000})
+    await expectPaddleReview(bag(page))
+    await expect(bag(page).getByRole('textbox',{name:'Название зерна',exact:true})).toHaveValue('')
+    await acceptPaddleSuggestions(bag(page),[expected[lang].name])
     await bag(page).getByText('Исходный текст распознавания',{exact:true}).click()
     await expect(bag(page).locator('.first-bag-label-raw')).toContainText(rows[3])
     const process=bag(page).getByRole('combobox',{name:'Обработка',exact:true})
     if(!await process.isVisible())await bag(page).getByText('Ещё о зерне (необязательно)',{exact:true}).click()
     await page.screenshot({path:info.outputPath('process-read.png'),fullPage:true})
     await expect(process).toHaveValue('')
+    await expect(bag(page).getByRole('region',{name:'Распознанные данные'}).getByRole('button',{name:/washed|мыта/i})).toHaveCount(0)
     await expect(process).not.toHaveAttribute('aria-describedby',/ocr/)
     await bag(page).getByRole('button',{name:'Подтвердить зерно',exact:true}).click()
     await expect.poll(()=>stored(page)).toHaveLength(1)
@@ -222,17 +232,15 @@ test.describe('local OCR photo preparation failure',()=>{
     const section=bag(page)
     const [chooser]=await Promise.all([page.waitForEvent('filechooser'),section.getByRole('button',{name:'Камера',exact:true}).click()])
     await chooser.setFiles(corrupt)
-    await expect(section.getByText('Не удалось показать фото.',{exact:false})).toBeVisible()
+    await expect(section.getByRole('status')).toContainText('Выбери обычный JPEG или PNG')
     expect(await page.evaluate(()=>navigator.onLine)).toBe(true)
-    await startLocal(page)
-    await expect(section.getByText('Фото не открылось.',{exact:false})).toBeVisible()
-    await expect(section.getByText('Не удалось прочитать фото',{exact:false})).toHaveCount(0)
+    await expect(section.getByRole('img',{name:'Выбранное фото пачки'})).toHaveCount(0)
+    await expect(section.getByRole('button',{name:'Прочитать на устройстве'})).toHaveCount(0)
     expect(workerAssets).toBe(0)
     expect(await stored(page)).toEqual([])
-    await expect(section.getByRole('button',{name:'Переснять',exact:true})).toBeEnabled()
     await expect(section.getByRole('textbox',{name:'Название зерна',exact:true})).toBeEditable()
     await page.screenshot({path:info.outputPath('photo-error.png'),fullPage:true})
-    await photo(page,await labelImage(page,EN,'valid-retake.png'),'Переснять')
+    await photo(page,await labelImage(page,EN,'valid-retake.png'),'Камера')
     await startLocal(page)
     await checkLabel(page,'en',width)
     expect(workerAssets).toBeGreaterThan(0)
@@ -249,40 +257,31 @@ test.describe('local OCR photo preparation failure',()=>{
     let workerAssets=0
     context.on('request',request=>{if(new URL(request.url()).pathname.startsWith('/local-ocr/'))workerAssets++})
     await page.addInitScript(()=>{
-      const native=window.createImageBitmap.bind(window)
-      const decode=HTMLImageElement.prototype.decode
-      HTMLImageElement.prototype.decode=function(){
-        const promise=decode.call(this)
-        return Reflect.get(window,'__observeOldDecode')
-          ? promise.finally(()=>Reflect.set(window,'__oldDecodeSettled',true))
-          : promise
-      }
-      window.createImageBitmap=((...args:Parameters<typeof createImageBitmap>)=>{
-        if(args[0] instanceof File&&args[0].name==='synthetic-corrupt.jpg'){
-          return new Promise<ImageBitmap>((_,reject)=>{Reflect.set(window,'__rejectOldBitmap',()=>reject(new DOMException('Invalid image','EncodingError')))})
+      const native=Blob.prototype.slice
+      Blob.prototype.slice=function(start,end,type){
+        const part=native.call(this,start,end,type)
+        if(this instanceof File&&this.name==='synthetic-corrupt.jpg'){
+          part.arrayBuffer=()=>new Promise<ArrayBuffer>((_,reject)=>{Reflect.set(window,'__rejectOldHeader',()=>{reject(new DOMException('Invalid image','EncodingError'));Reflect.set(window,'__oldHeaderSettled',true)})})
         }
-        return Reflect.apply(native,window,args)
-      }) as typeof createImageBitmap
+        return part
+      }
     })
-    await page.goto('/#/')
+    await page.goto('/#/beans')
+    const add=page.getByRole('button',{name:'Добавить зерно',exact:true})
+    await add.click()
     const section=bag(page)
     const [chooser]=await Promise.all([page.waitForEvent('filechooser'),section.getByRole('button',{name:'Камера',exact:true}).click()])
     await chooser.setFiles(corrupt)
-    await expect(section.getByText('Не удалось показать фото.',{exact:false})).toBeVisible()
-    await startLocal(page)
-    await expect.poll(()=>page.evaluate(()=>typeof Reflect.get(window,'__rejectOldBitmap'))).toBe('function')
-    await section.getByRole('button',{name:'Остановить чтение',exact:true}).click()
+    await expect.poll(()=>page.evaluate(()=>typeof Reflect.get(window,'__rejectOldHeader'))).toBe('function')
+    await section.getByRole('button',{name:'Отмена',exact:true}).click()
+    await add.click()
+    await section.getByRole('button',{name:'Ввести вручную',exact:true}).click()
     const name=section.getByRole('textbox',{name:'Название зерна',exact:true})
     await name.fill('Ручной ввод QA')
-    await page.evaluate(()=>{
-      Reflect.set(window,'__observeOldDecode',true)
-      Reflect.get(window,'__rejectOldBitmap')()
-    })
-    // Observe the actual fallback decoder settling, not a fixed delay.
-    await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'__oldDecodeSettled')===true)).toBe(true)
+    await page.evaluate(()=>Reflect.get(window,'__rejectOldHeader')())
+    await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'__oldHeaderSettled')===true)).toBe(true)
     await expect(name).toHaveValue('Ручной ввод QA')
-    await expect(section.getByText('Фото не открылось.',{exact:false})).toHaveCount(0)
-    await expect(section.getByText('Не удалось прочитать фото',{exact:false})).toHaveCount(0)
+    await expect(section.getByRole('status')).toHaveCount(0)
     expect(workerAssets).toBe(0)
     await section.getByRole('button',{name:'Отмена',exact:true}).click()
     expect(await stored(page)).toEqual([])
@@ -313,10 +312,15 @@ test.describe('actual OCR scoped process claims',()=>{
     await expect(name).toBeVisible()
     await section.getByText('Исходный текст распознавания',{exact:true}).click()
     await expect(section.locator('.first-bag-label-raw')).toContainText(example.claim)
+    await expect(name).toHaveValue('')
+    if(example.expectedName)await acceptPaddleSuggestions(section,[example.expectedName])
     await expect(name).toHaveValue(example.expectedName)
     const process=section.getByRole('combobox',{name:'Обработка',exact:true})
     if(!await process.isVisible())await section.getByText('Ещё о зерне (необязательно)',{exact:true}).click()
     await page.screenshot({path:info.outputPath('scope-read.png'),fullPage:true})
+    await expect(process).toHaveValue('')
+    if(example.process)await acceptPaddleSuggestions(section,[example.claim.replace(/^Process: /,'')])
+    else await expect(section.getByRole('region',{name:'Распознанные данные'}).getByRole('button',{name:/^(washed|natural|experimental|мытая)$/i})).toHaveCount(0)
     await expect(process).toHaveValue(example.process)
     await expect(section.locator('.first-bag-label-lines')).toHaveCount(0)
     expect(await stored(page)).toEqual([])
@@ -341,6 +345,7 @@ for (const width of [320, 390]) test(`enhanced fine-print retry keeps literal OC
   const name = bag(page).getByRole('textbox', { name: 'Название зерна', exact: true })
   await expect(name).toHaveValue('', { timeout: 60_000 })
   await expect(bag(page).getByText(/Не нашёл надёжных данных/)).toBeVisible()
+  await expect(bag(page).getByRole('region',{name:'Распознанные данные'}).getByRole('button')).toHaveCount(0)
   await expect(bag(page).getByRole('img', { name: 'Выбранное фото пачки' })).toHaveAttribute('src', before!)
   await expect(bag(page).locator('.first-bag-label-raw')).toBeHidden()
   await bag(page).getByText('Исходный текст распознавания',{exact:true}).click()

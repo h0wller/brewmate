@@ -1,0 +1,2757 @@
+{
+  "schemaVersion": 3,
+  "registryVersion": "0.3.0-rd",
+  "base": {
+    "commit": "1f6f971c05911a58eaef1869d876d74f43e60dd9",
+    "tree": "2523e4358dbf585c0809ecbc8e0e601a7b704c94"
+  },
+  "mode": "read-only-synthetic-rd",
+  "sources": {
+    "water": {
+      "title": "Water for Coffee: Chemical Insights and Applications",
+      "authors": "Maxwell Dashwood, Christopher H. Hendon",
+      "edition": "revised 2025, ISBN 978-1-3999-8044-9"
+    },
+    "holmes": {
+      "title": "Вкус: Наука о самом малоизученном человеческом чувстве",
+      "authors": "Bob Holmes",
+      "edition": "русский перевод, Альпина Паблишер, 2017"
+    },
+    "page": {
+      "title": "Азбука вкуса",
+      "authors": "Карен Пейдж, Эндрю Дорненбург",
+      "edition": "Минск, Попурри, 2013, ISBN 978-985-15-2020-2"
+    },
+    "segnit": {
+      "title": "Тезаурус вкуса",
+      "authors": "Ники Сегнит",
+      "edition": "Москва, Э, 2017, ISBN 978-5-699-87838-3"
+    },
+    "gagne": {
+      "title": "The Physics of Espresso",
+      "authors": "Jonathan Gagné",
+      "edition": "2025, ISBN 979-8-3507-4773-7"
+    },
+    "wcr-varieties": {
+      "title": "World Coffee Research Coffee Varieties Catalog",
+      "authors": "World Coffee Research",
+      "edition": "living catalog; checked 2026-12-30",
+      "url": "https://varieties.worldcoffeeresearch.org/about-the-catalog",
+      "checkedAt": "2026-12-30"
+    },
+    "soil-cup": {
+      "title": "On the soil-bean-cup relationships in Coffea arabica L.",
+      "authors": "Morales-Ramos et al.",
+      "edition": "Journal of the Science of Food and Agriculture 2020; DOI 10.1002/jsfa.10594",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/32562262/",
+      "checkedAt": "2026-12-30"
+    },
+    "altitude-shade": {
+      "title": "Interactive effects of altitude, shade and processing on coffee quality",
+      "authors": "Worku et al.",
+      "edition": "2018; PMID 29433216",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/29433216/",
+      "checkedAt": "2026-12-30"
+    },
+    "batali-temperature": {
+      "title": "Brew temperature, at fixed brew strength and extraction, has little impact on the sensory profile of drip brew coffee",
+      "authors": "Batali et al.",
+      "edition": "Scientific Reports 2020; DOI 10.1038/s41598-020-73341-4",
+      "url": "https://www.nature.com/articles/s41598-020-73341-4",
+      "checkedAt": "2026-12-30"
+    },
+    "liang-immersion": {
+      "title": "An equilibrium desorption model for the strength and extraction yield of full immersion brewed coffee",
+      "authors": "Liang et al.",
+      "edition": "Scientific Reports 2021; PMCID PMC7994670",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7994670/",
+      "checkedAt": "2026-12-30"
+    },
+    "hendon-ions": {
+      "title": "The role of dissolved cations in coffee extraction",
+      "authors": "Hendon et al.",
+      "edition": "Journal of Agricultural and Food Chemistry 2014; PMID 24802110",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/24802110/",
+      "checkedAt": "2026-12-30"
+    },
+    "mocca-water": {
+      "title": "What kind of water should I use?",
+      "authors": "Moccamaster USA Support",
+      "edition": "Manufacturer guidance; checked 2026-12-30",
+      "url": "https://support.moccamaster.com/hc/en-us/articles/1500009388901-What-kind-of-water-should-I-use",
+      "checkedAt": "2026-12-30"
+    },
+    "cameron-espresso": {
+      "title": "Systematically Improving Espresso: Insights from Mathematical Modeling and Experiment",
+      "authors": "Cameron et al.",
+      "edition": "Matter 2020; DOI 10.1016/j.matt.2019.12.019",
+      "url": "https://www.sciencedirect.com/science/article/pii/S2590238519304102",
+      "checkedAt": "2026-12-30"
+    },
+    "wcr-lexicon": {
+      "title": "Sensory Lexicon",
+      "authors": "World Coffee Research",
+      "edition": "reference framework; checked 2026-12-30",
+      "url": "https://worldcoffeeresearch.org/resources/sensory-lexicon",
+      "checkedAt": "2026-12-30"
+    },
+    "smrke-degassing": {
+      "title": "Time-Resolved Gravimetric Method To Assess Degassing of Roasted Coffee",
+      "authors": "Smrke et al.",
+      "edition": "Journal of Agricultural and Food Chemistry 2017; DOI 10.1021/acs.jafc.7b03310",
+      "url": "https://pubs.acs.org/doi/10.1021/acs.jafc.7b03310",
+      "checkedAt": "2026-12-30"
+    },
+    "sca-cva": {
+      "title": "Coffee Value Assessment",
+      "authors": "Specialty Coffee Association",
+      "edition": "Official CVA descriptive and affective assessment resources; checked 2026-12-30",
+      "url": "https://sca.coffee/value-assessment",
+      "checkedAt": "2026-12-30"
+    },
+    "wcr-bourbon": {
+      "title": "Bourbon | Coffee Varieties Catalog",
+      "authors": "World Coffee Research",
+      "edition": "living catalog; checked 2026-12-30",
+      "url": "https://varieties.worldcoffeeresearch.org/varieties/bourbon",
+      "checkedAt": "2026-12-30"
+    },
+    "wcr-typica": {
+      "title": "Typica | Coffee Varieties Catalog",
+      "authors": "World Coffee Research",
+      "edition": "living catalog; checked 2026-12-30",
+      "url": "https://varieties.worldcoffeeresearch.org/varieties/typica",
+      "checkedAt": "2026-12-30"
+    },
+    "wcr-sl28": {
+      "title": "SL28 | Coffee Varieties Catalog",
+      "authors": "World Coffee Research",
+      "edition": "living catalog; checked 2026-12-30",
+      "url": "https://varieties.worldcoffeeresearch.org/varieties/sl28",
+      "checkedAt": "2026-12-30"
+    },
+    "rw-minagri-2022-23": {
+      "title": "Annual Report 2022–2023",
+      "authors": "Rwanda Ministry of Agriculture and Animal Resources",
+      "edition": "2022/23, pp. 26–27",
+      "url": "https://www.minagri.gov.rw/fileadmin/user_upload/Minagri/Publications/Annual_Reports/MINAGRI_Annual_Report_2022-23FY_Final.pdf",
+      "checkedAt": "2026-12-30"
+    },
+    "rw-jica-2014": {
+      "title": "Data collection Survey on Coffee Growing and Marketing in the Republic of Rwanda",
+      "authors": "Japan International Cooperation Agency",
+      "edition": "July 2014, section 4-1(1), printed p. 32",
+      "url": "https://openjicareport.jica.go.jp/pdf/1000016725.pdf",
+      "checkedAt": "2026-12-30"
+    },
+    "ecuador-variety-identity-2026": {
+      "title": "What you plant may not be what you bought: morphological and genetic discordance in specialty Coffea arabica L. cultivars from Ecuador",
+      "authors": "Tapia-Armijos et al.",
+      "edition": "Frontiers in Plant Science 2026; DOI 10.3389/fpls.2026.1868034",
+      "url": "https://www.frontiersin.org/journals/plant-science/articles/10.3389/fpls.2026.1868034/full",
+      "checkedAt": "2026-12-30"
+    },
+    "cenicafe-caturra": {
+      "title": "Avances Técnicos: progenitores de las variedades desarrolladas por la FNC",
+      "authors": "Cenicafé",
+      "edition": "p. 4, Variedad Caturra",
+      "url": "https://publicaciones.cenicafe.org/index.php/avances_tecnicos/article/download/304/371",
+      "checkedAt": "2026-12-30"
+    },
+    "rw-terroir-mukashema": {
+      "title": "Smallholder coffee terroirs of Rwanda: linking local to global trade through geographical characterization",
+      "authors": "A. Mukashema",
+      "edition": "2017, doctoral thesis, chapter 5; DOI 10.3990/1.9789036544092",
+      "url": "https://research.utwente.nl/files/312887967/mukashema.pdf",
+      "checkedAt": "2026-12-30"
+    },
+    "iac-catuai-2018": {
+      "title": "Alcides Carvalho and the selection of Catuaí cultivar: interpreting the past and drawing lessons for the future",
+      "authors": "O. Guerreiro Filho et al. (Instituto Agronômico de Campinas)",
+      "edition": "Crop Breeding and Applied Biotechnology 18:460-466, 2018; checked 2026-12-30",
+      "url": "https://scielo.br/j/cbab/a/SPvsBKnRTDtfMnQcK7tGFpL",
+      "checkedAt": "2026-12-30"
+    },
+    "cenicafe-avt337": {
+      "title": "Castillo: Nueva variedad de café con resistencia a la roya",
+      "authors": "G. Alvarado-Alvarado, H. E. Posada-Suárez, H. A. Cortina-Guerrero (Cenicafé)",
+      "edition": "Avances Técnicos Cenicafé 337, 2005; checked 2026-12-30",
+      "url": "https://publicaciones.cenicafe.org/index.php/avances_tecnicos/article/view/1708",
+      "checkedAt": "2026-12-30"
+    },
+    "cenicafe-avt566": {
+      "title": "Castillo 2.0. Variedad mejorada: más resistencia, más resiliencia",
+      "authors": "C. P. Flórez-Ramos et al. (Cenicafé)",
+      "edition": "Avances Técnicos Cenicafé 566, 2024; checked 2026-12-30",
+      "url": "https://publicaciones.cenicafe.org/index.php/avances_tecnicos/article/download/2948/2931/2621",
+      "checkedAt": "2026-12-30"
+    },
+    "cenicafe-avt469": {
+      "title": "Cenicafé 1: nueva variedad de porte bajo, resistente a la roya y al CBD",
+      "authors": "C. P. Flórez-R. et al. (Cenicafé)",
+      "edition": "Avances Técnicos Cenicafé 469, 2016; checked 2026-12-30",
+      "url": "https://publicaciones.cenicafe.org/index.php/avances_tecnicos/article/download/191/162",
+      "checkedAt": "2026-12-30"
+    },
+    "iac-maragogipe-1942": {
+      "title": "Hereditariedade dos caracteres de Coffea arabica L. var. maragogipe Hort. ex Froehner",
+      "authors": "C. A. Krug, Alcides Carvalho (Instituto Agronômico de Campinas)",
+      "edition": "Bragantia vol. 2, 1942; checked 2026-12-30",
+      "url": "https://scielo.br/j/brag/a/YrN8vYwYxr53Bs5b3t5ncMf/",
+      "checkedAt": "2026-12-30"
+    },
+    "geleta-nicaragua-2012": {
+      "title": "Genetic diversity of arabica coffee (Coffea arabica L.) in Nicaragua as estimated by simple sequence repeat markers",
+      "authors": "M. Geleta, I. Herrera, A. Monzón, T. Bryngelsson",
+      "edition": "The Scientific World Journal 2012:939820; checked 2026-12-30",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3373144/",
+      "checkedAt": "2026-12-30"
+    },
+    "ingelbrecht-mutation-2023": {
+      "title": "Mutation Breeding in Arabica Coffee",
+      "authors": "I. L. W. Ingelbrecht, N. Arrieta Espinoza, S. Nielen, J. Jankowicz-Cieslak",
+      "edition": "Springer, book chapter, 2023; checked 2026-12-30",
+      "url": "https://link.springer.com/content/pdf/10.1007/978-3-662-67273-0_1",
+      "checkedAt": "2026-12-30"
+    },
+    "nzeyimana-rwanda-2018": {
+      "title": "Optimizing Arabica coffee production systems in Rwanda: a multiple-scale analysis",
+      "authors": "Innocent Nzeyimana",
+      "edition": "2018 doctoral thesis; DOI 10.18174/448555",
+      "url": "https://edepot.wur.nl/448555",
+      "checkedAt": "2026-12-30"
+    },
+    "cenicafe-annual-2025": {
+      "title": "Informe anual de actividades 2025",
+      "authors": "Centro Nacional de Investigaciones de Café (Cenicafé)",
+      "edition": "2025, Disciplinas de investigación, printed pp. 84–85 (PDF pp. 17–18), Tabla 32",
+      "url": "https://publicaciones.cenicafe.org/index.php/infanual/article/download/4891/5083/3822",
+      "checkedAt": "2026-12-30"
+    },
+    "uman-grinding-2016": {
+      "title": "The effect of bean origin and temperature on grinding roasted coffee",
+      "authors": "E. Uman et al.",
+      "edition": "Scientific Reports 6:24483, 2016; DOI 10.1038/srep24483; checked 2026-12-31",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4834475/",
+      "checkedAt": "2026-12-31"
+    },
+    "ribeiro-gxexp-2016": {
+      "title": "Interaction of genotype, environment and processing in the chemical composition expression and sensorial quality of Arabica coffee",
+      "authors": "D. E. Ribeiro et al.",
+      "edition": "African Journal of Agricultural Research 11(27):2412-2422, 2016; DOI 10.5897/AJAR2016.10832; checked 2026-12-31",
+      "url": "https://www.alice.cnptia.embrapa.br/alice/bitstream/doc/1067824/1/interactionofgenotypeenvironment.pdf",
+      "checkedAt": "2026-12-31"
+    },
+    "liang-time-2024": {
+      "title": "Sensory analysis of the flavor profile of full immersion hot, room temperature, and cold brewed coffee over time",
+      "authors": "J. Liang, M. E. Batali, C. Routt, W. D. Ristenpart, J.-X. Guinard",
+      "edition": "Scientific Reports 14, 2024; DOI 10.1038/s41598-024-69867-6; checked 2026-12-31",
+      "url": "https://escholarship.org/content/qt7p71w30v/qt7p71w30v.pdf",
+      "checkedAt": "2026-12-31"
+    },
+    "batali-immersion-2022": {
+      "title": "Sensory Analysis of Full Immersion Coffee: Cold Brew Is More Floral, and Less Bitter, Sour, and Rubbery Than Hot Brew",
+      "authors": "M. E. Batali et al.",
+      "edition": "Foods 11:2440, 2022; DOI 10.3390/foods11162440; checked 2026-12-31",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9407127/",
+      "checkedAt": "2026-12-31"
+    },
+    "frost-sca-chart": {
+      "title": "Towards a New Brewing Chart (авторское изложение Frost et al. 2020, J Food Sci 85(8):2530–2543, doi:10.1111/1750-3841.15326)",
+      "authors": "Frost S., Batali M., Guinard J.-X., Ristenpart W.",
+      "edition": "SCA 25 Magazine, issue 13; checked 2026-12-31",
+      "url": "https://sca.coffee/sca-news/25/issue-13/towards-a-new-brewing-chart-xpj8t",
+      "checkedAt": "2026-12-31"
+    },
+    "cotter-consumer-2021": {
+      "title": "Consumer preferences for black coffee are spread over a wide range of brew strengths and extraction yields (doi:10.1111/1750-3841.15561)",
+      "authors": "Cotter A.R., Batali M.E., Ristenpart W.D., Guinard J.-X.",
+      "edition": "J Food Sci 86(1):194–205, 2021; checked 2026-12-31",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/33340109/",
+      "checkedAt": "2026-12-31"
+    },
+    "mocca-dose-support": {
+      "title": "Официальная поддержка Moccamaster: дозировка кофе",
+      "authors": "Technivorm Moccamaster",
+      "edition": "support article 1500009389881; checked 2026-12-31",
+      "url": "https://support.moccamaster.com/hc/en-us/articles/1500009389881",
+      "checkedAt": "2026-12-31"
+    },
+    "mocca-howto-us": {
+      "title": "How to make a perfect cup of coffee with a Moccamaster",
+      "authors": "Moccamaster USA",
+      "edition": "официальный блог; checked 2026-12-31",
+      "url": "https://us.moccamaster.com/blogs/blog/how-to-make-a-perfect-cup-of-coffee-with-a-moccamaster",
+      "checkedAt": "2026-12-31"
+    },
+    "frost-2020-primary": {
+      "title": "Effects of brew strength, brew yield, and roast on the sensory quality of drip brewed coffee",
+      "authors": "Frost S.C., Ristenpart W.D., Guinard J.-X.",
+      "edition": "J Food Sci 85:2530–2543, 2020; DOI 10.1111/1750-3841.15326",
+      "url": "https://doi.org/10.1111/1750-3841.15326",
+      "checkedAt": "2026-12-31"
+    },
+    "schmieder-espresso-2023": {
+      "title": "Influence of Flow Rate, Particle Size, and Temperature on Espresso Extraction Kinetics",
+      "authors": "Benedikt K. L. Schmieder et al.",
+      "edition": "Foods 2023; 12(15):2871; DOI 10.3390/foods12152871",
+      "url": "https://www.mdpi.com/2304-8158/12/15/2871",
+      "checkedAt": "2026-12-31"
+    },
+    "smrke-fines-2024": {
+      "title": "The role of fines in espresso extraction dynamics",
+      "authors": "Samo Smrke, André Eiermann, Chahan Yeretzian",
+      "edition": "Scientific Reports 2024; 14:5612; DOI 10.1038/s41598-024-55831-x",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/38453983/",
+      "checkedAt": "2026-12-31"
+    },
+    "andueza-pressure-2002": {
+      "title": "Influence of water pressure on the final quality of arabica espresso coffee. Application of multivariate analysis",
+      "authors": "S. Andueza et al.",
+      "edition": "Journal of Agricultural and Food Chemistry 2002; 50(25):7426–7431; DOI 10.1021/jf0206623",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/12452670/",
+      "checkedAt": "2026-12-31"
+    },
+    "choi-espresso-protocol-2025": {
+      "title": "Cross-Cultural Comparison of the Espresso Protocol Repeatability",
+      "authors": "Jisoo Choi, Jeehyun Lee, Edgar Chambers IV",
+      "edition": "Foods 2025; 14(4):593; DOI 10.3390/foods14040593",
+      "url": "https://www.mdpi.com/2304-8158/14/4/593",
+      "checkedAt": "2026-12-31"
+    },
+    "andueza-ratio-2007": {
+      "title": "Influence of coffee/water ratio on the final quality of espresso coffee",
+      "authors": "S. Andueza, M. A. Vila, M. Paz de Peña, C. Cid",
+      "edition": "J. Sci. Food Agric. 87:586-592, 2007; DOI 10.1002/jsfa.2720; авторская рукопись",
+      "url": "https://core.ac.uk/download/83583198.pdf",
+      "checkedAt": "2027-01-01"
+    },
+    "andueza-temperature-2003": {
+      "title": "Influence of extraction temperature on the final quality of espresso coffee",
+      "authors": "S. Andueza et al.",
+      "edition": "J. Sci. Food Agric. 83:240-248, 2003; DOI 10.1002/jsfa.1304; прочитан только реферат",
+      "url": "https://doi.org/10.1002/jsfa.1304",
+      "checkedAt": "2027-01-01"
+    },
+    "klotz-temperature-2020": {
+      "title": "Influence of the Brewing Temperature on the Taste of Espresso",
+      "authors": "J. A. Klotz, G. Winkler, D. W. Lachenmeier",
+      "edition": "Foods 9:36, 2020; DOI 10.3390/foods9010036",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7022572/",
+      "checkedAt": "2027-01-01"
+    },
+    "pramudya-serving-2018": {
+      "title": "Influences of Product Temperature on Emotional Responses to, and Sensory Attributes of, Coffee and Green Tea Beverages",
+      "authors": "R. C. Pramudya, H.-S. Seo",
+      "edition": "Frontiers in Psychology 8:2264, 2018; DOI 10.3389/fpsyg.2017.02264",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5769193/",
+      "checkedAt": "2027-01-01"
+    },
+    "steen-serving-2017": {
+      "title": "Influence of serving temperature on flavour perception and release of Bourbon Caturra coffee",
+      "authors": "I. Steen et al.",
+      "edition": "Food Chemistry 219:61-68, 2017; DOI 10.1016/j.foodchem.2016.09.113; прочитан только реферат",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/27765259/",
+      "checkedAt": "2027-01-01"
+    },
+    "angeloni-stratified-puck-2022": {
+      "title": "Test of an innovative method to prepare coffee powder puck, improving espresso extraction reliability",
+      "authors": "Angeloni et al.",
+      "edition": "European Food Research and Technology 248, 163–170 (2022); DOI 10.1007/s00217-021-03868-x",
+      "url": "https://link.springer.com/article/10.1007/s00217-021-03868-x",
+      "checkedAt": "2027-01-01"
+    },
+    "waszkiewicz-poroelastic-2026": {
+      "title": "Under pressure: poroelastic regulation of flow in espresso brewing",
+      "authors": "Waszkiewicz et al.",
+      "edition": "Physics of Fluids 38, 063113 (2026); DOI 10.1063/5.0319611; accepted manuscript arXiv v2",
+      "url": "https://arxiv.org/html/2512.21528v2",
+      "checkedAt": "2027-01-01"
+    },
+    "park-pour-2025": {
+      "title": "Pour-over coffee: Mixing by a water jet impinging on a granular bed with avalanche dynamics",
+      "authors": "Park, Young, Mathijssen",
+      "edition": "Physics of Fluids 37, 043332 (2025); DOI 10.1063/5.0257924",
+      "url": "https://doi.org/10.1063/5.0257924",
+      "checkedAt": "2027-01-01"
+    },
+    "ahmad-agitation-2024": {
+      "title": "Brewing Excellence: Improving Coffee Quality with the V60 Stirred-agitation Technique",
+      "authors": "Ahmad, Eviana, Yusrini",
+      "edition": "Journal of Responsible Tourism Management 4(1), 39–51 (2024); DOI 10.47263/JRTM.04-01-03",
+      "url": "https://jrtm.org/doi/10.47263/JRTM.04-01-03.pdf",
+      "checkedAt": "2027-01-01"
+    },
+    "rune-water-2026": {
+      "title": "Impact of Water Composition on Coffee Sensory Properties: A Comprehensive Analysis",
+      "authors": "Rune et al.",
+      "edition": "Journal of Food Science 91(9):e71434, 2026, doi:10.1111/1750-3841.71434",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13579507/",
+      "checkedAt": "2027-01-02"
+    },
+    "bratthall-cations-2024": {
+      "title": "Influence of divalent cations on the extraction of organic acids in coffee determined by GC-MS and NMR",
+      "authors": "T. Bratthäll, J. Figueira, M. L. Nording",
+      "edition": "Heliyon 10(5):e26625, 2024, doi:10.1016/j.heliyon.2024.e26625",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10907646/",
+      "checkedAt": "2027-01-02"
+    },
+    "yoo-hardness-2020": {
+      "title": "Effect of water hardness on coffee composition and coffee preference by university students",
+      "authors": "In-Kyung Yoo et al.",
+      "edition": "Korean J. Food Sci. Technol. 52(5):435-440, 2020, doi:10.9721/KJFST.2020.52.5.435",
+      "url": "https://www.koreascience.kr/article/JAKO202031458603203.pdf",
+      "checkedAt": "2027-01-02"
+    },
+    "lockhart-water-1955": {
+      "title": "The Effect of Water Impurities on the Flavor of Brewed Coffee",
+      "authors": "E. E. Lockhart, C. L. Tucker, M. C. Merritt",
+      "edition": "Food Research 20, 598–605 (1955); DOI not verified",
+      "url": "https://pages.uoregon.edu/chendon/coffee_literature/old_literature/1955%20J.%20Food%20Sci.,%20Water%20impurities%20effect%20on%20coffee%20flavor.pdf",
+      "checkedAt": "2027-01-02"
+    },
+    "navarini-water-2010": {
+      "title": "Water quality for Espresso coffee",
+      "authors": "L. Navarini, D. Rivetti",
+      "edition": "Food Chemistry 122(2):424-428, 2010, doi:10.1016/j.foodchem.2009.04.019",
+      "url": "https://www.sciencedirect.com/science/article/abs/pii/S0308814609004725",
+      "checkedAt": "2027-01-02"
+    },
+    "lamarzocco-water": {
+      "title": "La Marzocco Water Specification",
+      "authors": "La Marzocco USA",
+      "edition": "Manufacturer specification, undated",
+      "url": "https://cdn.shopify.com/s/files/1/1566/4409/files/Water-Specifications.pdf",
+      "checkedAt": "2027-01-02"
+    },
+    "scaa-water-2009": {
+      "title": "Water for Brewing Specialty Coffee",
+      "authors": "Specialty Coffee Association of America",
+      "edition": "SCAA Standard, version 21NOV2009A (historical)",
+      "url": "https://cdn.shopify.com/s/files/1/0561/9102/5336/files/water-standards.pdf",
+      "checkedAt": "2027-01-02"
+    },
+    "usgs-conductance-1988": {
+      "title": "Specific conductance; theoretical considerations and application to analytical quality control",
+      "authors": "R. L. Miller, W. L. Bradford, N. E. Peters",
+      "edition": "USGS Water-Supply Paper 2311, 1988, doi:10.3133/wsp2311",
+      "url": "https://pubs.usgs.gov/publication/wsp2311",
+      "checkedAt": "2027-01-02"
+    },
+    "imamura-sodium-2024": {
+      "title": "The clean taste of coffee depends on the sodium content of its extraction water",
+      "authors": "K. Imamura",
+      "edition": "Food Sci. Technol. Res. 30(2):213-221, 2024, doi:10.3136/fstr.FSTR-D-23-00129",
+      "url": "https://www.jstage.jst.go.jp/article/fstr/30/2/30_FSTR-D-23-00129/_html/-char/en",
+      "checkedAt": "2027-01-02"
+    },
+    "fibrianto-pourover-2018": {
+      "title": "The influence of brewing water characteristic on sensory perception of pour-over local coffee",
+      "authors": "K. Fibrianto, A. D. Ardianti, K. Pradipta, W. B. Sunarharum",
+      "edition": "IOP Conf. Ser. Earth Environ. Sci. 102:012095, 2018, doi:10.1088/1755-1315/102/1/012095",
+      "url": "https://iopscience.iop.org/article/10.1088/1755-1315/102/1/012095/pdf",
+      "checkedAt": "2027-01-02"
+    },
+    "dadali-filter-2021": {
+      "title": "The Effect of Water Hardness on Volatile Compounds and Flavour of Filter Coffee",
+      "authors": "C. Dadalı, Y. Elmacı",
+      "edition": "Turkish J. Agric. Food Sci. Technol. 9(2):312-320, 2021, doi:10.24925/turjaf.v9i2.312-320.3885",
+      "url": "https://agrifoodscience.com/index.php/TURJAF/article/download/3885/1977/32113",
+      "checkedAt": "2027-01-02"
+    },
+    "boga-clever-2026": {
+      "title": "Kahve Demlemede Suyun Kimyasal Bileşiminin Ekstraksiyon ve Duyusal Profil Üzerindeki Etkisi",
+      "authors": "T. Boğa, K. Topaloğlu Günan, S. Çakmak Kavsara, A. F. Yabancı",
+      "edition": "Bursa Uludağ Üniv. Ziraat Fak. Derg. 40(1):63-76, 2026, doi:10.20479/bursauludagziraat.1725604",
+      "url": "https://dergipark.org.tr/tr/download/article-file/4984487",
+      "checkedAt": "2027-01-02"
+    }
+  },
+  "methods": [
+    "v60",
+    "hario-switch",
+    "moccamaster",
+    "espresso",
+    "unknown"
+  ],
+  "inputs": {
+    "task": {
+      "values": [
+        "goal",
+        "water",
+        "compare",
+        "descriptor"
+      ],
+      "source": "requested operation, not inferred"
+    },
+    "method": {
+      "values": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "source": "actual method, not guessed from recipe"
+    },
+    "goal": {
+      "values": [
+        "soft_ambiguous",
+        "less_strength",
+        "less_bitterness",
+        "less_dryness",
+        "unpleasant_acidity",
+        "pleasant_acidity",
+        "unknown"
+      ],
+      "source": "explicit user intent; taste score alone is not consent"
+    },
+    "waterEvidence": {
+      "values": [
+        "measured_both",
+        "tds_only",
+        "ph_only",
+        "profile_only",
+        "missing",
+        "conflicting",
+        "unknown"
+      ],
+      "source": "measured_both means actual brew and candidate measured, source/method known; labels do not imply measured"
+    },
+    "baselineKH": {
+      "measure": "carbonate-equivalent",
+      "units": [
+        "mg/L_as_CaCO3",
+        "mg/kg_as_CaCO3",
+        "dKH"
+      ],
+      "source": "actual brew water alkalinity, not planned water or TDS"
+    },
+    "candidateKH": {
+      "measure": "carbonate-equivalent",
+      "units": [
+        "mg/L_as_CaCO3",
+        "mg/kg_as_CaCO3",
+        "dKH"
+      ],
+      "source": "measured candidate profile; absent unit = unknown"
+    },
+    "equipment": {
+      "values": [
+        "verified",
+        "contraindicated",
+        "unknown"
+      ],
+      "source": "independent actual kettle/brewer/manual and water compatibility; no inference from brand, TDS or absent scale"
+    },
+    "comparisonContext": {
+      "values": [
+        "verified",
+        "changed_goal",
+        "changed_conditions",
+        "conflicting",
+        "unknown"
+      ],
+      "source": "explicit current same pair+goal with actual execution and unchanged other factors verified, not raw plan or timer"
+    },
+    "verdict": {
+      "values": [
+        "better",
+        "worse",
+        "same",
+        "unknown",
+        "skip",
+        "missing"
+      ],
+      "source": "explicit user report on the same goal, not TDS, rating or silence",
+      "default": "missing"
+    },
+    "descriptorOrigin": {
+      "values": [
+        "user_report",
+        "coffee_label",
+        "culinary_association",
+        "unknown"
+      ],
+      "source": "provenance of descriptor"
+    },
+    "trialContext": {
+      "values": [
+        "planned_single_water_change",
+        "other_changes",
+        "unknown"
+      ],
+      "source": "actual baseline execution and current plan verified; prospective candidate changes only water profile, not proof of future execution"
+    },
+    "waterTrialIntent": {
+      "values": [
+        "explicit",
+        "skip",
+        "unknown"
+      ],
+      "source": "user explicitly consents to considering a water-profile trial, separate from consent to execute/save"
+    },
+    "bufferContext": {
+      "values": [
+        "baseline_lower_than_personal_reference",
+        "not_established",
+        "unknown"
+      ],
+      "source": "candidate is a measured personal reference previously acceptable for comparable coffee, method, and goal; no universal numeric low-KH cutoff"
+    },
+    "waterRequestKind": {
+      "values": [
+        "educational",
+        "candidate",
+        "unknown"
+      ],
+      "source": "candidate only for an explicitly prospective water-change question; educational request does not imply intent to change"
+    },
+    "comparisonOptIn": {
+      "values": [
+        "explicit",
+        "skip",
+        "unknown"
+      ],
+      "source": "explicit consent to consider comparison; skip and absent are no-card"
+    },
+    "comparisonPair": {
+      "anchorPair": true,
+      "source": "current requested ordered pair of exact logId/createdAt/startedAt; raw selection alone is not trusted proof; must match independent adapter anchors"
+    }
+  },
+  "rules": [
+    {
+      "id": "EK-C00",
+      "version": 1,
+      "topic": "compare",
+      "evidence": "product-synthesis",
+      "refs": [
+        {
+          "source": "holmes",
+          "locator": "гл.4 TXT320–329,338; гл.6 TXT539–547",
+          "relation": "background_not_implementation"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action; product synthesis gates require separate trusted adapter witness",
+      "requiredInputs": [
+        "comparisonGate"
+      ],
+      "priority": 5,
+      "when": [
+        {
+          "op": "eq",
+          "field": "comparisonGate",
+          "value": "not_requested"
+        }
+      ],
+      "allowed": {
+        "action": "silence",
+        "variable": null,
+        "message": null
+      },
+      "unknownConflict": "Skip or no explicit opt-in: no card and no record.",
+      "contraindications": [
+        "Нет намерения сравнивать или человек пропустил оценку"
+      ],
+      "forbiddenClaims": [
+        "Не знаю равно так же",
+        "Пользовательский вердикт доказывает универсальный эффект"
+      ],
+      "feedback": "no feedback requested",
+      "benchmark": "explicit-skip"
+    },
+    {
+      "id": "EK-C01",
+      "version": 2,
+      "topic": "compare",
+      "evidence": "product-synthesis",
+      "refs": [
+        {
+          "source": "holmes",
+          "locator": "гл.4 TXT320–329,338",
+          "relation": "background_not_implementation"
+        },
+        {
+          "source": "water",
+          "locator": "печатные127–128; PDF128–129,135–140",
+          "relation": "background_not_implementation"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action; product synthesis gates require separate trusted adapter witness",
+      "requiredInputs": [
+        "comparisonGate",
+        "verdict"
+      ],
+      "priority": 10,
+      "when": [
+        {
+          "op": "eq",
+          "field": "comparisonGate",
+          "value": "untrusted"
+        }
+      ],
+      "allowed": {
+        "action": "abstain_comparison",
+        "variable": null,
+        "message": "Сопоставимость этой пары и цели не подтверждена. Не делаю вывод о пробе."
+      },
+      "unknownConflict": "Raw user label «verified» is not trusted evidence; unknown/mismatched method or goal abstains.",
+      "contraindications": [
+        "Не подтверждены точные уникальные якоря, текущий witness, фактическое исполнение или одна цель"
+      ],
+      "forbiddenClaims": [
+        "План/таймер доказывают сопоставимость",
+        "Изменение двух факторов доказывает причину"
+      ],
+      "feedback": "trusted adapter must independently verify actual comparable pair/goal; no record written",
+      "benchmark": "changed-goal"
+    },
+    {
+      "id": "EK-C02",
+      "version": 2,
+      "topic": "compare",
+      "evidence": "product-synthesis",
+      "refs": [
+        {
+          "source": "holmes",
+          "locator": "гл.4 TXT320–329,338; гл.6 TXT539–547",
+          "relation": "background_not_implementation"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action; product synthesis gates require separate trusted adapter witness",
+      "requiredInputs": [
+        "comparisonGate",
+        "verdict"
+      ],
+      "priority": 20,
+      "when": [
+        {
+          "op": "eq",
+          "field": "comparisonGate",
+          "value": "verified"
+        },
+        {
+          "op": "in",
+          "field": "verdict",
+          "values": [
+            "better",
+            "worse",
+            "same",
+            "unknown"
+          ]
+        }
+      ],
+      "allowed": {
+        "action": "describe_user_verdict",
+        "variable": null,
+        "message": "Оценка пользователя по подтверждённой цели.",
+        "verdictMessages": {
+          "better": "По твоей оценке, стало лучше по этой цели.",
+          "worse": "По твоей оценке, стало хуже по этой цели.",
+          "same": "По твоей оценке, без заметного изменения по этой цели.",
+          "unknown": "Ты не смог определить результат по этой цели."
+        }
+      },
+      "unknownConflict": "Explicit unknown is not the same; absent and skip do not describe an answer.",
+      "contraindications": [
+        "Изменённая цель или неподтверждённое исполнение"
+      ],
+      "forbiddenClaims": [
+        "Не знаю равно так же",
+        "Пользовательский вердикт доказывает универсальный эффект"
+      ],
+      "feedback": "display only exact explicit user report, no inferred change or storage",
+      "benchmark": "known-comparable-worse"
+    },
+    {
+      "id": "EK-C03",
+      "version": 1,
+      "topic": "compare",
+      "evidence": "product-synthesis",
+      "refs": [
+        {
+          "source": "holmes",
+          "locator": "гл.4 TXT320–329,338; гл.6 TXT539–547",
+          "relation": "background_not_implementation"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action; product synthesis gates require separate trusted adapter witness",
+      "requiredInputs": [
+        "comparisonGate",
+        "verdict"
+      ],
+      "priority": 30,
+      "when": [
+        {
+          "op": "eq",
+          "field": "comparisonGate",
+          "value": "verified"
+        },
+        {
+          "op": "eq",
+          "field": "verdict",
+          "value": "missing"
+        }
+      ],
+      "allowed": {
+        "action": "ask_verdict",
+        "variable": null,
+        "message": "По выбранной цели стало лучше, так же или хуже? Можно не оценивать."
+      },
+      "unknownConflict": "Ask once only when opted-in exact pair and goal verified; no repeated mandatory form.",
+      "contraindications": [
+        "Нет подтверждённой пары/цели либо explicit outcome already present"
+      ],
+      "forbiddenClaims": [
+        "Не знаю равно так же",
+        "Пользовательский вердикт доказывает универсальный эффект"
+      ],
+      "feedback": "optional better/same/worse/unknown or skip",
+      "benchmark": "missing-verdict"
+    },
+    {
+      "id": "EK-S01",
+      "version": 1,
+      "topic": "descriptor",
+      "evidence": "culinary-association",
+      "refs": [
+        {
+          "source": "segnit",
+          "locator": "PDF25,41,48–49"
+        },
+        {
+          "source": "page",
+          "locator": "PDF13,17,148–149"
+        },
+        {
+          "source": "holmes",
+          "locator": "гл.2 TXT211–219"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action",
+      "requiredInputs": [
+        "descriptorOrigin"
+      ],
+      "priority": 10,
+      "when": [
+        {
+          "op": "in",
+          "field": "descriptorOrigin",
+          "values": [
+            "coffee_label",
+            "culinary_association",
+            "unknown"
+          ]
+        }
+      ],
+      "allowed": {
+        "action": "do_not_infer_taste",
+        "variable": null,
+        "message": "Описание зерна или вкусовая ассоциация — подсказка к дегустации, не измеренный вкус чашки."
+      },
+      "unknownConflict": "Не выводить дескриптор из страны, обработки или этикетки.",
+      "contraindications": [
+        "Нет прямого впечатления пользователя"
+      ],
+      "forbiddenClaims": [
+        "Шоколад означает сладость",
+        "Ассоциация доказывает изменение экстракции"
+      ],
+      "feedback": "optional personal descriptor, never a forced field",
+      "benchmark": "label-not-observation"
+    },
+    {
+      "id": "EK-G01",
+      "version": 1,
+      "topic": "goal",
+      "evidence": "sensory-synthesis",
+      "refs": [
+        {
+          "source": "holmes",
+          "locator": "гл.2–3, TXT 211–219,252–257,296–299"
+        },
+        {
+          "source": "page",
+          "locator": "PDF13–17"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action",
+      "requiredInputs": [
+        "goal"
+      ],
+      "priority": 10,
+      "when": [
+        {
+          "op": "eq",
+          "field": "goal",
+          "value": "soft_ambiguous"
+        }
+      ],
+      "allowed": {
+        "action": "clarify_goal",
+        "variable": null,
+        "message": "Помягче — менее крепко, менее горько или менее сухо? Можно пропустить."
+      },
+      "unknownConflict": "Ни одна ось не предполагается автоматически.",
+      "contraindications": [
+        "Нет явной конкретной цели"
+      ],
+      "forbiddenClaims": [
+        "Горечь равна крепости",
+        "Сухость равна горечи"
+      ],
+      "feedback": "explicit chosen goal or skip; no automatic change",
+      "benchmark": "soft-is-ambiguous"
+    },
+    {
+      "id": "EK-G02",
+      "version": 2,
+      "topic": "goal",
+      "evidence": "sensory-synthesis",
+      "refs": [
+        {
+          "source": "holmes",
+          "locator": "гл.1 TXT121–125"
+        },
+        {
+          "source": "page",
+          "locator": "PDF14–15"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action",
+      "requiredInputs": [
+        "goal"
+      ],
+      "priority": 20,
+      "when": [
+        {
+          "op": "eq",
+          "field": "goal",
+          "value": "pleasant_acidity"
+        }
+      ],
+      "allowed": {
+        "action": "silence",
+        "variable": null,
+        "message": null
+      },
+      "unknownConflict": "Предпочтение только из явного ответа.",
+      "contraindications": [
+        "Неприятная кислота — другая цель"
+      ],
+      "forbiddenClaims": [
+        "Кислое всегда недоэкстрагировано"
+      ],
+      "feedback": "explicit known goal already recorded; no extra prompt, no inferred action",
+      "benchmark": "pleasant-acidity"
+    },
+    {
+      "id": "EK-G03",
+      "version": 2,
+      "topic": "goal",
+      "evidence": "sensory-synthesis",
+      "refs": [
+        {
+          "source": "holmes",
+          "locator": "TXT296–299; гл.6 TXT539–547"
+        },
+        {
+          "source": "page",
+          "locator": "PDF15–17"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no equipment action",
+      "requiredInputs": [
+        "goal"
+      ],
+      "priority": 30,
+      "when": [
+        {
+          "op": "in",
+          "field": "goal",
+          "values": [
+            "less_strength",
+            "less_bitterness",
+            "less_dryness",
+            "unpleasant_acidity"
+          ]
+        }
+      ],
+      "allowed": {
+        "action": "silence",
+        "variable": null,
+        "message": null
+      },
+      "unknownConflict": "Не назначать параметры из одного вкусового слова.",
+      "contraindications": [
+        "Разные цели нельзя объединять"
+      ],
+      "forbiddenClaims": [
+        "TDS или EY доказывают достигнутую вкусовую цель",
+        "Сухость автоматически означает горечь"
+      ],
+      "feedback": "explicit known goal already recorded; no extra prompt, no inferred action",
+      "benchmark": "dry-not-bitter"
+    },
+    {
+      "id": "EK-W01",
+      "version": 2,
+      "topic": "water",
+      "evidence": "technical-fact",
+      "refs": [
+        {
+          "source": "water",
+          "locator": "печатные 103–105; PDF105–107"
+        },
+        {
+          "source": "gagne",
+          "locator": "печатные 104–107; PDF117–120"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "exact equipment and candidate-water compatibility must be established separately",
+      "requiredInputs": [
+        "equipment",
+        "waterRequestKind"
+      ],
+      "priority": 10,
+      "when": [
+        {
+          "op": "eq",
+          "field": "waterRequestKind",
+          "value": "candidate"
+        },
+        {
+          "op": "eq",
+          "field": "equipment",
+          "value": "contraindicated"
+        }
+      ],
+      "allowed": {
+        "action": "block_candidate",
+        "variable": null,
+        "message": "Не используй этот вариант воды с данным оборудованием: подтверждено ограничение."
+      },
+      "unknownConflict": "Независимая проверка не заменяется предположением.",
+      "contraindications": [
+        "Известное ограничение для этого кандидата"
+      ],
+      "forbiddenClaims": [
+        "Низкий TDS безопасен для любой машины",
+        "Отсутствие накипи гарантирует отсутствие коррозии"
+      ],
+      "feedback": "candidate blocked; consider a separately verified compatible profile only on user request",
+      "benchmark": "contraindicated-even-with-known-water"
+    },
+    {
+      "id": "EK-W01U",
+      "version": 1,
+      "topic": "water",
+      "evidence": "technical-fact",
+      "refs": [
+        {
+          "source": "water",
+          "locator": "печатные 103–105; PDF105–107"
+        },
+        {
+          "source": "gagne",
+          "locator": "печатные 104–107; PDF117–120"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "exact equipment and candidate-water compatibility must be established separately",
+      "requiredInputs": [
+        "equipment",
+        "waterRequestKind"
+      ],
+      "priority": 15,
+      "when": [
+        {
+          "op": "eq",
+          "field": "waterRequestKind",
+          "value": "candidate"
+        },
+        {
+          "op": "eq",
+          "field": "equipment",
+          "value": "unknown"
+        }
+      ],
+      "allowed": {
+        "action": "verify_equipment",
+        "variable": null,
+        "message": "Совместимость этого варианта неизвестна. Сначала проверь воду и оборудование."
+      },
+      "unknownConflict": "Независимая проверка не заменяется предположением.",
+      "contraindications": [
+        "Неизвестны модель/состав или совместимость кандидата"
+      ],
+      "forbiddenClaims": [
+        "Низкий TDS безопасен для любой машины",
+        "Отсутствие накипи гарантирует отсутствие коррозии"
+      ],
+      "feedback": "OEM/equipment and water facts confirmed or defer",
+      "benchmark": "machine-unknown"
+    },
+    {
+      "id": "EK-W02",
+      "version": 1,
+      "topic": "water",
+      "evidence": "technical-fact",
+      "refs": [
+        {
+          "source": "water",
+          "locator": "печатные 47–57,60,71–72; PDF50–60,63,74–75"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no water change",
+      "requiredInputs": [
+        "equipment",
+        "waterEvidence"
+      ],
+      "priority": 20,
+      "when": [
+        {
+          "op": "eq",
+          "field": "waterEvidence",
+          "value": "conflicting"
+        }
+      ],
+      "allowed": {
+        "action": "reconcile_water",
+        "variable": null,
+        "message": "Измерения или записи о воде противоречат друг другу. Сначала уточни фактическую воду и единицы."
+      },
+      "unknownConflict": "Не выбирать значение по удобству; сохранять исходную запись.",
+      "contraindications": [
+        "Противоречащие данные"
+      ],
+      "forbiddenClaims": [
+        "Одинаковый ppm означает одинаковый состав"
+      ],
+      "feedback": "new verified measurement or unknown",
+      "benchmark": "water-conflict"
+    },
+    {
+      "id": "EK-W03",
+      "version": 1,
+      "topic": "water",
+      "evidence": "technical-fact",
+      "refs": [
+        {
+          "source": "water",
+          "locator": "печатные 50–57,60,71–72; PDF53–60,63,74–75"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no water change",
+      "requiredInputs": [
+        "equipment",
+        "waterEvidence"
+      ],
+      "priority": 30,
+      "when": [
+        {
+          "op": "in",
+          "field": "waterEvidence",
+          "values": [
+            "tds_only",
+            "ph_only",
+            "profile_only",
+            "missing",
+            "unknown"
+          ]
+        }
+      ],
+      "allowed": {
+        "action": "measure_buffer",
+        "variable": null,
+        "message": "По ppm, pH или названию профиля нельзя узнать буфер. Если хочешь проверить воду, измерь щёлочность (KH) с единицами."
+      },
+      "unknownConflict": "Нет измеренного KH — никакой конкретной смены рецепта.",
+      "contraindications": [
+        "Только проводимость, pH, расчётный или плановый профиль"
+      ],
+      "forbiddenClaims": [
+        "Показание IC-TDS равно GH/KH",
+        "%TDS кофе измеряет состав воды"
+      ],
+      "feedback": "measured value with units, method and date, or skip",
+      "benchmark": "tds-only-water"
+    },
+    {
+      "id": "EK-W03M",
+      "version": 1,
+      "topic": "water",
+      "evidence": "technical-fact",
+      "refs": [
+        {
+          "source": "water",
+          "locator": "печатные 50–57,60,71–72; PDF53–60,63,74–75"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no water change",
+      "requiredInputs": [
+        "waterEvidence",
+        "baselineKH",
+        "candidateKH"
+      ],
+      "priority": 35,
+      "when": [
+        {
+          "op": "eq",
+          "field": "waterEvidence",
+          "value": "measured_both"
+        },
+        {
+          "op": "missing_measurement",
+          "left": "baselineKH",
+          "right": "candidateKH"
+        }
+      ],
+      "allowed": {
+        "action": "measure_buffer",
+        "variable": null,
+        "message": "Записано, что измерены оба профиля, но одного значения KH нет. Уточни измерение; сравнение пока невозможно."
+      },
+      "unknownConflict": "Измеренная пара с отсутствующим значением — противоречивое свидетельство; предложение невозможно.",
+      "contraindications": [
+        "Отсутствует фактическое значение KH, даже если его единица известна"
+      ],
+      "forbiddenClaims": [
+        "Показание IC-TDS равно GH/KH",
+        "%TDS кофе измеряет состав воды"
+      ],
+      "feedback": "both actual values measured, same verified units; otherwise abstain",
+      "benchmark": "missing-KH"
+    },
+    {
+      "id": "EK-W04",
+      "version": 2,
+      "topic": "water",
+      "evidence": "technical-fact",
+      "refs": [
+        {
+          "source": "water",
+          "locator": "печатные 61–63,71; PDF64–66,74"
+        }
+      ],
+      "methods": [
+        "v60",
+        "hario-switch",
+        "moccamaster",
+        "espresso",
+        "unknown"
+      ],
+      "equipment": "no water change",
+      "requiredInputs": [
+        "equipment",
+        "waterEvidence",
+        "baselineKH",
+        "candidateKH"
+      ],
+      "priority": 40,
+      "when": [
+        {
+          "op": "different_known_units",
+          "left": "baselineKH",
+          "right": "candidateKH"
+        }
+      ],
+      "allowed": {
+        "action": "clarify_units",
+        "variable": null,
+        "message": "Значения измерены в разных единицах. Сначала приведи их к одной подтверждённой базе; mg/kg и mg/L не равны автоматически."
+      },
+      "unknownConflict": "Обе концентрации известны, но единицы различаются. Отсутствующее измерение обрабатывается отдельно.",
+      "contraindications": [
+        "Разная явно указанная база измерения"
+      ],
+      "forbiddenClaims": [
+        "1 mg/kg всегда равен 1 mg/L",
+        "ppm NaCl равен mg/L CaCO3"
+      ],
+      "feedback": "same explicit measurement basis, or abstain",
+      "benchmark": "mass-volume-mismatch"
+    },
+    {
+      "id": "EK-W05",
+      "version": 2,
+      "topic": "water",
+      "evidence": "taste-hypothesis",
+      "refs": [
+        {
+          "source": "water",
+          "locator": "печатные 65–67,70,76,83; PDF68–70,73,79,86"
+        }
+      ],
+      "methods": [
+        "v60"
+      ],
+      "equipment": "exact candidate profile already independently verified compatible with actual equipment",
+      "requiredInputs": [
+        "equipment",
+        "waterEvidence",
+        "baselineKH",
+        "candidateKH",
+        "goal",
+        "trialContext",
+        "waterTrialIntent",
+        "bufferContext",
+        "waterRequestKind"
+      ],
+      "priority": 50,
+      "when": [
+        {
+          "op": "eq",
+          "field": "equipment",
+          "value": "verified"
+        },
+        {
+          "op": "eq",
+          "field": "waterEvidence",
+          "value": "measured_both"
+        },
+        {
+          "op": "eq",
+          "field": "goal",
+          "value": "unpleasant_acidity"
+        },
+        {
+          "op": "lt_same_unit",
+          "left": "baselineKH",
+          "right": "candidateKH"
+        },
+        {
+          "op": "eq",
+          "field": "trialContext",
+          "value": "planned_single_water_change"
+        },
+        {
+          "op": "eq",
+          "field": "waterTrialIntent",
+          "value": "explicit"
+        },
+        {
+          "op": "eq",
+          "field": "bufferContext",
+          "value": "baseline_lower_than_personal_reference"
+        },
+        {
+          "op": "eq",
+          "field": "waterRequestKind",
+          "value": "candidate"
+        }
+      ],
+      "allowed": {
+        "action": "offer_water_profile_test",
+        "variable": "water_profile",
+        "message": "Можно сравнить исходную воду с ранее удачным измеренным совместимым профилем, где буфер выше, сохранив остальной рецепт. Это проверка гипотезы, не диагноз."
+      },
+      "unknownConflict": "План будущей пробы не является доказательством её исполнения; при неизвестной воде, базе, цели, отказе или нескольких изменениях — не предлагать тест.",
+      "contraindications": [
+        "Только неприятная кислота без подтверждённых данных",
+        "Машина/профиль не подтверждены",
+        "Метод не V60 (прямой перенос не проверен)",
+        "Положительная кислотность",
+        "Не установлена ранее удачная сопоставимая личная опора по буферу",
+        "Запрос только образовательный, не запрос на пробу"
+      ],
+      "forbiddenClaims": [
+        "Меньшая щёлочность доказывает недоэкстракцию",
+        "Новый профиль гарантированно улучшает вкус",
+        "Различие профилей изолирует единственный ион"
+      ],
+      "feedback": "paired user preference on the same goal; better/same/worse/unknown; one changed water profile, no inference about individual ions",
+      "benchmark": "v60-water-test"
+    }
+  ],
+  "default": {
+    "action": "keep_unchanged",
+    "variable": null,
+    "message": "Недостаточно данных для уверенной пробы; сохрани текущий план."
+  },
+  "defaultsByTopic": {
+    "goal": {
+      "action": "silence",
+      "variable": null,
+      "message": null
+    },
+    "compare": {
+      "action": "silence",
+      "variable": null,
+      "message": null
+    },
+    "descriptor": {
+      "action": "silence",
+      "variable": null,
+      "message": null
+    }
+  },
+  "derivedInputs": {
+    "comparisonGate": {
+      "values": [
+        "not_requested",
+        "untrusted",
+        "verified"
+      ],
+      "source": "internal-only: raw current ordered pair + context + explicit opt-in + current trusted adapter pair witness + exact matching supported method/goal; cannot be provided by user raw input"
+    }
+  },
+  "claims": [
+    {
+      "id": "EC-BEAN-01",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "wcr-varieties",
+          "locator": "About the Catalog; environmental and agronomic limitations"
+        }
+      ],
+      "finding": "Разновидность характеризует генетический и агрономический потенциал, а не гарантированный вкус конкретной чашки.",
+      "scope": "Кофейные разновидности WCR; конкретный лот нужен отдельно.",
+      "limits": "Нельзя выводить помол, температуру, вкус или подтверждённую разновидность из региона и высоты.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [
+        "EK-S01"
+      ],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-TERROIR-01",
+      "topic": "terroir",
+      "evidence": "observational-field",
+      "refs": [
+        {
+          "source": "soil-cup",
+          "locator": "Abstract, 139 Mexican plantations"
+        },
+        {
+          "source": "altitude-shade",
+          "locator": "Abstract: altitude, shade, post-harvest interactions"
+        }
+      ],
+      "finding": "Состав почвы, высота и агрономия связаны с качеством зерна; эффекты меняются совместно с другими условиями.",
+      "scope": "Арабика; исследования конкретных плантаций, не рецепты заваривания.",
+      "limits": "Не переносить ассоциацию почвы/высоты на численный рецепт или личный вкус; неизвестные условия не заполнять.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [
+        "EK-S01"
+      ],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-SENSORY-01",
+      "topic": "sensory",
+      "evidence": "vocabulary",
+      "refs": [
+        {
+          "source": "wcr-lexicon",
+          "locator": "Reference sensory attributes and intensity"
+        },
+        {
+          "source": "sca-cva",
+          "locator": "CVA descriptive and affective assessments are distinct"
+        }
+      ],
+      "finding": "Дескриптор и интенсивность помогают наблюдать, а аффективная оценка качества и личное предпочтение фиксируются отдельно.",
+      "scope": "Сенсорный словарь, не физический прибор и не оценка качества конкретной чашки.",
+      "limits": "Нельзя из подсказки на пачке, показателя TDS или одной оценки заключать о личном вкусе.",
+      "recipeAuthority": "guard-only",
+      "ruleIds": [
+        "EK-S01",
+        "EK-G01",
+        "EK-C02",
+        "EK-C03"
+      ],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-TEMP-01",
+      "topic": "extraction",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "batali-temperature",
+          "locator": "Abstract, strength and extraction controlled"
+        }
+      ],
+      "finding": "В исследованном диапазоне температура сама по себе мало меняла сенсорный профиль при фиксированной крепости и экстракции.",
+      "scope": "Капельный фильтр; условия контролируемого исследования.",
+      "limits": "Не значит, что температура неважна при обычном варьировании экстракции; не задаёт универсальную температуру или направление пробы.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "v60",
+        "moccamaster"
+      ]
+    },
+    {
+      "id": "EC-EY-01",
+      "topic": "extraction",
+      "evidence": "model",
+      "refs": [
+        {
+          "source": "liang-immersion",
+          "locator": "Equilibrium model definition of extraction and brew ratio"
+        }
+      ],
+      "finding": "Равновесная модель полного погружения учитывает растворённое во всей жидкости, включая удержанную гущей; расчёт EY по массе напитка учитывает только полученный напиток. Оба относят массу растворённых веществ к исходной сухой дозе.",
+      "scope": "Полное погружение; теоретическая модель. В журнале EY = TDS × масса напитка / сухая доза.",
+      "limits": "Не подменять фактическую массу напитка заданной массой воды. EY не является оценкой вкуса и не доказывает причину дефекта.",
+      "recipeAuthority": "guard-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-WATER-01",
+      "topic": "water",
+      "evidence": "mechanistic",
+      "refs": [
+        {
+          "source": "hendon-ions",
+          "locator": "Computational interaction energies of dissolved cations with coffee compounds"
+        }
+      ],
+      "finding": "Растворённые ионы могут взаимодействовать с кофейными соединениями; молекулярная модель не равна дегустации.",
+      "scope": "Химическая модель взаимодействий ионов; не подтверждённый личный профиль воды.",
+      "limits": "Одинаковый TDS не означает одинаковый состав; нужны измеренные GH и щёлочность с единицами. Не выводить безопасные дозировки солей.",
+      "recipeAuthority": "guard-only",
+      "ruleIds": [
+        "EK-W02",
+        "EK-W03",
+        "EK-W03M"
+      ],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-MOCCA-01",
+      "topic": "equipment",
+      "evidence": "manufacturer",
+      "refs": [
+        {
+          "source": "mocca-water",
+          "locator": "Manufacturer FAQ: reverse osmosis and distilled water"
+        }
+      ],
+      "finding": "Производитель не рекомендует дистиллированную воду и воду после обратного осмоса: очень низкое содержание минералов может повредить медный нагревательный элемент.",
+      "scope": "Moccamaster; ограничение изготовителя, а не универсальная сенсорная норма.",
+      "limits": "Производитель не устанавливает численный порог GH/KH/TDS или подтверждённую безопасность реминерализованного осмоса.",
+      "recipeAuthority": "guard-only",
+      "ruleIds": [
+        "EK-W01",
+        "EK-W01U"
+      ],
+      "methods": [
+        "moccamaster"
+      ]
+    },
+    {
+      "id": "EC-ESPRESSO-01",
+      "topic": "espresso",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "cameron-espresso",
+          "locator": "Model and experimental espresso results"
+        }
+      ],
+      "finding": "В исследовании чрезмерно мелкий помол мог снизить отдачу экстракции при неравномерном потоке.",
+      "scope": "Экспериментальные эспрессо и модель. Конкретная кофемолка, корзина, давление и фактический пролив должны быть известны.",
+      "limits": "Не выводить из высокой или низкой EY причину либо точное число кликов. Следующую пробу проверять при сопоставимых условиях.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-ROAST-01",
+      "topic": "roast",
+      "evidence": "controlled-lab",
+      "refs": [
+        {
+          "source": "smrke-degassing",
+          "locator": "Degassing of roasted coffee, effect of roasting and grinding"
+        }
+      ],
+      "finding": "Дегазация зависит от обжарки и состояния зерна, поэтому одна дата не задаёт универсальную корректировку рецепта.",
+      "scope": "Исследование дегазации, не универсальная сенсорная рекомендация.",
+      "limits": "Не придумывать влажность, дегазацию, Agtron или обязательное направление помола из возраста зерна.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-02",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "wcr-bourbon",
+          "locator": "Summary traits; Genetic Description; History"
+        }
+      ],
+      "finding": "WCR относит Bourbon к группе Bourbon-Typica (линия Bourbon). Для растения указаны средний потенциал урожайности, потенциал качества на большой высоте Very Good и восприимчивость к ржавчине листьев, нематодам и болезни кофейных ягод.",
+      "scope": "Можно: при явно названной на лоте разновидности Bourbon объяснить её происхождение и агрономический профиль по каталогу. История WCR отмечает, что восточноафриканские Bourbon-подобные разновидности не совпадают в точности с латиноамериканским Bourbon.",
+      "limits": "Нельзя: выводить вкус, оценку чашки, помол, температуру, дозу или время; определять Bourbon по стране, региону или высоте; считать любое «Bourbon-подобное» растение этой разновидностью.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-03",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "wcr-typica",
+          "locator": "Summary traits; Genetic Description; Lineage"
+        }
+      ],
+      "finding": "WCR относит Typica к группе Bourbon-Typica (линия Typica). Для растения указаны низкий потенциал урожайности, потенциал качества на большой высоте Very Good и восприимчивость к ржавчине листьев, нематодам и болезни кофейных ягод.",
+      "scope": "Можно: при явно названной на лоте разновидности Typica объяснить происхождение и агрономический профиль. WCR приводит другие названия, среди них Criollo, Blue Mountain и Sumatra.",
+      "limits": "Нельзя: выводить вкус, оценку чашки, помол, температуру, дозу или время; определять Typica по стране или по торговым словам Blue Mountain либо Sumatra на упаковке.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-04",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "wcr-sl28",
+          "locator": "Summary traits; Genetic Description; History"
+        }
+      ],
+      "finding": "WCR: SL28 отобрана в 1935 году в Scott Agricultural Laboratories (Кения) из популяции Tanganyika Drought Resistant, относится к группе Bourbon, засухоустойчива, малоурожайна, восприимчива к основным болезням; потенциал качества на большой высоте Exceptional.",
+      "scope": "Можно: при явно названной на лоте разновидности SL28 объяснить селекционную историю и агрономические свойства. Exceptional означает потенциал разновидности в каталоге, а не оценку конкретного лота.",
+      "limits": "Нельзя: обещать смородиновый или иной вкус и высокую оценку; выводить помол, температуру, дозу или время; определять SL28 по Кении, другой стране или высоте.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-05",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-jica-2014",
+          "locator": "Section 4-1(1), printed p. 32 (PDF p. 39)"
+        },
+        {
+          "source": "rw-minagri-2022-23",
+          "locator": "Supporting the coffee seed sector, p. 27"
+        }
+      ],
+      "finding": "BM 139 (Bourbon Mayaguez 139) фигурирует среди распространённых в Руанде разновидностей в отчёте 2014 года и среди коммерческих разновидностей в программе семеноводства 2022/23.",
+      "scope": "История выращивания и семеноводства; только явно указанная разновидность BM 139.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-06",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-jica-2014",
+          "locator": "Section 4-1(1), printed p. 32 (PDF p. 39)"
+        }
+      ],
+      "finding": "BM 71 (Bourbon Mayaguez 71) была названа RAB среди распространённых разновидностей в отчёте 2014 года; NAEB распределяла её саженцы в зависимости от региона.",
+      "scope": "Историческое состояние сектора в Руанде; только явно указанная BM 71.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-07",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-jica-2014",
+          "locator": "Section 4-1(1), printed p. 32 (PDF p. 39)"
+        },
+        {
+          "source": "rw-minagri-2022-23",
+          "locator": "Supporting the coffee seed sector, p. 27"
+        }
+      ],
+      "finding": "Jackson 2 / 1257 упоминается в отчёте 2014 года; Jackson 1257 была включена в коммерческое семеноводство в 2022/23.",
+      "scope": "Исторические названия из отчётов Руанды; не отождествлять любые разновидности с названием Jackson.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-08",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-jica-2014",
+          "locator": "Section 4-1(1), printed p. 32 (PDF p. 39)"
+        }
+      ],
+      "finding": "Mibirizi указана в перечне выращиваемых разновидностей, приведённом в отчёте JICA по Руанде 2014 года.",
+      "scope": "Документированное присутствие в историческом перечне; происхождение и генетическая группа здесь не устанавливаются.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-09",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-jica-2014",
+          "locator": "Section 4-1(1), printed p. 32 (PDF p. 39)"
+        }
+      ],
+      "finding": "Harrar упоминается среди разновидностей, выращиваемых в Руанде по данным RAB в отчёте 2014 года.",
+      "scope": "История выращивания в Руанде, когда разновидность явно указана; Harrar нельзя автоматически трактовать как географическое происхождение или генетический паспорт.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-10",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-jica-2014",
+          "locator": "Section 4-1(1), printed p. 32 (PDF p. 39)"
+        },
+        {
+          "source": "nzeyimana-rwanda-2018",
+          "locator": "General Introduction §1.2, printed p. 9 (PDF p. 11), referencing Bigirimana et al. 2012"
+        }
+      ],
+      "finding": "JICA (2014) сообщает о выращивании Population 3303 в Руанде. В диссертации Nzeyimana (2018) со ссылкой на более раннюю публикацию приводится точное название Pop 3303/21 среди выращиваемых в Руанде сортов.",
+      "scope": "Два исторических библиографических указания; JICA не уточняет /21, поэтому они не доказывают идентичность генотипов.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-11",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-minagri-2022-23",
+          "locator": "Supporting the coffee seed sector, p. 27"
+        },
+        {
+          "source": "rw-minagri-2022-23",
+          "locator": "Coffee varieties developed for future release, p. 26"
+        }
+      ],
+      "finding": "RABC 15 включена в программу коммерческого семеноводства Руанды в отчётном 2022/23 году; в том же отчёте она отмечена в числе перспективных в полевых испытаниях.",
+      "scope": "Только испытания и программа семеноводства Руанды 2022/23; не результат дегустации конкретного лота.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-12",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "rw-minagri-2022-23",
+          "locator": "Coffee varieties developed for future release, p. 26"
+        }
+      ],
+      "finding": "Pacamara участвовала в испытаниях разновидностей на трёх площадках Руанды; в отчёте 2022/23 её относят к группе с более слабой урожайностью и высокими показателями качества в рамках этих испытаний.",
+      "scope": "Относительный результат местного исследования, не глобальная характеристика Pacamara.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-13",
+      "topic": "variety",
+      "evidence": "controlled-lab",
+      "refs": [
+        {
+          "source": "ecuador-variety-identity-2026",
+          "locator": "Abstract; sections 3–4, Vinka-04"
+        }
+      ],
+      "finding": "При анализе посадочного материала одной фермы Эквадора, проданного как Gesha, исследователи обнаружили родственный эфиопский генотип, отличный от панамского эталонного образца T.02722.",
+      "scope": "Исследование на одной ферме Эквадора: для SSR-анализа выбран один представитель каждого морфотипа. Название Gesha/Geisha не является генетической верификацией всех растений или лота.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-14",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "cenicafe-caturra",
+          "locator": "p. 4, Variedad Caturra"
+        }
+      ],
+      "finding": "Cenicafé описывает Caturra как возникшую в результате мутации в популяции Bourbon в бразильском Минас-Жерайс; короткие междоузлия дают растению компактную форму.",
+      "scope": "Селекционная история и строение растения, не физические свойства обжаренного кофе.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-15",
+      "topic": "variety",
+      "evidence": "controlled-lab",
+      "refs": [
+        {
+          "source": "ecuador-variety-identity-2026",
+          "locator": "Abstract; sections 3–4, DNA fingerprinting"
+        }
+      ],
+      "finding": "На одной ферме Эквадора один морфотип, приобретённый как Sidra, оказался генетически совместим с Batian; два других морфотипа из материала под названием Sidra лаборатория сочла совместимыми с Sidra.",
+      "scope": "SSR-анализ одного представителя каждого морфотипа в конкретном исследовании; у Sidra нет установленного единственного эталонного генотипа. Это не идентификация всех растений партии.",
+      "limits": "Не устанавливает генотип конкретной пачки, вкусовые дескрипторы или оценку чашки; не определяет помол, воду, температуру, дозу или время.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-TERROIR-02",
+      "topic": "terroir",
+      "evidence": "observational-field",
+      "refs": [
+        {
+          "source": "rw-terroir-mukashema",
+          "locator": "Chapter 5, sections 5.2.3 and 5.3, table 5-4; printed pp. 90, 95–96"
+        }
+      ],
+      "finding": "В анализе 503 конкурсных образцов Руанды 2008–2015 годов модель по всей стране объясняла около 21% разброса сенсорных оценок. Связи с климатом, рельефом и почвой различались между агроэкологическими зонами.",
+      "scope": "Наблюдательный анализ Mukashema 2017, глава 5. В том числе зона берега озера Киву: характеристики места связаны с оценками выборки, но не определяют вкус отдельной пачки.",
+      "limits": "Корреляции не доказывают причинность; конкурсные образцы не представляют все лоты. Не угадывать состав почвы, генотип, вкус или параметры заваривания по региону, высоте или названию Rwanda Kivu.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-16",
+      "topic": "variety",
+      "evidence": "observational-field",
+      "refs": [
+        {
+          "source": "iac-catuai-2018",
+          "locator": "Abstract; Results and Discussion; список линий, зарегистрированных в MAPA"
+        }
+      ],
+      "finding": "Catuaí получен в IAC из скрещивания Caturra × Mundo Novo, начатого в 1949 году. Красно- и жёлтоплодные линии выпущены в 1972 году; в 1999 году в Бразилии зарегистрировали 16 линий.",
+      "scope": "Можно: понимать Catuaí как группу селекционных линий IAC с красными или жёлтыми плодами.",
+      "limits": "Нельзя: считать Catuaí одной генетически единой линией, определять линию по названию на пачке или выводить из него вкус, плотность и рецепт.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-17",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "cenicafe-avt337",
+          "locator": "Resumen"
+        },
+        {
+          "source": "cenicafe-avt566",
+          "locator": "Fuentes de resistencia; Origen; таблица сравнения Castillo и Castillo 2.0"
+        }
+      ],
+      "finding": "Castillo — составная сортосмесь Cenicafé из потомств Caturra × Híbrido de Timor, выпущенная в 2005 году. Её состав меняется: в 2021 году принято решение о пересборке, а Castillo 2.0 (2024) включает линии с источниками устойчивости из C. canephora и других арабик.",
+      "scope": "Можно: понимать Castillo® как название составного сорта Cenicafé и уточнять, идёт ли речь о региональной версии или о Castillo 2.0.",
+      "limits": "Нельзя: считать одно название одним неизменным генотипом, приписывать конкретному лоту состав линий или выводить вкус и рецепт из названия.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-18",
+      "topic": "variety",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "cenicafe-avt566",
+          "locator": "Вступление: история программы с 1967 года; разделы о составных сортах"
+        },
+        {
+          "source": "cenicafe-avt469",
+          "locator": "Вступление: история селекционной программы"
+        }
+      ],
+      "finding": "Colombia — составной сорт Cenicafé с устойчивостью к ржавчине на основе Caturra × Híbrido de Timor. Составные сорта Cenicafé могут со временем пересматриваться.",
+      "scope": "Отличать сорт «Colombia» от указания страны происхождения.",
+      "limits": "Не считать «Colombia» в описании лота названием сорта без подтверждения, не выводить вкус, генотип конкретной пачки или рецепт.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-19",
+      "topic": "variety",
+      "evidence": "observational-field",
+      "refs": [
+        {
+          "source": "iac-maragogipe-1942",
+          "locator": "Разделы II (происхождение) и IV (выводы генетического анализа)"
+        }
+      ],
+      "finding": "Maragogipe впервые обнаружен в 1870 году в муниципалитете Maragogipe (Баия) и, вероятно, возник мутацией. Скрещивания IAC показали, что крупные размеры листьев, цветков и плодов наследуются одной почти полностью доминантной парой факторов (Mg); в цитируемых испытаниях сорт был малоурожаен.",
+      "scope": "Исследование наследуемых признаков растения: крупных листьев, цветков и плодов; не измерение размера обжаренных зёрен.",
+      "limits": "Не определять сорт по размеру зерна (гомо- и гетерозиготы по Mg внешне неразличимы), не переносить урожайность из исторических испытаний на любую ферму, не выводить вкус или рецепт.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-20",
+      "topic": "variety",
+      "evidence": "controlled-lab",
+      "refs": [
+        {
+          "source": "geleta-nicaragua-2012",
+          "locator": "Abstract; Results: попарные F ST между сортами (Table 6)"
+        },
+        {
+          "source": "ingelbrecht-mutation-2023",
+          "locator": "Раздел о природных мутациях арабики"
+        }
+      ],
+      "finding": "Pacas — карликовая мутация Bourbon, найденная в Сальвадоре в 1949 году (по обзорной главе). В SSR-исследовании кофе из Никарагуа выборка Pacas статистически отличалась от остальных изученных сортов.",
+      "scope": "История происхождения по обзорной главе; SSR сравнение одной никарагуанской популяции Pacas (10 деревьев; всего 26 популяций восьми сортов).",
+      "limits": "Нельзя: считать результат по никарагуанской выборке тестом подлинности конкретного лота, выдавать обзорную главу за первичное описание находки или выводить вкус и рецепт из названия.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-BEAN-21",
+      "topic": "variety",
+      "evidence": "controlled-lab",
+      "refs": [
+        {
+          "source": "cenicafe-annual-2025",
+          "locator": "Disciplinas de investigación, identificación de la huella genética; printed pp. 84–85 (PDF pp. 17–18), Tabla 32"
+        }
+      ],
+      "finding": "При сравнении материала под названием Borbón Rosado из Acevedo (Уила) с генетическими профилями коллекции Cenicafé в отчёте 2025 года выявлено сходство с двумя потомствами сорта Colombia. Для исследования профилей использовались 41 маркер KASP и 92 эталонных образца коллекции.",
+      "scope": "Результат одного отчётного исследования конкретного материала и сравнительной коллекции; не полная генетическая верификация всех образцов Pink Bourbon.",
+      "limits": "Торговое название Pink Bourbon не доказывает принадлежность к Bourbon, конкретный гибрид или эфиопскую линию. Не переносить генетический результат на произвольную пачку, вкус или параметры заваривания.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-GRIND-01",
+      "topic": "extraction",
+      "evidence": "controlled-lab",
+      "refs": [
+        {
+          "source": "uman-grinding-2016",
+          "locator": "Abstract; Do Differences in the Green Bean Affect the Final Grind?; Methods"
+        }
+      ],
+      "finding": "При одной настройке EK 43 четыре арабики разного происхождения и обработки дали очень похожие распределения частиц. Небольшое различие осталось: граница мелкой фракции 76,4 ± 3,5 мкм у двух образцов и 69,6 ± 3,1 мкм у двух других.",
+      "scope": "Обоснованный отказ: одного происхождения или обработки недостаточно, чтобы менять первый помол. Причинность: прямое лабораторное сравнение, но происхождение, сорт, обработка и обжарка менялись вместе.",
+      "limits": "Нельзя: переносить на тёмную обжарку, другие жернова и кофемолки или считать частицы тождественными всегда. Только четыре образца, один натуральный; заваривание и вкус не измеряли. Помол, температуру и дозу не выбирает.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-TERROIR-03",
+      "topic": "terroir",
+      "evidence": "observational-field",
+      "refs": [
+        {
+          "source": "ribeiro-gxexp-2016",
+          "locator": "Materials and Methods; Results and Discussion, Tables 1-2; Conclusions"
+        }
+      ],
+      "finding": "В выборке Carmo de Minas (Yellow Bourbon и Acaiá, три урожая) высота, обработка и генотип были связаны с итоговой оценкой каппинга; сухая обработка в среднем 85,57 против 84,61 у мокрой. Взаимодействие всех четырёх факторов не было значимым; склон не показал влияния.",
+      "scope": "Корреляция состава зелёного кофе и экспертной оценки SCAA в одном районе Бразилии; образцы оценивали при отсутствии дефектов напитка. Обоснованный отказ: эти признаки не задают настройки первой заварки.",
+      "limits": "Нельзя: выводить вкус чашки или рецепт из сорта, обработки или высоты и переносить разницу баллов на другие регионы. Помол, температуру, дозу и экстракцию не варьировали. Выводы MDS о сочетаниях факторов описательные.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-ROAST-02",
+      "topic": "roast",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "liang-time-2024",
+          "locator": "Methods: Coffees, Coffee brewing; Results: Physical and chemical measures"
+        },
+        {
+          "source": "liang-immersion",
+          "locator": "Abstract: коэффициент K, уровень обжарки, 80-99 °C"
+        }
+      ],
+      "finding": "В полном погружении светлая обжарка одной смеси извлекалась быстрее и давала более высокий TDS, чем тёмная, во всех точках времени; сильнее всего при 4 °C. В отдельной модельной работе равновесный коэффициент K был нечувствителен к обжарке при 80–99 °C.",
+      "scope": "Причинный результат в контролируемых условиях для скорости извлечения именно этой смеси при фиксированном помоле. Основание не обещать одинаковую динамику для разной обжарки.",
+      "limits": "Нельзя: выводить из этого поправку помола, температуры, времени или дозы, переносить на пролив и эспрессо или на любую пару обжарок. Одна смесь из Центральной Америки, две обжарки; более быстрое извлечение не означает лучший вкус.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-TEMP-02",
+      "topic": "extraction",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "batali-immersion-2022",
+          "locator": "Abstract; 2 Materials and Methods; 3 Results; 4 Discussion, limitations"
+        }
+      ],
+      "finding": "В настоях 4, 22 и 92 °C, доведённых до одной крепости и температуры подачи, холодный был более цветочным, а горячий более горьким, кислым и «резиновым». Были сильные взаимодействия температуры с происхождением и обжаркой по ряду дескрипторов.",
+      "scope": "Причинный эффект температуры настаивания в условиях опыта: три образца, три обжарки, полное погружение до равновесия. Показывает, что отклик вкуса на температуру зависел от конкретного кофе.",
+      "limits": "Нельзя: выбирать градусы для горячей первой заварки (сравнивали холод, комнатную и 92 °C) или приписывать эффект стране: в каждой стране один образец со своей обработкой. Помол и дозу не выбирает; дистанционная дегустация.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-TDS-01",
+      "topic": "extraction",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "batali-temperature",
+          "locator": "Results: TDS и PE; univariate ANOVA; Methods"
+        }
+      ],
+      "finding": "Вяжущее ощущение и горечь росли линейно с TDS и не показали значимой корреляции с выходом экстракции (PE).",
+      "scope": "В исследованном диапазоне TDS 1/1,25/1,5 %, PE около 16/20/24 %, 87–93 °C. Разбавление двух порций можно предложить как самостоятельную проверяемую гипотезу, не как результат этого опыта.",
+      "limits": "Сухость отдельно не измеряли. Нельзя считать 1,5 % универсальным порогом или переносить результат на другие концентрации, считать разбавление равным новой заварке. Один гондурасский кофе, Curtis G4, 12 обученных дегустаторов, не Moccamaster.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "v60",
+        "moccamaster"
+      ]
+    },
+    {
+      "id": "EC-TDS-02",
+      "topic": "sensory",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "frost-sca-chart",
+          "locator": "разделы о bitterness и sweetness"
+        },
+        {
+          "source": "frost-2020-primary",
+          "locator": "Abstract; обратная связь сладости с TDS для трёх обжарок"
+        }
+      ],
+      "finding": "В капельном кофе сладость обратно связана с TDS при трёх уровнях обжарки. В авторском изложении приведены также примеры роста горечи с TDS и PE и уменьшения сладости при росте обоих.",
+      "scope": "Можно: считать крепкость и экстракцию разными осями и менять их проверку по отдельности.",
+      "limits": "Не обещает сладость конкретной чашке и не определяет высокий PE как дефект. Первичный abstract и авторское изложение, не полный текст Frost; TDS 1–1,5 %, PE 16–24 %, один кофе. По горечи и PE отличается от EC-TDS-01.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "v60",
+        "moccamaster"
+      ]
+    },
+    {
+      "id": "EC-TDS-03",
+      "topic": "sensory",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "cotter-consumer-2021",
+          "locator": "abstract: два кластера предпочтений"
+        }
+      ],
+      "finding": "У 118 потребителей чёрного кофе выделились две группы предпочтений, различавшиеся главным образом по реакции на TDS: единой идеальной чашки не найдено.",
+      "scope": "Можно: спрашивать, что человек хочет изменить, вместо вывода о качестве по TDS или EY.",
+      "limits": "Нельзя: выводить личное предпочтение из TDS/EY. В основном студенческая выборка из Калифорнии, один капельный эксперимент; не Moccamaster.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "v60",
+        "moccamaster"
+      ]
+    },
+    {
+      "id": "EC-MOCCA-02",
+      "topic": "equipment",
+      "evidence": "manufacturer",
+      "refs": [
+        {
+          "source": "mocca-dose-support",
+          "locator": "Coffee dosing: 55 g per litre, таблица по объёмам"
+        }
+      ],
+      "finding": "Производитель указывает ориентир 55 г кофе на литр воды (таблица: 1 л — 55 г, 0,5 л — 28 г, допуск ±5 г).",
+      "scope": "Ориентир для стартового соотношения. Если готовый напиток слишком крепок для человека, поддержка производителя рекомендует долить горячую воду в чашку; это не гарантия сохранения всех ощущений.",
+      "limits": "Не результат сенсорного исследования; не определяет номер помола, время или порог вяжущести. Долив меняет концентрацию, не уже состоявшуюся экстракцию.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "moccamaster"
+      ]
+    },
+    {
+      "id": "EC-MOCCA-03",
+      "topic": "equipment",
+      "evidence": "manufacturer",
+      "refs": [
+        {
+          "source": "mocca-howto-us",
+          "locator": "Grind; ratio"
+        }
+      ],
+      "finding": "Производитель советует средне-крупный помол (500–800 мкм) и 55–60 г кофе на литр.",
+      "scope": "Можно: описательный стартовый помол и диапазон дозы.",
+      "limits": "Нельзя: переводить микроны в клики конкретной кофемолки или выводить помол из сорта и страны. Сенсорной проверки диапазона в источнике нет.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "moccamaster"
+      ]
+    },
+    {
+      "id": "EC-ESPRESSO-02",
+      "topic": "espresso",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "schmieder-espresso-2023",
+          "locator": "2.2–2.5; 2.8.1–2.8.3; 3.2–3.3.6; таблицы 1–3; выводы"
+        }
+      ],
+      "finding": "В факторном эксперименте на эспрессо выход напитка сильнее влиял на состав чашки, чем рассмотренные изменения расхода воды, помола или температуры. При фиксированной дозе 20 г расчёт по шести из десяти собранных последовательных фракций показал, что 38 вместо 40 г меняли концентрацию 5-CQA примерно так же, как снижение потока с 2 до 1 мл/с.",
+      "scope": "Одно мытое арабика Colombia Huila, две партии одной обжарки, Decent DE1 Pro, E65S; заданные 80–98 °C и 1–3 мл/с; отношения 1:1, 1:2, 1:3 рассчитаны по массам напитка при дозе 20 г. 15 условий, по три повтора (центр — шесть). Поддерживает точный контроль фактического выхода и его отдельную пробу.",
+      "limits": "Значения 38/40 г рассчитаны по кинетике, не независимый сенсорный тест. Измеряли TDS, кофеин, тригонеллин и 5-CQA; вкус и сладость не измеряли. Нельзя обещать, что увеличение выхода смягчит кислотность, или переносить величину поправки на другую машину, воду, зерно и дозу.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-ESPRESSO-03",
+      "topic": "espresso",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "smrke-fines-2024",
+          "locator": "Abstract; Materials and methods; Sensory analysis, Figure 7; DOI и PMID"
+        }
+      ],
+      "finding": "При систематическом добавлении частиц <100 мкм к кофе разных медианных размеров проницаемость таблетки уменьшалась, поток замедлялся, длительность увеличивалась. Связь между EY и сигналами ароматических соединений в газовой фазе была нелинейной.",
+      "scope": "Контролируемое изменение доли мелких частиц, 20 г → 40 г, 9 бар. Измерялись масса напитка во времени, EY, время и ароматические вещества PTR-MS. Оценка вкуса — один Q-grader, авторы называют её ориентировочной, без систематического двойного слепого теста.",
+      "limits": "Сенсорные баллы не доказывают влияние мелочи на горечь, сладость или сухость. Штрафа за добавленную мелочь этот дегустатор не отметил. Механизм испарительных потерь авторы обозначили гипотезой. По одному времени, EY или медианному размеру нельзя определить долю мелочи, каналирование, вкус или число кликов.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-ESPRESSO-04",
+      "topic": "espresso",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "andueza-pressure-2002",
+          "locator": "Abstract; сравнение 7, 9 и 11 atm; PMID 12452670"
+        }
+      ],
+      "finding": "При сравнении арабики, приготовленной при 7, 9 и 11 атм, многомерный анализ разделил группы по физико-химическим и сенсорным свойствам. При 9 атм авторы отметили устойчивую пену и высокую долю ароматических маркеров, связанных с фруктовыми, солодовыми и сливочными оттенками.",
+      "scope": "Исследование давления в конкретных условиях приготовления. Давление при сравнениях следует фиксировать отдельно от массы выхода, времени и помола.",
+      "limits": "Проверено по авторскому реферату. Не доказательство универсального оптимума 9 бар или пользы повышения с 6 бар; атм и бар не тождественны. Нет исследования конкретного зерна/корзины пользователя, причин резкой кислотности по одному показателю или разрешения менять давление машины.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-ESPRESSO-05",
+      "topic": "espresso",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "choi-espresso-protocol-2025",
+          "locator": "Abstract; 2.1.1–2.1.2; 2.2–2.3; Limitations"
+        }
+      ],
+      "finding": "46 кофейных специалистов из пяти стран оценивали восемь образцов эспрессо по три раза. Большинство воспроизводило собственные описания; терминология между странами отличалась. Протокол включает оценку после подачи, примерно через минуту, затем ещё через полминуты и после охлаждения до комнатной температуры.",
+      "scope": "Сенсорный протокол с повторениями, а не физическая модель экстракции. Поддерживает сравнительный вопрос о цели и понравившихся свойствах при сходной температуре напитков, в том числе после остывания.",
+      "limits": "Не эксперимент независимого изменения температуры подачи или выхода, не доказательство конкретного шага рецепта. Различалось оборудование и степень обжарки; результаты специалистов не гарантируют одинаковые предпочтения других людей. Не превращать протокол в обязательную длинную анкету.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-ESPRESSO-06",
+      "topic": "espresso",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "andueza-ratio-2007",
+          "locator": "Materials and Methods; Results; Table 3"
+        }
+      ],
+      "finding": "При напитке 40 ± 2 мл увеличение дозы 6,5 → 7,5 → 8,5 г в чистой арабике значимо повышало воспринимаемую кислотность (5,4 → 6,0 → 6,4 из 10); горечь и терпкость значимо не изменились. В смесях 20:80 с робустой горечь и терпкость при большей дозе росли.",
+      "scope": "Прототип эспрессо-машины, вода 92 °C, 9 atm, 21 ± 3 с, обжаренная молотая кофейная проба трёх видов, обученная панель из 10 человек. Показывает, что отклик на соотношение зависит от вида кофе и обжарки.",
+      "limits": "Меняли дозу, а не выход напитка; объём задан в мл, не в граммах. Малые дозы не соответствуют корзинам 15–18 г. Не давал численной поправки выхода и не доказывает причину резкости конкретной чашки.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-ESPRESSO-07",
+      "topic": "espresso",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "andueza-temperature-2003",
+          "locator": "Abstract"
+        }
+      ],
+      "finding": "При сравнении 88, 92, 96 и 98 °C для арабики и смеси с робустой натуральной обжарки авторы выбрали 92 °C. Для выбора температуры информативнее были аромат и летучие вещества; вкусовые, тактильные и физико-химические показатели помогали мало.",
+      "scope": "Экспериментальная эспрессо-машина, три образца, включая торрефакто. В реферате не дана надёжная количественная сенсорная поправка под отдельную цель.",
+      "limits": "Только реферат: размеры эффектов по горечи и терпкости не проверены. 92 °C — выбор авторов для этих образцов, не универсальная настройка; показания температуры домашней машины могут не совпадать с лабораторными.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-ESPRESSO-08",
+      "topic": "espresso",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "klotz-temperature-2020",
+          "locator": "2 Materials and Methods; 3 Results, Table 1; 4 Discussion, limitations"
+        }
+      ],
+      "finding": "В треугольной пробе эспрессо, заваренный при 80 и 93 °C и поданный при одной температуре, не различили статистически (11 из 24 верных); 80 и 128 °C различили (15 из 24).",
+      "scope": "Пилотный опыт: смесь арабики и канефоры, 7 ± 0,5 г, остановка по весам при 25 ± 2,5 г напитка (далее авторы также пишут мл), 25 ± 5 с, ECM Synchronika, подача около 55 °C, 24 участника.",
+      "limits": "Отсутствие значимого различия не доказывает одинаковый вкус. Не измеряли интенсивность горечи, кислотности, сладости или сухости; замечания о горечи — наблюдения вне плана теста. Помол подбирался для выдерживания диапазона времени, а не был отдельным фиксированным контролем. 128 °C вне обычной практики. Не выбирает градусы для пользователя.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-SENSORY-02",
+      "topic": "sensory",
+      "evidence": "controlled-lab",
+      "refs": [
+        {
+          "source": "pramudya-serving-2018",
+          "locator": "Study 1: methods; Table 2"
+        },
+        {
+          "source": "steen-serving-2017",
+          "locator": "Abstract"
+        }
+      ],
+      "finding": "Температура напитка меняет то, какие свойства люди отмечают в чёрном кофе, в разных диапазонах и по разным измеряемым признакам: у Pramudya горький вкус чаще отмечали при 5 и 25 °C (0,84), чем при 65 °C (0,67); у Steen горькая нота сильнее связывалась с 50–62 °C, кислая и сладкая — с 31–44 °C.",
+      "scope": "Фильтр-кофе (Pramudya, 79 потребителей, отметка наличия признака) и дескриптивный анализ при 31–62 °C (Steen). Основание сравнивать две чашки при одинаковой температуре и отдельно записывать впечатление горячей и остывшей.",
+      "limits": "Не эспрессо. Частота отметки признака не равна интенсивности; диапазоны температуры различаются, прямого противоречия эти работы не устанавливают. Steen прочитан по реферату. Нельзя предсказывать, станет ли конкретная чашка после остывания горче или кислее, и выводить из этого поправку рецепта.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-ESPRESSO-09",
+      "topic": "espresso",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "angeloni-stratified-puck-2022",
+          "locator": "Materials and methods: trials 1–3; Results: Figure 3; Conclusions"
+        }
+      ],
+      "finding": "В сравнении однородного по настройке помола слоя и трёх слоёв с разной крупностью (крупнее снизу) второй способ дал меньшую вариабельность потока; в конце 30-секундного опыта коэффициент вариации составлял 6 против 11 процентов.",
+      "scope": "Первая серия: пять партий, по 15 экстракций на способ, всего 150; 15 г кофе, 92 °C, 9 bar. Дополнительные серии сравнивали бренды и сочетания кофе. Измеряли динамику потока.",
+      "limits": "Специальная запатентованная стратификация с изменением распределения размеров частиц, не WDT при одном помоле. Не доказывает превосходство по вкусу или универсальный режим; не превращать значения в рецепт и не рекомендовать послойную подготовку автоматически.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-ESPRESSO-10",
+      "topic": "espresso",
+      "evidence": "mechanistic",
+      "refs": [
+        {
+          "source": "waszkiewicz-poroelastic-2026",
+          "locator": "II.1–II.5; IV Results; Figures 5, 9, 10"
+        }
+      ],
+      "finding": "В одном экспериментальном контексте зависимость потока от давления оказалась немонотонной; в специальном длительном опыте после примерно 75 с пролива при 8 bar последующие циклы остановки и возобновления повысили поток без дополнительного растворения. Томограммы до и после пролива показали набухание и перестройку слоя.",
+      "scope": "Sanremo Zoe Competition, 18,50 г одного бразильского кофе, фиксированный помол и способ подготовки; измерения массы и давления, TDS отдельных фракций каждые 5 с, три повторения серии TDS. Рентгеновская микротомография сделана до и после заваривания.",
+      "limits": "Длительный режим опыта не соответствует обычному шоту: в серии с остановками наблюдался обратный поток через трёхходовой клапан. Внутреннее движение во время пролива и циклов не показано напрямую; каналообразование после остановки — интерпретация авторов. Сенсорных оценок нет, WDT не сравнивали. Нельзя диагностировать каналы по вкусу, назначать давление или автоматически менять профиль.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-POUR-01",
+      "topic": "extraction",
+      "evidence": "controlled-lab",
+      "refs": [
+        {
+          "source": "park-pour-2025",
+          "locator": "II Methods; III.A and III.G; Figure 7; IV Conclusion"
+        }
+      ],
+      "finding": "В модельном слое перемешивание усиливалось при большей высоте струи. В опыте с настоящим кофе более высокая подача воды повышала TDS при более толстой струе; у тонкой струи различие по высоте было небольшим.",
+      "scope": "Модель на прозрачных частицах и отдельный опыт с V60, одним кофе и помолом, 150 г воды при 95 °C; два расхода и разные высоты. TDS определяли гравиметрически после выпаривания.",
+      "limits": "При меньшем расходе увеличивается длительность вливания. Измеряли TDS, не вкус. Нет общего правила высоты, скорости, горечи или сладости; допустима только отдельная личная проба с подтверждением результата. Не переносить на закрытый Switch или Moccamaster.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "v60"
+      ]
+    },
+    {
+      "id": "EC-POUR-02",
+      "topic": "extraction",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "ahmad-agitation-2024",
+          "locator": "Methodology; Results, Tables 1–3; Discussion, pp. 42–48"
+        }
+      ],
+      "finding": "В сравнении четырёх вариантов V60 и Kalita с перемешиванием инструментом либо вращением воронки, V60 с перемешиванием получил самую высокую среднюю оценку в этой группе.",
+      "scope": "Двадцать обученных бариста, четыре напитка на арабике Sigararutang, одинаковые ёмкости и порции, анкета сенсорных свойств. Сравнение средних оценок, а не физическая модель экстракции; длительность заваривания различалась между вариантами.",
+      "limits": "Не установлено, что эффект отделён от различий времени, TDS/EY, конкретного кофе и предпочтений панели. Не обещает сладость, не задаёт частоту, силу или длительность перемешивания. Не переносить на другие методы.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "v60"
+      ]
+    },
+    {
+      "id": "EC-WATER-02",
+      "topic": "water",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "rune-water-2026",
+          "locator": "Methods 2.2-2.3; Tables 3-6; limitations"
+        }
+      ],
+      "finding": "Во френч-прессе с одним колумбийским кофе HCO3- 300 мг/л против сверхчистой воды снизил оценку кислотности (12,0→2,9 из 15) и фруктовости (10,2→2,4), повысил горечь (6,9→9,5). Ca2+ 264 мг/л без HCO3- дал гораздо меньшие изменения средних. В описательном тесте при HCO3- 60 мг/л (Ca 132, Mg 80) значимых отличий от сверхчистой воды не найдено.",
+      "scope": "Только френч-пресс, 50 г на 900 г, 92 °C, 4 мин, 10 обученных оценщиков. Концентрации даны как мг/л ионов, не как CaCO3.",
+      "limits": "Один кофе, высокие экспериментальные уровни относительно ориентиров заваривания (300 мг/л HCO3- также встречается в датской водопроводной воде), TDS и EY напитка не измерялись; соли меняют и противоионы. Не переносить величины на V60, Switch, Moccamaster, эспрессо и не выводить поправку на мг/л.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-WATER-03",
+      "topic": "water",
+      "evidence": "controlled-lab",
+      "refs": [
+        {
+          "source": "bratthall-cations-2024",
+          "locator": "Methods; Results GC-MS and NMR; limitations"
+        }
+      ],
+      "finding": "MgCl2 и CaCl2 по 100 ppm солей, не ионов (использованы гидраты), меняли четыре измеренные кислоты мало или незначимо (контроль часто выше, до ~20% по хинной); добавление соли до и после заваривания давало в основном сходные значения. При 1000 ppm результаты GC-MS и NMR расходились.",
+      "scope": "Тёмная арабика, погружение 5 мин при 93 °C с вакуумной фильтрацией, 11 г на 200 мл, n=5.",
+      "limits": "Без бикарбоната, без дегустации и TDS. Не доказывает, что жёсткость не влияет на вкус, и не переносится на перколяцию или давление.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-WATER-04",
+      "topic": "water",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "yoo-hardness-2020",
+          "locator": "Tables 2-3; water preparation"
+        }
+      ],
+      "finding": "Эспрессо на воде около 89 мг/л жёсткости содержал больше суммы органических кислот и меньше кофеина и хлорогеновой кислоты, чем на 0 и 44 мг/л; инструментальные кислоты различались, но средние оценки кислотности (2,84; 2,83; 2,86 из 5) значимо не различались.",
+      "scope": "Смесь арабика/робуста 4:1, 15 г на 55 мл, неподготовленная панель; пробы разбавляли той же водой.",
+      "limits": "Щёлочность и температура заваривания не указаны, поэтому эффект нельзя приписать жёсткости. Разбавление тестовой водой смешивает экстракцию и восприятие. Не правило настройки.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-WATER-05",
+      "topic": "water",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "lockhart-water-1955",
+          "locator": "Brewing procedure; threshold table; conclusions"
+        }
+      ],
+      "finding": "Пороги, при которых добавленные соли обнаруживались в кофе, были выше порогов в чистой воде; для опыта с NaHCO3 в кофе обнаруживали 1000 ppm HCO3- вместе с 377 ppm Na+ (таблица 3; концентрации ионов, не соли).",
+      "scope": "Историческое исследование: вакуумная кофеварка Silex, один кофе, панели от 18 человек.",
+      "limits": "Пороги различения по отдельным солям, не современный описательный анализ. Расходится с Rune 2026 по уровню заметности бикарбоната; метод, кофе и панель различаются. Не считать низкие концентрации заведомо неощутимыми.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-WATER-06",
+      "topic": "water",
+      "evidence": "mechanistic",
+      "refs": [
+        {
+          "source": "navarini-water-2010",
+          "locator": "Abstract and publisher section fragments; full text not read"
+        }
+      ],
+      "finding": "Обзор с экспериментом: бикарбонат и катионы воды значимы для эспрессо и пены; в доступном фрагменте авторы не нашли различия времени заваривания в диапазоне жёсткости 10,9-54,2 °f.",
+      "scope": "Эспрессо из капсул E.S.E. illy; прочитаны только реферат и фрагменты.",
+      "limits": "Состав вод, выборка и эффекты на пену не проверены по полному тексту. Не выводить из этого, что состав воды никогда не меняет время пролива, и не задавать настройки.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-WATER-07",
+      "topic": "water",
+      "evidence": "manufacturer",
+      "refs": [
+        {
+          "source": "lamarzocco-water",
+          "locator": "Specification table"
+        }
+      ],
+      "finding": "La Marzocco указывает для своих машин: TDS 90-150 ppm, общая жёсткость 70-100 ppm, щёлочность 40-80 ppm, хлориды не выше 30 ppm, pH 6,5-8.",
+      "scope": "Спецификация для оборудования La Marzocco.",
+      "limits": "Не сенсорный эксперимент и не универсальное требование для других машин. Попадание TDS в диапазон не подтверждает жёсткость, щёлочность или хлориды. Решает инструкция конкретной машины.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "espresso"
+      ]
+    },
+    {
+      "id": "EC-WATER-08",
+      "topic": "water",
+      "evidence": "catalog",
+      "refs": [
+        {
+          "source": "scaa-water-2009",
+          "locator": "Characteristics table, version 21NOV2009A"
+        }
+      ],
+      "finding": "Исторический стандарт SCAA: целевой TDS 150 мг/л (75-250, пересчёт 4-4-2), кальциевая жёсткость 68 мг/л (17-85), щёлочность около 40 мг/л, pH 7 (6,5-7,5), натрий около 10 мг/л.",
+      "scope": "Отраслевой ориентир для воды заваривания, не результат дегустации конкретного лота.",
+      "limits": "Это версия 2009 года, не утверждать, что она действующая. Вода вне диапазона не объясняет автоматически дефект чашки и не является запретом оборудования.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-WATER-09",
+      "topic": "water",
+      "evidence": "model",
+      "refs": [
+        {
+          "source": "usgs-conductance-1988",
+          "locator": "Publication abstract only"
+        }
+      ],
+      "finding": "Удельная электропроводность природной воды рассчитывается из состава основных ионов; модель USGS предсказывает её с точностью около 8% (1 SD) при 0-600 мкСм/см.",
+      "scope": "Математическая модель прямого расчёта электропроводности природных вод по аналитически определённому ионному составу.",
+      "limits": "Прочитан только реферат; бытовые приборы не исследовались. Обратный вывод GH, щёлочности или отдельных солей из одного числа не следует.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-WATER-10",
+      "topic": "water",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "imamura-sodium-2024",
+          "locator": "Table 2 (воды); Fig. 3-4 (химия); Tables 3-4 (дегустация)"
+        }
+      ],
+      "finding": "Прибор: Na в напитке 0,49 / 7,02 / 2,06 ppm для талой ледяной (Na <0,1 ppm), грунтовой (11) и водопроводной (2,7) воды; хлорогеновые кислоты и кофеин значимо не различались. Дегустация: суммарные баллы 11 / 3 / -2; добавка 0,75 ppm цитрата натрия (примерно 0,2 ppm Na+) снизила суммарную отметку с 7 до 2, чистоту с 4 до 2.",
+      "scope": "Капельная кофеварка EC-TC 40, 28 г на 515 мл, 78 °C, смесь арабики Бразилия и Эфиопия; 6 обученных дегустаторов вслепую.",
+      "limits": "Статистики дегустации нет (баллы — сумма отметок 6 оценщиков, не шкала интенсивности); Na не отделён от прочих ионов при сравнении вод; обжарка не указана, бикарбонат не сообщён. Не является опытом по Ca/Mg.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-WATER-11",
+      "topic": "water",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "fibrianto-pourover-2018",
+          "locator": "Table 2 (воды); Table 5 (атрибуты, шкала 15 см)"
+        }
+      ],
+      "finding": "Дегустация: из перечня атрибутов вода значимо (p<0,05) повлияла только на сладкий аромат (около 3,1-4,6 см), шоколадный аромат (около 1,8-3,5 см) и маслянистость; остальные не различались. Приборного анализа напитка нет.",
+      "scope": "Описанный авторами unfiltered pour-over, 3,5 г на 50 мл, 3 мин; молотая робуста и два растворимых кофе; 11 разных вод, включая водопроводную и воду из пункта розлива; студенческая панель.",
+      "limits": "Ионы вод меняются вместе, TDS и бикарбонат не сообщены; в вычислении корреляции упомянуты 12 оценщиков, размер панели QDA не подтверждён; обжарка не указана, есть несогласованности в отчёте. Не выделяет Ca/Mg.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-WATER-12",
+      "topic": "water",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "dadali-filter-2021",
+          "locator": "Table 2 (вода, мг/л CaCO3 и TDS); Table 7 (вкус, баллы); Results, volatile compounds"
+        }
+      ],
+      "finding": "Прибор: летучих соединений 26 / 27 / 28 / 19 для жёсткости 37,3 / 9,3 / 71,7 / 157,5 мг/л CaCO3. Дегустация при тех же водах: кислый 2,88 / 3,35 / 2,55 / 1,52; горький 1,55 / 1,30 / 2,82 / 3,63.",
+      "scope": "Капельная бумажная фильтрация, 6 г на 100 мл, арабика Малави средней обжарки; 10 обученных дегустаторов.",
+      "limits": "TDS вод 59,7 / 24,0 / 141 / 424 мг/л; щёлочность и ионы не измерены, эффект жёсткости не отделён. Числа реферата и текста местами расходятся с таблицами.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    },
+    {
+      "id": "EC-WATER-13",
+      "topic": "water",
+      "evidence": "controlled-brew",
+      "refs": [
+        {
+          "source": "boga-clever-2026",
+          "locator": "Materials and Methods (состав с этикеток, мг/л); Table 2 (EY, pH, оценки)"
+        }
+      ],
+      "finding": "Прибор: EY от 16,15±0,08 до 18,32±0,07 %, pH напитка 4,82-4,89 на пяти бутилированных водах (HCO3- 48,6-153,18 мг/л с этикеток). Оценка приятности (гедоническая шкала): общая от 5,22 до 7,11; приятность кислотности значимо не различалась. Вода с максимальным EY не получила максимальный общий балл.",
+      "scope": "Clever Dripper (погружение с фильтрацией), 20 г на 320 мл, 96 °C, 3:30, один кофе из Сальвадора; 30 полуобученных участников.",
+      "limits": "Гедоническая оценка, не интенсивность; Ca, Mg, Na и HCO3- меняются вместе; состав вод взят с этикеток, не измерен авторами; профиль обжарки обозначен как фильтр, конкретная степень не указана. В описании шкалы есть несогласованность (9-балльная, указаны границы 0–9). Не чистая перколяция.",
+      "recipeAuthority": "context-only",
+      "ruleIds": [],
+      "methods": [
+        "all"
+      ]
+    }
+  ]
+}

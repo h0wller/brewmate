@@ -5,10 +5,13 @@ export type PlanOrigin = NonNullable<Recipe['planOrigin']>
 // Shared copies use the existing manual origin format. This marker only
 // describes provenance, never an externally verified plan.
 export const SHARED_RECIPE_SOURCE = 'Рецепт по ссылке'
+export const supportsSharedSetup = (method: Recipe['method']) =>
+  method === 'v60' || method === 'hario-switch' || method === 'moccamaster'
+
 export const isSharedCopy = (recipe?: Recipe) =>
   recipe?.planOrigin?.version === 1 && recipe.planOrigin.kind === 'manual' &&
   recipe.planOrigin.source === SHARED_RECIPE_SOURCE &&
-  (recipe.method === 'v60' || recipe.method === 'hario-switch')
+  supportsSharedSetup(recipe.method)
 
 export const PLAN_ORIGIN_LABEL: Record<PlanOrigin['kind'], string> = {
   history: 'Из твоей истории',

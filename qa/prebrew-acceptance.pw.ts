@@ -3,7 +3,9 @@
 import { expect, test, type Page, type Locator } from '@playwright/test'
 import type { BeanProfile, Recipe } from '../src/types'
 
-const origin = 'http://127.0.0.1:4173'
+import { nativePwaPort, pwaOrigin } from '../scripts/e2e/pwaPort.mjs'
+
+const origin = pwaOrigin(nativePwaPort(process.env.BM_E2E_PORT))
 const recipeKey = 'brewmate.recipes.v1'
 const beanKey = 'brewmate.beans.v1'
 const logKey = 'brewmate.logs.v1'
@@ -12,7 +14,7 @@ const bean: BeanProfile = { id: 'qa-prebrew-bean', name: 'QA Rwanda — syntheti
 const recipe: Recipe = { id: 'qa-prebrew-v60', title: 'QA V60 working plan', method: 'v60', beanId: bean.id, beanRoastDate: bean.roastDate, doseG: 15, waterG: 250, tempC: 93, grind: { setting: '22 клика' }, steps: [{duration:45,pourTo:45},{duration:45,pourTo:150},{duration:90,pourTo:250}], createdAt: 1 }
 const draftKey = draftPrefix + encodeURIComponent(recipe.id)
 const recipeRoute = '/#/brew/' + encodeURIComponent(recipe.id)
-const shortcut = (page: Page) => page.getByRole('button', { name: 'Открыть V60', exact: true })
+const shortcut = (page: Page) => page.getByRole('button', { name: process.env.VITE_BM_RECIPE_STUDY === '1' ? 'Открыть план' : 'Открыть V60', exact: true })
 const manualHeading = (page: Page) => page.getByRole('heading', { name: 'Рецепты', exact: true })
 const start = (page: Page) => page.getByRole('button', { name: 'Старт', exact: true })
 const bytes = (page: Page) => page.evaluate(({recipeKey,beanKey,logKey,draftPrefix}) => ({

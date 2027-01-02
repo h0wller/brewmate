@@ -139,3 +139,39 @@ it.each(['v60', 'hario-switch'] as const)('shows taste before the single next ac
   expect(html).not.toContain('Создать рецепт для повторной проверки')
   expect(html).not.toContain('Кисло — помол мельче')
 })
+
+describe('LogView study measurement surface', () => {
+  function withStudy<T>(render: () => T): T {
+    const global = globalThis as { document?: unknown }
+    const previous = global.document
+    global.document = { documentElement: { dataset: { recipeStudy: 'recipe32' } } }
+    try { return render() } finally {
+      if (previous === undefined) delete global.document
+      else global.document = previous
+    }
+  }
+  const completeCup = log({
+    id: 'saved-v60', method: 'v60', taste: 'sour', doseG: 15, waterG: 250,
+    steps: [{ duration: 45, pourTo: 45 }, { duration: 105, pourTo: 250 }],
+  })
+
+  it('opens the study measurement task directly after taste and Enso without a disclosure', () => {
+    const html = withStudy(() => renderTrial(completeCup, completeCup))
+    const taste = html.indexOf('Как получилась чашка?')
+    const decision = html.indexOf('aria-label="Быстрая оценка"')
+    const measurement = html.indexOf('Замер TDS и EY')
+    expect(taste).toBeGreaterThan(-1)
+    expect(decision).toBeGreaterThan(taste)
+    expect(measurement).toBeGreaterThan(decision)
+    expect(html).toContain('extraction-study')
+    expect(html).toContain('Добавить замер')
+    expect(html).not.toContain('<summary>Измерения TDS и EY</summary>')
+  })
+
+  it('keeps the previous disclosure path for an incomplete study plan', () => {
+    const incomplete = log({ id: 'incomplete', method: 'v60', taste: 'sour', steps: [] })
+    const html = withStudy(() => renderTrial(incomplete, incomplete))
+    expect(html).toContain('<summary>Измерения TDS и EY</summary>')
+    expect(html).not.toContain('extraction-study')
+  })
+})

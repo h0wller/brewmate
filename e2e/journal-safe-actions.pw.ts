@@ -118,3 +118,80 @@ for (const width of [320,390]) test(`journal bean selection updates roast date a
   await page.reload();await page.getByText('Детали заваривания',{exact:true}).click();await expect(select).toHaveValue('')
   expect((await stored()).find(c=>c.id==='a')?.beanRoastDate).toBeUndefined()
 })
+
+test('cup drafts survive cancelled Back and block mutations before any write', async ({page}, info) => {
+  await page.setViewportSize({width:320,height:568})
+  await page.addInitScript(({journal, measurements, deleted, a, sidecar})=>{
+    if (localStorage.getItem(journal)) return
+    localStorage.setItem(journal,JSON.stringify([a]))
+    localStorage.setItem(measurements,JSON.stringify(sidecar))
+    localStorage.setItem(deleted,'{}')
+    localStorage.setItem('brewmate.recipes.v1','[]')
+  },{journal, measurements, deleted, a, sidecar})
+  const button = (name:string) => page.getByRole('button',{name,exact:true})
+  const raw = () => page.evaluate(({journal,measurements,deleted}) => Object.fromEntries(
+    Object.entries(localStorage).filter(([key]) =>
+      [journal,measurements,deleted,'brewmate.recipes.v1'].includes(key) || key.startsWith('brewmate.trial-source.'))
+  ),{journal,measurements,deleted})
+  await page.goto('/#/journal')
+  const row = page.getByRole('button',{name:new RegExp(a.title)})
+  await expect(row).toBeVisible()
+  if (await button('Понятно').isVisible()) await button('Понятно').click()
+  await row.click()
+  await expect(page).toHaveURL(/#\/journal\/a$/)
+  const before = await raw()
+  const prompts:string[]=[]
+  let approve = false
+  page.on('dialog', async dialog=>{
+    prompts.push(dialog.message())
+    if (approve) await dialog.accept()
+    else await dialog.dismiss()
+  })
+  const study = await page.evaluate(()=>document.documentElement.dataset.recipeStudy==='recipe32')
+  const disclosure = page.getByText('Измерения TDS и EY',{exact:true})
+  await (study ? button('Добавить замер') : disclosure).click()
+  const tds = page.getByLabel('TDS напитка, %',{exact:true})
+  const unloadBlocked = () => page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})))
+  expect(await unloadBlocked()).toBe(false)
+  await tds.fill('1,4')
+  await (study ? button('Свернуть') : disclosure).click()
+  expect(await unloadBlocked()).toBe(true)
+  await page.evaluate(()=>history.back())
+  await expect.poll(()=>prompts.length).toBe(1)
+  await expect(page).toHaveURL(/#\/journal\/a$/)
+  await button('Создать рецепт').click()
+  const issue = page.getByText(/Сначала сохраните или сбросьте черновик замера/)
+  await expect(issue).toBeVisible()
+  await button('Удалить запись').click()
+  await expect(issue).toBeVisible()
+  expect(prompts).toHaveLength(1)
+  expect(await raw()).toEqual(before)
+  await (study ? button('Добавить замер') : disclosure).click()
+  await expect(tds).toHaveValue('1,4')
+  await page.evaluate(key=>{
+    const write=Storage.prototype.setItem
+    Storage.prototype.setItem=function(k,v){
+      if(k!==key)return write.call(this,k,v)
+      Storage.prototype.setItem=write
+      throw new DOMException('fixture','QuotaExceededError')
+    }
+  },measurements)
+  await button('Сохранить замер').click()
+  await expect(page.getByText(/Последний ручной замер не подтверждён/)).toBeVisible()
+  await tds.fill('')
+  await button('← Журнал').click()
+  expect(prompts).toHaveLength(2)
+  expect(prompts[1]).toContain('Проверьте историю')
+  await button('Сбросить черновик замера').click()
+  await expect(issue).toHaveCount(0)
+  await expect(page.getByText(/Черновик сброшен.*Проверьте историю/)).toBeVisible()
+  expect(await unloadBlocked()).toBe(false)
+  expect(await raw()).toEqual(before)
+  await page.screenshot({path:info.outputPath('discard-preserves-saved-measurement.png')})
+  await tds.fill('1,5')
+  approve = true
+  await button('← Журнал').click()
+  await expect(page).toHaveURL(/#\/journal$/)
+  expect(prompts).toHaveLength(3)
+  expect(await raw()).toEqual(before)
+})

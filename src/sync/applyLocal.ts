@@ -1,5 +1,5 @@
 import { assertLocalJournalWritable, saveBeans, saveDeleted, saveLogs, saveRecipes, saveSessions } from '../storage'
-import { saveChecks, savePhotoProfiles } from '../grind/store'
+import { assertGrindChecksWritable, saveChecks, savePhotoProfiles } from '../grind/store'
 import { saveDialInProfiles } from '../beans/dialInProfile'
 import { saveProfile } from '../grinders/profile'
 import { runStorageWrites } from '../storageError'
@@ -12,6 +12,7 @@ import type { GrinderProfile } from '../types'
 export function applyLocalData(d: AppData, restored?: GrinderProfile): string[] {
   // Reject known incompatibility before the first of the non-atomic writes.
   assertLocalJournalWritable()
+  assertGrindChecksWritable()
   return runStorageWrites([
     { key: 'рецепты', write: () => saveRecipes(d.recipes) },
     { key: 'каппинги', write: () => saveSessions(d.sessions) },

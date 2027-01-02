@@ -1,0 +1,17 @@
+/* Phones cannot fit three columns without splitting words: the row name goes above the two values. */
+.saved-comparison { container-type: inline-size; }
+@container (max-width: 30rem) {
+  .saved-comparison :is(table, caption, thead, tbody) { display: block; }
+  .saved-comparison tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .saved-comparison th { text-align: start; }
+  .saved-comparison tr > th:first-child { grid-column: 1 / -1; border-bottom: 0; padding-block-end: 0; }
+}
+
+.saved-comparison-source td { overflow-wrap: normal; }
+.saved-comparison-source-cup { display: none; }
+/* At narrow journal widths, two source names may require more than the available columns. */
+@container (max-width: 20rem) {
+  .saved-comparison .saved-comparison-source { grid-template-columns: minmax(0, 1fr); }
+  .saved-comparison-source-cup { display: block; font-weight: 650; }
+  .saved-comparison-source-cup::before { content: attr(data-cup); }
+}

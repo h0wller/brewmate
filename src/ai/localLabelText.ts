@@ -17,6 +17,66 @@ const ORIGIN_WORDS = new Set([
   'kivu', 'киву', 'guji', 'гуджи', 'yirgacheffe', 'иргачефф', 'sidamo', 'сидамо',
   'harar', 'харар', 'aceh', 'ачех', 'antigua', 'антигуа',
 ])
+// A place name alone is not a country. The allowlist is deliberately small:
+// absence here means no suggestion, not a claim that the place cannot grow coffee.
+const REGION_ONLY = new Set(['sumatra','суматра','java','ява','sulawesi','сулавеси','papua','папуа','hawaii','гавайи',
+  'kivu','киву','guji','гуджи','yirgacheffe','иргачефф','sidamo','сидамо','harar','харар','aceh','ачех','antigua','антигуа'])
+/** Existing coffee-region vocabulary; not a claim about a brand or origin. */
+export const isKnownCoffeeRegion = (value:string) => REGION_ONLY.has(value.trim().toLowerCase().normalize('NFC'))
+const COUNTRY_NAMES = new Set([...ORIGIN_WORDS].filter(word => !REGION_ONLY.has(word)).concat(['etiopía','ruanda','kenia','papua new guinea','папуа новая гвинея']))
+const originHeading = /^(?:country|origin|region|origen|страна|происхождение|регион)(?:\s*\/\s*(?:country|origin|orig|region|origen))?\s*[:：?!]?$/iu
+const nonOriginHeading = /^(?:roast(?:ed|ing)?|made|packed|distributed|imported|sold|tasting notes?|обжарено|упаковано|произведено)(?:\s+(?:in|by|в))?\s*[:：?!]?$/iu
+const literalOrigin = (line: string) => line.trim().replace(/\.$/u,'').trimEnd()
+const knownCountry = (value: string) => COUNTRY_NAMES.has(value.toLowerCase().normalize('NFC'))
+
+export type LabelOriginChoice = { value: string; source: string }
+/** An OCR choice is not a parsed or verified fact. Show the literal row and
+ * let a person choose it; never apply standalone country words automatically.
+ * Adjacent headings are only accepted when the next readable row is present. */
+export function localLabelOriginChoices(text: string): LabelOriginChoice[] {
+  const lines = text.split(/\r?\n/u).map(line => line.trim()).filter(Boolean)
+  const found = new Map<string,LabelOriginChoice>()
+  for (const [i,line] of lines.entries()) {
+    const previous = lines[i-1] ?? ''
+    const value = literalOrigin(line)
+    if (!value || value.length > 160 || nonOriginHeading.test(previous)) continue
+    const labelled = originHeading.test(previous)
+    const parts = value.split(',').map(part => part.trim())
+    const regionAndCountry = labelled && parts.length >= 2 && parts.length <= 3 &&
+      knownCountry(parts.at(-1) ?? '') && parts.slice(0,-1).every(part => /^\p{L}[\p{L}\s'’\-]{1,60}$/u.test(part))
+    if (!knownCountry(value) && !regionAndCountry) continue
+    const key = value.toLowerCase().normalize('NFC')
+    if (!found.has(key) || labelled) found.set(key,{value,source:labelled ? previous + '\n' + line : line})
+  }
+  return [...found.values()]
+}
+
+/** A manually selectable literal, not a structured origin proposal. Reject
+ * competing/explicit provenance and obvious preceding non-origin contexts. */
+export function manualCountryTextFromScan(raw:string):string|undefined {
+  // The display cap can hide competing country rows anywhere after 8000 chars.
+  if(raw.length>=8000)return
+  const rows=raw.split(/\r?\n/u)
+  const lines=rows.map(row=>row.trim()).filter(Boolean)
+  const explicit=/^(?:country|origin|origen|region|страна|происхождение|регион)(?!\p{L})/iu
+  const claims=lines.map((line,index)=>({line,index})).filter(({line})=>explicit.test(line))
+  // The actual bilingual packaging heading can be imperfectly read as
+  // ORIGEN / ORIG!. Only permit the immediately following literal country
+  // as a user-selectable text choice, never a structured field assertion.
+  const bilingual=/^origen\s*\/\s*orig(?:in|!)\s*[:：]?$/iu
+  if(claims.length && (claims.length!==1 || !bilingual.test(claims[0].line) || !knownCountry(lines[claims[0].index+1]??'')))return
+  const nonOrigin=/^(?:roast(?:ed|ing)?|made|packed|distributed|imported|sold|brand|variet(?:y|al|ies)|process(?:ing)?|blend|ingredients|сорт|разновидность|обработка|обжар\p{L}*|произвед\p{L}*|упак\p{L}*|импорт\p{L}*|купаж|состав|бренд)(?!\p{L})/iu
+  const found=new Map<string,string>()
+  for(const [i,row] of lines.entries()) {
+    if(!knownCountry(row))continue
+    const previous=lines[i-1]??''
+    if(nonOrigin.test(previous)||nonOriginHeading.test(previous)||/[,;\/+&]$/u.test(previous))return
+    const key=row.toLowerCase().normalize('NFC')
+    if(!found.has(key))found.set(key,row)
+  }
+  return found.size===1?[...found.values()][0]:undefined
+}
+
 const VARIETY_WORDS = new Set([
   'bourbon', 'бурбон', 'gesha', 'geisha', 'гейша', 'heirloom', 'castillo', 'кастильо',
   'typica', 'типика', 'caturra', 'катурра', 'catuai', 'катуаи', 'pacamara', 'пакамара',
@@ -87,6 +147,18 @@ const hasNegatedProcess = (words: string[]) => words.some((word, i) => {
 const processOf = (value: string): BeanProcess | undefined => {
   const key = value.toLowerCase()
   if (isBeanProcess(key)) return key
+  // An explicit additive qualifier is not permission to discard it. Only
+  // combine the two separately recognised claims our process enum supports.
+  if (key.includes('+')) {
+    const parts = key.split('+').map(part => part.trim())
+    const anaerobic = /^(?:anaerobic|анаэробн(?:ая|ый|ое))$/u
+    if (parts.length !== 2 || !parts.some(part => anaerobic.test(part))) return undefined
+    const base = parts.find(part => !anaerobic.test(part)) ?? ''
+    if (/^(?:natural|натуральн(?:ая|ый|ое))$/u.test(base)) return 'natural-anaerobic'
+    if (/^(?:washed|мыт(?:ая|ый|ое))$/u.test(base)) return 'washed-anaerobic'
+    if (/^(?:honey|хани)$/u.test(base)) return 'honey-anaerobic'
+    return undefined
+  }
   const words = processWords(key)
   if (hasNegatedProcess(words) || hasIncompleteFlavorPhrase(words)) return undefined
   const claims = words.filter((_, i) => !isFlavorModifier(words, i))
@@ -187,7 +259,18 @@ export function localLabelFieldsWithSources(text: string): {
   const name = names.length === 1 ? names[0].value : names.length ? undefined : headingName(text)
 
   const originMatch = fieldWithLine('country|origin|region|страна|происхождение|регион')
-  const varietyMatch = fieldWithLine('variety|разновидность|сорт')
+  const varietyLine = fieldWithLine('variety|разновидность|сорт')
+  // An unfinished list (a literal comma, slash, plus or ampersand) is
+  // evidence that more of the value may be missing; never save the fragment.
+  const varietyMatch = varietyLine && !/[,;/+&]\s*\.?\s*$/u.test(varietyLine.value) ? varietyLine : undefined
+
+  // Sparse multi-column reading can separate a bare fermentation modifier
+  // from its labelled base process. Do not join unrelated rows or downgrade
+  // it to a plain base process: leave the field for manual confirmation.
+  if ([...processes].some(process => process === 'natural' || process === 'washed' || process === 'honey') &&
+    text.split(/\r?\n/u).some(line => /^(?:anaerobic|анаэробн(?:ая|ый|ое))$/iu.test(line.trim()))) {
+    processConflict = true
+  }
 
   const roastDateMatch = fieldWithLine('дата\\s+(?:изготовления\\s*\\/\\s*)?обжарки|(?:\\p{L}{1,15}\\s*\\/\\s*)?обжарки|roast(?:ed)? date|roasted on')
   const date = roastDateMatch?.value.trim().replace(/\.$/u, '')
@@ -236,7 +319,8 @@ const isHeading = (line: string): boolean => {
   const words = processWords(line)
   const bare = wordsOf(line)
   const bareProcess = (bare.length === 1 && isProcessTerm(bare, 0)) || (bare.length === 2 && isTwoWordProcess(bare, 0))
-  return !bareProcess && !processOf(line) && !hasNegatedProcess(words) && !hasIncompleteFlavorPhrase(words) && !words.some((_, i) => isFlavorModifier(words, i)) &&
+  const compoundProcess = line.includes('+') && words.some((_, i) => isProcessTerm(words, i))
+  return !bareProcess && !compoundProcess && !processOf(line) && !hasNegatedProcess(words) && !hasIncompleteFlavorPhrase(words) && !words.some((_, i) => isFlavorModifier(words, i)) &&
     !hasWord(line, ORIGIN_WORDS) && !hasWord(line, VARIETY_WORDS) && !hasWord(line, SERVICE_WORDS)
 }
 

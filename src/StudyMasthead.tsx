@@ -1,10 +1,10 @@
+import { LivingEnsoDock } from './companion/LivingEnsoCue'
 import { useLayoutEffect, useRef } from 'react'
 import type { Route } from './route'
 import { getAcceptedNavigationKind } from './useRoute'
 
 // Presentation-only stage grammar. This is a semantic position, not history depth
 // or a claim that the earlier steps have been completed. No route/timer guard changes.
-const STAGES = ['Зерно', 'Рецепт', 'Пролив', 'Чашка'] as const
 function stageOf(route: Route) {
   switch (route.name) {
     case 'beans': case 'bean': return 0
@@ -15,9 +15,28 @@ function stageOf(route: Route) {
   }
 }
 
-export function StudyMasthead({ route, routeKey }: { route: Route; routeKey: string }) {
+export function StudyMasthead({ route, routeKey, showDock = true }: { route: Route; routeKey: string; showDock?: boolean }) {
   const stage = stageOf(route)
-  const context = route.name === 'lab' ? 'Лаборатория' : ['cupping','session','cupping-room'].includes(route.name) ? 'Каппинг' : route.name === 'settings' ? 'Настройки' : 'Рабочее пространство'
+  const context = (() => {
+    switch (route.name) {
+      case 'brew': return 'Сегодня'
+      case 'beans': return 'Зерно'
+      case 'bean': return 'Пачка кофе'
+      case 'edit': return route.id ? 'Рецепт' : 'Новый рецепт'
+      case 'recipes': return 'Рецепты'
+      case 'timer': return 'Заваривание'
+      case 'entry': return 'Запись в журнале'
+      case 'journal': return 'Журнал'
+      case 'cupping': case 'session': case 'cupping-room': return 'Каппинг'
+      case 'settings': return 'Настройки'
+      case 'pair': return 'Синхронизация'
+      case 'grinder': return 'Кофемолка'
+      case 'grind': return 'Помол'
+      case 'ai': return 'Энсо'
+      case 'bench': return 'Лаборатория'
+      case 'lab': return route.tool === 'water' ? 'Вода' : route.tool === 'glossary' ? 'Словарь' : 'Лаборатория'
+    }
+  })()
   const previous = useRef({ stage, name: route.name })
   useLayoutEffect(() => {
     const fromPage = previous.current
@@ -48,10 +67,9 @@ export function StudyMasthead({ route, routeKey }: { route: Route; routeKey: str
     preference.addEventListener('change', stop)
     return () => { animation.cancel(); preference.removeEventListener('change', stop) }
   }, [stage, routeKey, route.name])
-  return <header className="study-masthead" data-stage={stage ?? 'other'}>
-    <strong>BrewMate</strong>
-    <span className="study-stage-label">{stage === null ? context : STAGES[stage]}</span>
-    <small>БЕТА</small>
-    <div className="study-stage-track" aria-hidden="true"><i /></div>
+  if (route.name === 'brew') return <span className="study-masthead today-study-badge"><LivingEnsoDock /></span>
+  return <header className="study-masthead" aria-label="Контекст экрана">
+    <span className="study-context-label">{context}</span>
+    {showDock && <LivingEnsoDock />}
   </header>
 }

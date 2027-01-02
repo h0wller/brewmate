@@ -14,9 +14,9 @@ describe('level', () => {
     expect(loadSkillLevel()).toBe('enthusiast')
   })
   it('сохраняет и читает', () => {
-    saveSkillLevel('pro')
+    expect(saveSkillLevel('pro')).toBe(true)
     expect(loadSkillLevel()).toBe('pro')
-    saveSkillLevel('beginner')
+    expect(saveSkillLevel('beginner')).toBe(true)
     expect(loadSkillLevel()).toBe('beginner')
   })
   it('showAdvanced/showHints', () => {

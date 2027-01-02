@@ -28,3 +28,12 @@ describe('optional current cup taste experiment', () => {
     }
   })
 })
+
+  it('only Moccamaster dryness offers a separate voluntary concentration comparison',()=>{
+    const dry=answer('astringent')
+    expect(proposeInCupTasteTrial(dry,undefined,undefined,'moccamaster')).toEqual({kind:'confirm-cup'})
+    expect(proposeInCupTasteTrial(dry,undefined,true,'moccamaster')).toEqual({kind:'in-cup',beverageG:100,addedWaterG:15,compare:'сухость и крепость'})
+    expect(proposeInCupTasteTrial({...dry,liked:['aroma']},undefined,true,'moccamaster')).toMatchObject({compare:'сухость, крепость и понравившиеся свойства'})
+    expect(proposeInCupTasteTrial({...dry,liked:['strength']},true,true,'moccamaster')).toBeUndefined()
+    for(const method of ['v60','hario-switch','aero','french'])expect(proposeInCupTasteTrial(dry,true,true,method)).toBeUndefined()
+  })

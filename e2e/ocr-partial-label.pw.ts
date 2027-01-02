@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
+import { acceptPaddleSuggestions, paddleFixture, paddleRuntimeRoute } from './paddle-fixture'
 
 const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGN8tD6fgRTARJLqUQ2jGoaUBgBQ3QIggE2fygAAAABJRU5ErkJggg==', 'base64')
 test.use({ serviceWorkers: 'block' })
@@ -8,16 +9,17 @@ for (const width of [320,390]) {
   test(`partial OCR recovers with an editable compact form at ${width}px`, async ({page}) => {
     await page.setViewportSize({width,height:width===320 ? 568 : 844})
     let localReads=0, cloudReads=0
-    // Reproduce the actual OCR transcript deterministically, not a claim that
-    // the engine can read this photo. Real Tesseract remains covered separately.
-    await page.route(/\/(?:assets\/localLabelOcr-[^/]+\.js|src\/ai\/localLabelOcr\.ts)(?:\?.*)?$/, route=>{
+    // Legacy partial transcript as synthetic Paddle boxes, not an optical result.
+    const legacy = readFileSync(new URL('./fixtures/partial-label-ocr.js',import.meta.url),'utf8')
+    const transcript = legacy.match(/async \(\) => '([^']+)'/)![1].replace(/\\n/g,'\n')
+    await page.route(paddleRuntimeRoute, route=>{
       localReads++
-      return route.fulfill({ contentType:'application/javascript',path: fileURLToPath(new URL('./fixtures/partial-label-ocr.js', import.meta.url)) })
+      return route.fulfill({ contentType:'application/javascript',body:paddleFixture([transcript]) })
     })
     await page.route('**/api/vision',route=>{cloudReads++;return route.abort()})
     await page.goto('/#/')
     const bag=page.getByRole('region',{name:'Новая пачка кофе'})
-    const [chooser]=await Promise.all([page.waitForEvent('filechooser'),bag.getByRole('button',{name:'Камера'}).click()])
+    const [chooser]=await Promise.all([page.waitForEvent('filechooser'),bag.getByRole('button',{name:process.env.VITE_BM_RECIPE_STUDY==='1'?'Добавить фото пачки':'Камера',exact:true}).click()])
     await chooser.setFiles({name:'synthetic.png',mimeType:'image/png',buffer:tinyPng})
     const photo=bag.getByRole('img',{name:'Выбранное фото пачки'})
     const url=await photo.getAttribute('src')
@@ -31,15 +33,21 @@ for (const width of [320,390]) {
     await area.press('Shift+ArrowLeft')
     await expect(bag.locator('.label-crop-selection')).toHaveAttribute('style', /width: 97\.5%/)
     await bag.getByRole('button',{name:'Прочитать выделенное'}).click()
-    await expect(bag.getByRole('status')).toContainText('Проверь заполненные поля')
+    await expect(bag.getByRole('status')).toContainText(/Проверь предложения|Не нашёл надёжных данных/)
     await expect(name).toHaveValue('')
     await expect(photo).toHaveAttribute('src',url!)
     const details=bag.locator('details').filter({has:page.getByText(/Ещё о зерне/)})
-    await expect(details.locator('summary')).toContainText('2026-10-27')
+    // The broken date heading cannot assert a date. The explicit process marker requires a separate click.
+    await expect(details.locator('summary')).not.toContainText('2026-10-27')
     await expect(bag.getByLabel('Дата обжарки',{exact:true})).toBeHidden()
     await details.locator('summary').click()
-    await expect(bag.getByLabel('Дата обжарки',{exact:true})).toHaveValue('2026-10-27')
+    await expect(bag.getByLabel('Дата обжарки',{exact:true})).toHaveValue('')
+    await expect(bag.getByRole('combobox',{name:'Обработка',exact:true})).toHaveValue('')
+    await expect(bag.getByRole('button',{name:'2026-10-27',exact:true})).toHaveCount(0)
+    await acceptPaddleSuggestions(bag,['НАТУРАЛЬНЫЙ'])
     await expect(bag.getByRole('combobox',{name:'Обработка',exact:true})).toHaveValue('natural')
+    // Explicit user entry rather than inferring the damaged date.
+    await bag.getByLabel('Дата обжарки',{exact:true}).fill('2026-10-27')
     const stored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.beans.v1')||'[]'))
     expect(await stored()).toEqual([])
     await name.scrollIntoViewIfNeeded()
@@ -69,3 +77,54 @@ for (const width of [320,390]) {
     expect(cloudReads).toBe(0)
   })
 }
+
+for (const width of [320,390]) test(`literal origin suggestions require confirmation and preserve edited fields ${width}px`, async ({page}) => {
+  await page.setViewportSize({width,height:width===320?568:844})
+  // Deterministic replay of the actual crop transcript. The real WASM engine
+  // is exercised separately against the original photos.
+  await page.route(paddleRuntimeRoute, route=>route.fulfill({
+    contentType:'application/javascript',body:paddleFixture(['ORIGEN / ORIG!\nCOLOMBIA\nTima\nWashed - Gibirinna & Serto'])
+  }))
+  await page.goto('/#/')
+  const bag=page.getByRole('region',{name:'Новая пачка кофе'})
+  const choose=bag.getByRole('button',{name:process.env.VITE_BM_RECIPE_STUDY==='1'?'Добавить фото пачки':'Галерея',exact:true})
+  const [file]=await Promise.all([page.waitForEvent('filechooser'),choose.click()])
+  await file.setFiles({name:'fixture.png',mimeType:'image/png',buffer:tinyPng})
+  await bag.getByRole('button',{name:'Прочитать на устройстве',exact:true}).click()
+  const group=bag.locator('details.compact-bag-details').filter({hasText:'Выбрать страну из текста вручную'})
+  await group.locator('summary').click()
+  const origin=bag.getByLabel('Страна или регион',{exact:true})
+  await expect(group.getByRole('button',{name:/COLOMBIA/})).toBeVisible()
+  await expect(origin).toHaveValue('')
+  await expect(bag.getByRole('region',{name:'Распознанные данные'}).getByRole('button',{name:'COLOMBIA',exact:true})).toHaveCount(0)
+  const stored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.beans.v1')||'[]'))
+  expect(await stored()).toEqual([])
+  await group.getByRole('button',{name:/COLOMBIA/}).click()
+  await expect(origin).toHaveValue('COLOMBIA')
+  await expect(origin).toBeFocused()
+  await expect(group).toHaveCount(0)
+  await origin.fill('Колумбия · Нариньо')
+  await bag.getByRole('button',{name:'Повторить на устройстве',exact:true}).click()
+  await expect(bag.locator('.compact-bag-status')).toBeVisible()
+  await expect(origin).toHaveValue('Колумбия · Нариньо')
+  await expect(group).toHaveCount(0)
+  expect(await stored()).toEqual([])
+  await bag.getByRole('button',{name:'Отмена',exact:true}).click()
+  expect(await stored()).toEqual([])
+})
+
+
+test('title-only crop cannot offer an origin from the same raw row',async({page})=>{
+  await page.route(paddleRuntimeRoute,route=>route.fulfill({contentType:'application/javascript',body:paddleFixture(['COLOMBIA'])}))
+  await page.goto('/#/')
+  const bag=page.getByRole('region',{name:'Новая пачка кофе'})
+  const [file]=await Promise.all([page.waitForEvent('filechooser'),bag.getByRole('button',{name:process.env.VITE_BM_RECIPE_STUDY==='1'?'Добавить фото пачки':'Галерея',exact:true}).click()])
+  await file.setFiles({name:'fixture.png',mimeType:'image/png',buffer:tinyPng})
+  await bag.getByRole('button',{name:'Обрезать фото',exact:true}).click()
+  await bag.getByLabel('Область обрезки фото').press('Shift+ArrowLeft')
+  await bag.getByRole('button',{name:'Прочитать строку как название',exact:true}).click()
+  await expect(bag.getByRole('status')).toContainText(/Проверь предложения|Не нашёл надёжных данных/)
+  await expect(bag.getByText('Выбрать страну из текста вручную',{exact:true})).toHaveCount(0)
+  await expect(bag.getByLabel('Страна или регион')).toHaveValue('')
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.beans.v1')||'[]'))).toEqual([])
+})

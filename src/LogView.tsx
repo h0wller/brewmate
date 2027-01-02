@@ -1,10 +1,16 @@
+import { BagEntry } from './BagEntry'
+import { hasBagUse } from './bagBackup'
 import { MixInstruction } from './water/MixInstruction'
-import { describeWater, supportsCupWater, waterSnapshot } from './water/profiles'
+import { actualCupWater } from './brewlog/actualWater'
+import { describeWater, supportsCupWater, supportsWaterPlan, waterSnapshot } from './water/profiles'
 import './logView.css'
 import { METHODS, type MethodKey } from './beans/engine'
-import { canUseJournalMutation } from './journalMutation'
+import { canUseJournalMutation, withJournalMutation } from './journalMutation'
 import { hasNoStoredExtractionRecords } from './extraction/storedHistoryReader'
-import { ManualCupMeasurement } from './extraction/ManualCupMeasurement'
+import { navigate, registerDraftExitGuard } from './useRoute'
+import { setJournalCupActivity } from './pwa/journalCupActivity'
+import { hasMeasurementDraft, subscribeMeasurementDraft } from './extraction/measurementDraftActivity'
+import { ManualCupMeasurement, type MeasurementStatus } from './extraction/ManualCupMeasurement'
 import { V60Series } from './V60Series'
 import { CupDecision, type ResumeTrial } from './CupDecision'
 import type { BeanProfile, BrewLog, Recipe } from './types'
@@ -16,9 +22,10 @@ import { fmtDate } from './brewlog/format'
 import { formatGrind } from './grinders/grind'
 import { SIZE_LABEL } from './grinders/size'
 import { fmt } from './useBrewTimer'
+import { readBrewTimerSeconds } from './brewlog/brewEvidence'
 import { coveredStepStats, stepStats } from './brewlog/curve'
 import { assessTrialOutcome, assessTrialRepeatability, assessTrialEvidenceConfidence, extraTrialChanges, findBestComparableBrew } from './beans/dialIn'
-import { Fragment, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { WATER_TDS_BAND_LABEL } from './water/tds'
 import { hasCalculatedBrewLogFinalG, hasUserReportedBrewLogField, updateBrewLogWithProvenance } from './brewlog/provenance'
 import { planValue, hasReadableSteps, repeatPlanFromLog } from './brewlog/repeatPlan'
@@ -31,12 +38,13 @@ function loggedMassLabel(log: BrewLog): string | undefined {
     : `Сохранённая масса: ${log.finalG} г (источник не подтверждён)`
 }
 
-export function LogView({ log, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, doseTrialIntent = false, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial, resumeTrial, studyObservation }: {
+export function LogView({ log, preflightRef, sourceLog, history, beans, check, pendingDeletion = false, repeatPlanAvailable = true, doseTrialIntent = false, onChange, onBack, onRepeat, onCheckGrind, onDelete, onMakeTrial, resumeTrial, studyObservation }: {
   log: BrewLog
   sourceLog?: BrewLog
   history: BrewLog[]
   beans: BeanProfile[]
   check?: GrindCheck         // последний замер помола, привязанный к этой записи
+  preflightRef?: Ref<() => string | undefined>
   pendingDeletion?: boolean
   repeatPlanAvailable?: boolean
   doseTrialIntent?: boolean
@@ -46,24 +54,95 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   onCheckGrind: () => void
   onDelete: (id: string) => boolean | Promise<boolean>
   resumeTrial?: ResumeTrial
-  studyObservation?: ReactNode
+  studyObservation?: (measurementSurface: boolean) => ReactNode
   onMakeTrial: (recipe: Recipe) => boolean | void
 }) {
   const [provenanceWarning, setProvenanceWarning] = useState('')
   const [notesDraft, setNotesDraft] = useState<string | null>(null)
+  const noteOwner = useRef({})
+  const notePending = notesDraft !== null
+  // Register before the next browser event; an empty failed note is still a draft.
+  useLayoutEffect(() => {
+    setJournalCupActivity(noteOwner.current, notePending ? 'note' : null)
+  }, [notePending])
+  useLayoutEffect(() => {
+    const owner = noteOwner.current
+    return () => setJournalCupActivity(owner, null)
+  }, [])
+  const measurementPending = useSyncExternalStore(subscribeMeasurementDraft, hasMeasurementDraft, hasMeasurementDraft)
   const [deleteWarning, setDeleteWarning] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const deleteInFlight = useRef(false)
+  const measurement = useRef<(() => MeasurementStatus) | null>(null)
+  const [blocked, setBlocked] = useState<{message: string}>()
+  const clearBlocked = useCallback(() => setBlocked(undefined), [])
+  const blockedAlert = useRef<HTMLParagraphElement>(null)
+  useLayoutEffect(() => {
+    if (blocked && !document.querySelector('dialog[open]')) blockedAlert.current?.focus()
+  }, [blocked])
+  const isDeleting = () => deleteInFlight.current
+  const readDraft = () => {
+    const status = measurement.current?.() ?? 'clean'
+    if (deleteInFlight.current) return { busy: true, message: 'Дождитесь окончания удаления чашки.' }
+    if (status === 'busy') return { busy: true, message: 'Дождитесь окончания сохранения замера.' }
+    const note = notesDraft !== null
+    if (status === 'clean' && !note) return
+    const fields = status === 'clean' ? 'заметки' : note ? 'замера и заметки' : 'замера'
+    const warning = status === 'uncertain' ? ' Сохранение замера не подтверждено. Проверьте историю чашки.' : ''
+    return { busy: false, message: 'Сначала сохраните или сбросьте черновик ' + fields + '.' + warning,
+      question: 'Выйти без сохранения черновика ' + fields + '?' + warning }
+  }
+  // Keep one warning on the cup, not stale errors on every command button.
+  const preflight = () => {
+    const draft = readDraft()
+    if (draft) setBlocked({ message: draft.message })
+    return draft?.message
+  }
+  useImperativeHandle(preflightRef, () => preflight)
+  useLayoutEffect(() => {
+    const unregister = registerDraftExitGuard('cup', () => {
+      const draft = readDraft()
+      return !draft || (!draft.busy && window.confirm(draft.question))
+    })
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!readDraft()) return
+      event.preventDefault()
+      event.returnValue = true
+    }
+    // Avoid a native leave listener on a clean cup. The live guard still
+    // rechecks the measurement status and synchronous deletion lock.
+    if (notePending || deleting || measurementPending || readDraft()) window.addEventListener('beforeunload', warn)
+    return () => {
+      unregister()
+      window.removeEventListener('beforeunload', warn)
+    }
+  })
   const safeDeletionAvailable = canUseJournalMutation() || hasNoStoredExtractionRecords()
   const deleteEntry = async () => {
     if (deleteInFlight.current || !safeDeletionAvailable) return
+    if (preflight()) return
     const name = typeof log.title === 'string' && log.title.trim() ? log.title.trim() : 'Без названия'
     if (!window.confirm(`Удалить чашку «${name}» из журнала? Это действие нельзя отменить.`)) return
+    const originHash = window.location.hash
     deleteInFlight.current = true
+    // This owner belongs to the operation, not the mounted view: deleting
+    // can remove the view before the promise and journal navigation finish.
+    const deleteOwner = {}
+    setJournalCupActivity(deleteOwner, 'deletion')
     setDeleting(true)
     setDeleteWarning(false)
-    try { if (!await onDelete(log.id)) setDeleteWarning(true) }
-    finally { deleteInFlight.current = false; setDeleting(false) }
+    let removed = false
+    try {
+      removed = await onDelete(log.id)
+      if (!removed) setDeleteWarning(true)
+    } finally {
+      deleteInFlight.current = false
+      setDeleting(false)
+      clearBlocked()
+      try {
+        if (removed && window.location.hash === originHash) navigate({ name: 'journal' }, { replace: true })
+      } finally { setJournalCupActivity(deleteOwner, null) }
+    }
   }
   const [decisionRevision, setDecisionRevision] = useState(0)
   const [repeatError, setRepeatError] = useState<string>()
@@ -99,7 +178,7 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       return false
     }
     if (!onChange(updated)) {
-      setProvenanceWarning('Изменение не сохранено. Повторите после проверки хранилища.')
+      if (!Object.hasOwn(p, 'notes')) setProvenanceWarning('Изменение не сохранено. Повторите после проверки хранилища.')
       return false
     }
     setProvenanceWarning('')
@@ -108,7 +187,11 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   // An empty string is a real draft. Retry only the note against the current
   // committed log, never a captured copy of the other fields.
   const saveNotes = (value: string) => {
-    setNotesDraft(set({ notes: value }) ? null : value)
+    if (deleteInFlight.current || pendingDeletion) return
+    clearBlocked()
+    const saved = set({ notes: value })
+    if (!saved) setJournalCupActivity(noteOwner.current, 'note')
+    setNotesDraft(saved ? null : value)
   }
   const trialAssessment = canCompareSteps && log.trial ? assessTrialOutcome(sourceLog, log) : undefined
   const trialExtraChanges = canCompareSteps && log.trial && sourceLog ? extraTrialChanges(sourceLog, log) : []
@@ -139,9 +222,18 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
 
   const pickBean = (id: string) => {
     if (id === (log.beanId ?? '')) return // keep the existing historical snapshot
-    const b = beans.find(x => x.id === id)
-    set({ beanId: b?.id, beanName: b ? (b.name || 'Без названия') : undefined,
-      beanRoastDate: typeof b?.roastDate === 'string' ? b.roastDate || undefined : undefined })
+    const apply = () => {
+      if (hasBagUse(log.id)) {
+        setProvenanceWarning('Смена зерна недоступна. Проверь историю пачек. После учёта расхода зерно чашки изменить нельзя.')
+        return
+      }
+      const b = beans.find(x => x.id === id)
+      set({ beanId: b?.id, beanName: b ? (b.name || 'Без названия') : undefined,
+        beanRoastDate: typeof b?.roastDate === 'string' ? b.roastDate || undefined : undefined })
+    }
+    // Browsers without Web Locks cannot write inventory. Keep legacy editing available there.
+    if (!canUseJournalMutation()) return apply()
+    void withJournalMutation(apply).catch(() => setProvenanceWarning('Журнал занят. Повтори выбор зерна.'))
   }
 
   /* если зерно удалили, запись всё равно показывает сохранённое имя */
@@ -161,21 +253,24 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
   })
 
   const study = typeof document !== 'undefined' && document.documentElement.dataset.recipeStudy === 'recipe32'
-  const NotesFrame = study ? 'details' : Fragment
   const guidedReceipt = !doseTrialIntent && !pendingDeletion && !unsupportedProvenanceVersion
-    && (log.method === 'v60' || log.method === 'hario-switch')
+    && (log.method === 'v60' || log.method === 'hario-switch' || log.method === 'moccamaster')
+  const measurementSurface = study && guidedReceipt && !!repeatPlan
+  const observation = studyObservation?.(measurementSurface)
   const compactTrialSource = study && doseTrialIntent && !!repeatPlan && !pendingDeletion && !unsupportedProvenanceVersion
     && !(log.rating !== undefined && reportedRating === undefined) && !(log.taste !== undefined && reportedTaste === undefined)
   const TrialSourceFrame = compactTrialSource ? 'details' : Fragment
-  const actualTimeKnown = Number.isFinite(log.durationS) && log.durationS >= 0
+  const timerRecorded = readBrewTimerSeconds(log) !== null
+  const actualTimeKnown = Number.isFinite(log.durationS) && (log.durationS > 0 || timerRecorded)
   const sharedTimeScale = study && hasPlanTime && actualTimeKnown && log.durationS > 0
     ? Math.max(planSeconds, log.durationS) : undefined
   const timeTrack = (seconds: number) => sharedTimeScale !== undefined &&
     <dd className="study-receipt-track" aria-hidden="true"><i style={{width: `${seconds / sharedTimeScale * 100}%`}} /></dd>
-  const timerReading = <div className="study-time-fact"><dt>Время по таймеру</dt><dd data-extended-time={study && actualTimeKnown && fmt(log.durationS).length > 5 ? '' : undefined}>{actualTimeKnown ? fmt(log.durationS) : '—'}</dd>{timeTrack(log.durationS)}</div>
+  const timerReading = <div className="study-time-fact"><dt>{timerRecorded ? 'Время по таймеру' : 'Время в записи (не подтверждено)'}</dt><dd data-extended-time={study && actualTimeKnown && fmt(log.durationS).length > 5 ? '' : undefined}>{actualTimeKnown ? fmt(log.durationS) : '—'}</dd>{timeTrack(log.durationS)}</div>
   const plannedTime = hasPlanTime && <div className="study-time-plan"><dt>Время по плану</dt><dd data-extended-time={study && fmt(planSeconds).length > 5 ? '' : undefined}>{fmt(planSeconds)}</dd>{timeTrack(planSeconds)}</div>
   const methodLabel = typeof log.method === 'string' ? METHODS[log.method as MethodKey]?.label ?? log.method : 'Метод неизвестен'
-  const exactIdentityTitle = study && typeof log.beanName === 'string' && log.title === `${log.beanName} · ${methodLabel}`
+  const exactIdentityTitle = study && typeof log.beanName === 'string' && typeof log.title === 'string' &&
+    log.title.replace(/^(?:Проба · )+/, '') === `${log.beanName} · ${methodLabel}`
   const ratingGroup = <>
 <div className="small" id="log-rating">Оценка</div>
         {log.rating !== undefined && reportedRating === undefined && (
@@ -196,25 +291,41 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
           ))}
         </div>
   </>
-  const optionalFeedback = <>
-        {study && <details className="study-rating" open={log.rating !== undefined && reportedRating === undefined ? true : undefined}>
-          <summary>Оценка · {reportedRating === undefined ? 'не указана' : reportedRating + '/5'}</summary>
-          {ratingGroup}
-        </details>}
-        <NotesFrame {...(study ? {className:'study-notes', ...(notesDraft !== null ? {open:true} : {})} : {})}>
-        {study && <summary>Заметка · {log.notes ? 'есть запись' : 'необязательно'}</summary>}
+  const notesFields = <>
         <label className="small" htmlFor="log-notes">Заметка о вкусе или следующей пробе</label>
         <textarea id="log-notes" rows={2} value={notesDraft ?? log.notes ?? ''} onChange={e => saveNotes(e.target.value)}
-          disabled={pendingDeletion}
+          disabled={pendingDeletion || deleting}
           placeholder="Например: прохладная чашка стала слаще" />
         {notesDraft !== null && (
           <div className="small">
             <div role="alert">Заметка не сохранена. Текст — черновик на этом экране; скопируйте его перед выходом или повторите сохранение.</div>
-            <button className="btn secondary" disabled={pendingDeletion} onClick={() => saveNotes(notesDraft)}>Повторить сохранение заметки</button>
+            <button className="btn secondary" disabled={pendingDeletion || deleting} onClick={() => saveNotes(notesDraft)}>Повторить сохранение заметки</button>
+            <button type="button" className="btn secondary" disabled={deleting} onClick={() => {
+              setNotesDraft(null)
+              clearBlocked()
+            }}>Сбросить черновик заметки</button>
           </div>
         )}
-        </NotesFrame>
   </>
+  // One secondary task: add a rating and/or note to the saved cup.
+  // Never hide a provenance warning or unsaved note behind a closed control.
+  const feedbackNeedsAttention = notesDraft !== null || (log.rating !== undefined && reportedRating === undefined)
+  const feedbackSummary = (reportedRating !== undefined ? reportedRating + '/5' : 'без оценки') + (log.notes ? ' · есть заметка' : '')
+  // Ordinary guided cups have one place to edit the saved record. Keep the
+  // fallback on damaged, deleted, explicit trial and other-method records.
+  const combinedFeedback = study && guidedReceipt && !!repeatPlan &&
+    ['v60','hario-switch','moccamaster'].includes(repeatPlan.method)
+  const optionalFeedback = study ? <details className="study-rating study-cup-feedback" open={feedbackNeedsAttention ? true : undefined}>
+    <summary>Оценка и заметка <small>{feedbackSummary}</small></summary>
+    {ratingGroup}
+    {notesFields}
+  </details> : notesFields
+  const planFacts = <dl className={hasPlanTime ? "log-view-plan with-plan-time" : "log-view-plan"} aria-label="План и время">
+      {study && timerReading}{study && plannedTime}
+      <div><dt>Кофе по плану</dt><dd>{planValue(log, 'doseG', ' г') ?? '—'}</dd></div>
+      <div><dt>Вода по плану</dt><dd>{planValue(log, 'waterG', ' г') ?? '—'}</dd></div>
+      {!study && plannedTime}{!study && timerReading}
+    </dl>
   return (
     <div className="log-view">
       <button className="back" onClick={onBack}>← Журнал</button>
@@ -230,13 +341,8 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
 
       <TrialSourceFrame {...(compactTrialSource ? {className: 'study-trial-source', ...(notesDraft !== null ? {open: true} : {})} : {})}>
       {compactTrialSource && <summary>Запись и оценка исходной чашки</summary>}
-      <dl className={hasPlanTime ? "log-view-plan with-plan-time" : "log-view-plan"} aria-label="План и время">
-        {study && timerReading}{study && plannedTime}
-        <div><dt>Кофе по плану</dt><dd>{planValue(log, 'doseG', ' г') ?? '—'}</dd></div>
-        <div><dt>Вода по плану</dt><dd>{planValue(log, 'waterG', ' г') ?? '—'}</dd></div>
-        {!study && plannedTime}{!study && timerReading}
-      </dl>
-      {!guidedReceipt && studyObservation}
+      {!guidedReceipt && planFacts}
+      {!guidedReceipt && observation}
       <section className="log-view-section" aria-labelledby="log-tasting">
         <h2 id="log-tasting">Как получилась чашка?</h2>
         {!study && !guidedReceipt && ratingGroup}
@@ -264,33 +370,44 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
       </TrialSourceFrame>
 
       {!pendingDeletion && (repeatPlan
-        ? <CupDecision doseTrialIntent={doseTrialIntent} resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
+        ? <CupDecision preflight={preflight} doseTrialIntent={doseTrialIntent} resumeTrial={resumeTrial} log={log} history={history} plan={repeatPlan} onMakeTrial={onMakeTrial}
             onDecisionChange={() => setDecisionRevision(revision => revision + 1)}
-            onSave={() => setRepeatError(onRepeat(log, repeatPlan))} />
+            onSave={(cup = log) => {
+              const selected = repeatPlanFromLog(cup)
+              if (selected) setRepeatError(onRepeat(cup, selected))
+            }}
+            feedback={combinedFeedback ? {content:<>{ratingGroup}{notesFields}</>,summary:feedbackSummary,forceOpen:feedbackNeedsAttention} : undefined} />
         : <div className="small">План записи неполный или повреждён — повтор недоступен.</div>)}
       <div role="status" className={repeatError ? 'small' : undefined}>{repeatError}</div>
-      {guidedReceipt && <section className="log-view-optional-feedback log-view-section" aria-label="Дополнительная оценка чашки">
+      {guidedReceipt && !combinedFeedback && <section className="log-view-optional-feedback log-view-section" aria-label="Дополнительная оценка чашки">
         {!study && ratingGroup}
         {optionalFeedback}
       </section>}
-      {guidedReceipt && studyObservation}
 
-      <details className="log-view-disclosure">
-        <summary>Измерения TDS и EY</summary>
-        <div className="log-view-disclosure-body">
-          <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} pendingDeletion={pendingDeletion}
-            onSaved={() => setDecisionRevision(revision => revision + 1)} />
-        </div>
-      </details>
+      {guidedReceipt && planFacts}
+
+      {blocked && <p ref={blockedAlert} role="alert" tabIndex={-1} className="small">{blocked.message}</p>}
+      {measurementSurface && observation}
+      {measurementSurface
+        ? <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} statusRef={measurement} onDraftChange={clearBlocked} isDeleting={isDeleting} pendingDeletion={pendingDeletion || deleting}
+            studySurface onSaved={() => setDecisionRevision(revision => revision + 1)} />
+        : <details className="log-view-disclosure">
+          <summary>Измерения TDS и EY</summary>
+          <div className="log-view-disclosure-body">
+            {guidedReceipt && observation}
+            <ManualCupMeasurement key={JSON.stringify([log.id, log.createdAt, log.startedAt])} cup={log} statusRef={measurement} onDraftChange={clearBlocked} isDeleting={isDeleting} pendingDeletion={pendingDeletion || deleting}
+              onSaved={() => setDecisionRevision(revision => revision + 1)} />
+          </div>
+        </details>}
 
       {log.method === 'v60' && !pendingDeletion && !doseTrialIntent &&
         <V60Series log={log} history={history} beans={beans} decisionRevision={decisionRevision} onRepeat={onRepeat} />}
-      {supportsCupWater(log.method) && waterSnapshot(log.waterPlan) && <>
+      {supportsWaterPlan(log.method) && waterSnapshot(log.waterPlan) && <>
         <p style={{ overflowWrap: 'anywhere' }}>Плановая вода · {describeWater(log.waterPlan)}</p>
         <MixInstruction water={log.waterPlan} label="Как приготовить воду по плану" />
       </>}
-      {supportsCupWater(log.method) && <p style={{ overflowWrap: 'anywhere' }}>Вода чашки · {describeWater(log.waterSnapshot)}</p>}
-      {supportsCupWater(log.method) && <MixInstruction water={log.waterSnapshot} label="Как приготовить воду чашки" />}
+      {supportsCupWater(log.method) && <p style={{ overflowWrap: 'anywhere' }}>Вода чашки · {describeWater(actualCupWater(log))}</p>}
+      {supportsCupWater(log.method) && <MixInstruction water={actualCupWater(log)} label="Как приготовить воду чашки" />}
 
       {(repeatability && !log.trial && !log.reference && relatedTrials.length > 0 ||
         comparable || log.reference || candidateProfile || canCompareSteps && log.trial) && (
@@ -434,6 +551,8 @@ export function LogView({ log, sourceLog, history, beans, check, pendingDeletion
         </details>
       )}
 
+      {!pendingDeletion && log.beanId && beanKnown &&
+        <BagEntry key={log.beanId} log={log} beanName={beans.find(b=>b.id===log.beanId)?.name || 'Зерно чашки'} />}
       <details className="log-view-disclosure">
         <summary>Детали заваривания</summary>
         <div className="log-view-disclosure-body">

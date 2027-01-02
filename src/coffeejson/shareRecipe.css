@@ -35,16 +35,28 @@
 }
 .recipe-sheet::backdrop { background: rgb(10 20 15 / .58); }
 .recipe-sheet h2 { font-size: 21px; margin: 0; }
-.recipe-sheet .header button {
-  min-width: 44px;
-  min-height: 44px;
+/* Keep the visible icon centered independently of font metrics and UA padding. */
+.recipe-sheet .recipe-sheet-close {
+  display: grid;
+  place-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  flex: 0 0 44px;
+  inline-size: 44px;
+  block-size: 44px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0;
+  margin: 0;
   color: inherit;
   background: var(--bmux-panel);
   border-radius: 50%;
-  border: none;
-  font-size: 24px;
+  border: 0;
+  line-height: 1;
   cursor: pointer;
 }
+.recipe-sheet-close svg { display: block; flex: none; }
+.recipe-sheet-close:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .recipe-sheet p { margin: 10px 0; }
 .recipe-sheet-name { text-align: left; font-weight: 600; }
 .recipe-sheet input { width: 100%; min-height: 44px; font-size: 16px; }

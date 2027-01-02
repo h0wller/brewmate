@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { blobToDataUrl, saveVisionBenchRecord, saveVisionBenchRun } from './ai/visionBenchStore'
 import type { VisionBenchRecord, VisionBenchRun } from './ai/visionBenchStore'
-import { LOCAL_BENCH_PROVIDER, localBenchScore } from './ai/localBenchScore'
+import { EMPTY_PACKAGE_LABEL } from './ai/packageLabel'
+import { stableJson } from './sync/merge'
+import { LOCAL_BENCH_PROVIDER, PADDLE_BENCH_PROVIDER, localBenchScore } from './ai/localBenchScore'
 
 type PublicProvider = { id: string; model: string; priority: number }
 type ProviderStatus = { id: string; model: string; configured: boolean }
@@ -108,15 +110,22 @@ export function VisionBenchRunner({ record, onComplete }: { record: VisionBenchR
     setIsError(false)
     setMessage('Читаю первое фото на устройстве…')
     try {
-      const [{ prepareLabelImage }, { readLabelOnDevice }, { localLabelFields }] = await Promise.all([
-        import('./ai/image'), import('./ai/localLabelOcr'), import('./ai/localLabelText'),
+      const file = new File([photo.blob], photo.name, {type: photo.type})
+      const [{inspectExperimentalImage},{scanExperimentalLabel}] = await Promise.all([
+        import('./ai/experimentalImageAdmission'),import('./ai/paddleLabelExperiment'),
       ])
-      const jpeg = await prepareLabelImage(new File([photo.blob], photo.name, { type: photo.type }))
-      const text = await readLabelOnDevice(jpeg, controller.signal)
-      if (controller.signal.aborted) throw new Error('OCR aborted')
-      const result = localLabelFields(text)
+      if(!(await inspectExperimentalImage(file)).ok||controller.signal.aborted)throw new Error('Unsupported or cancelled image')
+      const scanned=await scanExperimentalLabel(file,controller.signal)
+      if(controller.signal.aborted)throw new Error('OCR aborted')
+      // Bench scores only unique, selectable field suggestions. No reference
+      // values influence inference or conflict resolution; preserve raw evidence.
+      const result={...EMPTY_PACKAGE_LABEL}
+      for(const field of new Set(scanned.choices.map(c=>c.field))){
+        const group=scanned.choices.filter(c=>c.field===field)
+        if(group.length&&group.every(c=>c.patch&&stableJson(c.patch)===stableJson(group[0].patch)))Object.assign(result,group[0].patch)
+      }
       await saveVisionBenchRun(record, {
-        providerId: LOCAL_BENCH_PROVIDER, model: 'Tesseract · локально', photoId: photo.id, ranAt: Date.now(), result,
+        providerId: PADDLE_BENCH_PROVIDER, model: 'PaddleOCR PP-OCRv5 Cyrillic · локально', photoId: photo.id, ranAt: Date.now(), result:{...result,rawText:scanned.text},
       })
       await onComplete()
       setMessage('Локальный прогон сохранён. Фото не отправлялось.')
@@ -205,7 +214,7 @@ export function VisionBenchRunner({ record, onComplete }: { record: VisionBenchR
       {record.benchmarkRuns && record.benchmarkRuns.length > 0 && (
         <div className="benchRunList">
           {record.benchmarkRuns.map((item, index) => {
-            if (item.providerId === LOCAL_BENCH_PROVIDER) {
+            if (item.providerId === LOCAL_BENCH_PROVIDER||item.providerId===PADDLE_BENCH_PROVIDER) {
               const score = localBenchScore(record, item.result)
               return <div className="benchRun" key={item.providerId + '-' + item.photoId + '-' + index}>
                 <div><strong>Локальное OCR</strong><span>{item.model}</span></div>

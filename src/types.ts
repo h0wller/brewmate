@@ -99,7 +99,7 @@ export interface WeightSample extends WeightSampleReading {
 
 export type BrewLogProvenanceFieldV1 =
   | 'title' | 'method' | 'doseG' | 'waterG' | 'tempC' | 'grind' | 'steps'
-  | 'beanId' | 'beanName' | 'beanRoastDate' | 'waterTdsBand'
+  | 'beanId' | 'beanName' | 'beanRoastDate' | 'waterTdsBand' | 'waterSnapshot'
   | 'startedAt' | 'durationS' | 'finalG' | 'rating' | 'taste' | 'notes'
 
 export type BrewLogFieldSourceV1 =
@@ -174,7 +174,7 @@ export interface BrewLog {
   beanRoastDate?: string
   /** Snapshot of the user's selected TDS category; absent means no category was selected. */
   waterTdsBand?: WaterTdsBand
-  /** Water specified in the saved V60 or Switch plan, independent of the actual selection. */
+  /** Water specified in the saved plan, independent of the actual selection. */
   waterPlan?: import('./water/profiles').WaterSnapshot
   waterSnapshot?: import('./water/profiles').WaterSnapshot
   waterTrialTarget?: import('./water/profiles').WaterSnapshot

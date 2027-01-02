@@ -1,3 +1,4 @@
+import { calibrationField, openSection } from './grinder-helpers'
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
@@ -21,7 +22,8 @@ for(const width of [320,390]) {
       },{profileKey,recipesKey,logsKey,profile,recipes,logs})
       await page.goto('/#/grinder')
       const button=page.getByRole('button',{name:/Red Clix/})
-      const values=page.getByPlaceholder('напр. 22 клика')
+      const value=page.locator('.grinder-dial input')
+      const medium=()=>calibrationField(page,'medium')
       const name=page.getByLabel('Имя профиля кофемолки')
       const raw=()=>page.evaluate(([a,b,c])=>[localStorage.getItem(a),localStorage.getItem(b),localStorage.getItem(c)],[profileKey,recipesKey,logsKey])
       const openHistoricalTimer = async () => {
@@ -45,7 +47,9 @@ for(const width of [320,390]) {
         await expect(page).toHaveURL(/#\/brew\/old-recipe$/)
         expect(await raw()).toEqual(before)
       }
-      await expect(values.nth(3)).toHaveValue(n+' клика')
+      await medium()
+      await expect(value).toHaveValue(n+' клика')
+      await openSection(page,'tools')
       await button.click()
       // A real refusal, no destructive write, no changed mode or profile id.
       expect(await raw()).toEqual([profile,recipes,logs])
@@ -63,7 +67,8 @@ for(const width of [320,390]) {
       await page.goto('/#/grinder')
       await expect(name).toHaveValue(grinder.label)
       await page.reload()
-      await expect(values.nth(3)).toHaveValue(n+' клика')
+      await medium()
+      await expect(value).toHaveValue(n+' клика')
       await expect(name).toHaveValue(grinder.label)
       await page.goto('/#/grind')
       await expect(page.getByRole('textbox',{name:'Настройка кофемолки',exact:true})).toHaveValue(String(n))
@@ -76,8 +81,9 @@ for(const width of [320,390]) {
       expect(await raw()).toEqual([profile,recipes,logs])
       await page.goto('/#/grinder')
       // Explicit clearing of the two current fields, not an automatic reset.
-      await values.nth(2).fill('')
-      await values.nth(3).fill('')
+      await (await calibrationField(page,'medium_fine')).fill('')
+      await (await medium()).fill('')
+      await openSection(page,'tools')
       await button.click()
       let switched=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)!),profileKey)
       expect(switched.redClix).toBe(!redClix)
@@ -96,8 +102,8 @@ for(const width of [320,390]) {
       await expect(page.locator('.timer-summary')).toContainText('Кофемолка не подтверждена. Сверьте настройку перед стартом.')
       await page.goto('/#/grinder')
       await name.fill('Новый режим')
-      await page.getByRole('button',{name:'Применить имя',exact:true}).click()
-      await values.nth(3).fill('37 кликов')
+      await page.getByRole('button',{name:'Создать профиль',exact:true}).click()
+      await (await medium()).fill('37 кликов')
       await page.reload()
       switched=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)!),profileKey)
       expect(switched.grinder.profileId).toBeTruthy()

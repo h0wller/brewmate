@@ -21,12 +21,12 @@ async function openManual(page: Page) {
   return field
 }
 
-test('two actual journal writes and a cold offline V60 repeat', async ({ request }) => {
+test('two actual journal writes and a cold offline V60 repeat', async ({ request, baseURL }) => {
   test.setTimeout(60_000)
   const roots = await Promise.all(['known', 'fresh'].map(s => mkdtemp(join(tmpdir(), 'bm272-' + s))))
   const launch = (dir: string, offline = false) => chromium.launchPersistentContext(dir, {
     executablePath: process.env.BREWMATE_E2E_CHROMIUM_PATH || undefined,
-    baseURL: 'http://127.0.0.1:4173', viewport: { width: 390, height: 844 }, offline,
+    baseURL, viewport: { width: 390, height: 844 }, offline,
   })
   let context = await launch(roots[0])
   try {
@@ -51,6 +51,8 @@ test('two actual journal writes and a cold offline V60 repeat', async ({ request
     await page.getByRole('button', { name: 'Начать с V60', exact: true }).click()
     await page.getByLabel('Зерно', { exact: true }).selectOption('lot')
     await page.getByRole('combobox', { name: 'Метод', exact: true }).selectOption('v60')
+    // The production look keeps optional sections collapsed.
+    for (const more of await page.getByRole('button', { name: 'Изменить помол', exact: true }).all()) await more.click()
     await page.getByLabel('Настройка', { exact: true }).fill('24 клика')
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
     const initial = (await recipes())[0]
@@ -199,7 +201,10 @@ test('quick local decision → manual dose trial → compare → save plan offli
   await page.reload()
   await reveal(page, 'guided-stored-decision')
   await expect(button('Повторить')).toHaveAttribute('aria-pressed', 'true')
-  await page.getByText('Сравнить с исходной чашкой').press('Enter')
+  const compareNow=page.getByText(study?'Сравнение с исходной чашкой':'Сравнить с исходной чашкой')
+  if(!study && await compareNow.locator('..').getAttribute('open')===null) await compareNow.press('Enter')
+    const allCupParameters=page.getByText('Подробнее · все параметры чашек',{exact:true})
+    if (await allCupParameters.isVisible() && await allCupParameters.locator('..').getAttribute('open') === null) await allCupParameters.click()
   await expect(page.getByRole('row', { name: /Доза по плану/ }).getByRole('cell')).toHaveText(['15 г', '15.8 г'])
   await expect(page.getByRole('row', { name: /Мой выбор/ }).getByRole('cell')).toHaveText(['Доработать', 'Повторить'])
   const form = page.getByRole('form', { name: 'Сравнить экстракцию по ручным замерам' })
@@ -241,12 +246,18 @@ test('quick local decision → manual dose trial → compare → save plan offli
 test('trial checks fresh source, markers and recipe write before retaining a link', async ({ context, page, request }) => {
   await request.post('/__e2e/switch', { data: { version: 'v1' } })
   await page.goto('/#/')
+  // Settle the first installation before opening the second app tab. The
+  // auto-updating worker can reload a client during its initial activation.
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
   const source: BrewLog = {
     id: 'test-source', title: 'V60', method: 'v60', doseG: 15, waterG: 250, tempC: 94,
     steps: [{ duration: 90, pourTo: 250 }], startedAt: 10, createdAt: 10, updatedAt: 10, durationS: 90,
   }
   const other = await context.newPage()
   await other.goto('/#/')
+  await expect(other.getByRole('navigation', { name: 'Основная навигация' })).toBeVisible()
+  await expect.poll(() => other.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
   await other.evaluate(cup => localStorage.setItem('brewmate.logs.v1', JSON.stringify([cup])), source)
   await page.goto('/#/journal/test-source')
   await page.reload()
@@ -370,7 +381,10 @@ test('WebKit cold offline V60 opens the saved plan in the same profile', async (
     await page.getByRole('button', { name: 'Старт', exact: true }).click()
     await page.clock.fastForward(181_000)
     await page.getByRole('button', { name: /Записать в журнал/ }).click()
-    await page.getByText('Сравнить с исходной чашкой').click()
+    const compareNow=page.getByText(study?'Сравнение с исходной чашкой':'Сравнить с исходной чашкой')
+    if(!study && await compareNow.locator('..').getAttribute('open')===null) await compareNow.click()
+    const allCupParameters=page.getByText('Подробнее · все параметры чашек',{exact:true})
+    if (await allCupParameters.isVisible() && await allCupParameters.locator('..').getAttribute('open') === null) await allCupParameters.click()
     const [repeat, unchanged] = await logs()
     expect(await logs()).toHaveLength(2)
     expect(unchanged).toEqual(original)
@@ -463,7 +477,7 @@ test('three paused V60 trials keep separate clocks and plans across cold offline
     await page.getByPlaceholder(/Comandante, Timemore/).fill('Comandante C40')
     await button('Comandante C40').click()
     await page.getByLabel('Имя профиля кофемолки').fill('Профиль A')
-    await button('Применить имя').click()
+    await button('Создать профиль').click()
     source.grind!.grinder = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.grinder.v1')!).grinder)
     expect(source.grind!.grinder?.profileId).toBeTruthy()
     await page.evaluate(cup => {
@@ -535,7 +549,10 @@ test('three paused V60 trials keep separate clocks and plans across cold offline
     await button('Продолжить').click()
     await page.clock.fastForward(101_000)
     await page.getByRole('button', { name: /Записать в журнал/ }).click()
-    await page.getByText('Сравнить с исходной чашкой').click()
+    const compareNow=page.getByText(study?'Сравнение с исходной чашкой':'Сравнить с исходной чашкой')
+    if(!study && await compareNow.locator('..').getAttribute('open')===null) await compareNow.click()
+    const allCupParameters=page.getByText('Подробнее · все параметры чашек',{exact:true})
+    if (await allCupParameters.isVisible() && await allCupParameters.locator('..').getAttribute('open') === null) await allCupParameters.click()
     await expect(page.getByRole('list', { name: 'Что изменилось в плане' }).getByRole('listitem'))
       .toHaveText(['Помол по плану: 24 клика → 25 кликов'])
     const logs = await page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!) as BrewLog[])
@@ -708,3 +725,289 @@ for (const width of [320, 390]) test(`custom V60 from the first bag survives a c
     await context.close()
   }
 })
+
+for (const width of [320,390]) for (const method of ['v60','hario-switch'] as const) {
+  test('guided timer focus keeps action, safety and Start in view · '+method+' '+width, async ({page},info) => {
+    test.skip(process.env.VITE_BM_RECIPE_STUDY !== '1', 'Production Recipe32 timer presentation')
+    const recipe = {id:'focus-ready',title:method==='v60'?'V60':'Hario Switch',method,doseG:15,waterG:250,tempC:93,
+      steps:method==='v60'
+        ? [{duration:45,pourTo:45,note:'Блюминг'},{duration:45,pourTo:150,note:'Первое вливание'},{duration:90,pourTo:250,note:'Последнее вливание'}]
+        : [{duration:80,pourTo:250,note:'Закрой клапан. Залей воду',valve:'closed'},{duration:50,pourTo:250,note:'Открой клапан. Дождись слива',valve:'open'}],
+      createdAt:1,updatedAt:1}
+    await page.setViewportSize({width,height:width===320?568:844})
+    await page.addInitScript(recipe=>localStorage.setItem('brewmate.recipes.v1',JSON.stringify([recipe])),recipe)
+    await page.goto('/#/brew/focus-ready')
+    const start=page.getByRole('button',{name:'Старт',exact:true})
+    const action=page.locator('.guided-clock [data-enso-target]')
+    const plan=page.locator('.guided-plan-sheet')
+    await expect(start).toBeEnabled()
+    await expect(action).toBeInViewport({ratio:1})
+    await expect(page.getByRole('timer')).toBeInViewport({ratio:1})
+    const checkStart=await start.evaluate(el=>{
+      const r=el.getBoundingClientRect(),nav=document.querySelector('.tabs')?.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))&&(!nav||r.bottom<=nav.top-2)
+    })
+    expect(checkStart).toBe(true)
+    if (method==='hario-switch') {
+      await expect(page.getByRole('note',{name:'Вместимость Switch'})).toBeInViewport({ratio:.8})
+      await expect(action).toContainText('Клапан: закрой вручную')
+      await expect(page.locator('.now p.small')).toHaveText('Залей воду')
+      await expect(page.locator('.now').getByText('Клапан: закрой вручную',{exact:true})).toHaveCount(1)
+    }
+    await expect(plan).not.toHaveAttribute('open','')
+    const actor=page.locator('[data-living-enso]')
+    await expect(actor.locator('#held-pointer')).toBeVisible()
+    await expect.poll(()=>actor.locator('#held-pointer').evaluate(el=>Number(getComputedStyle(el).opacity))).toBeGreaterThan(.7)
+    await page.screenshot({path:info.outputPath(method+'-'+width+'-ready.png')})
+    await plan.locator('> summary').click()
+    await expect(plan.getByRole('region',{name:'План рецепта'})).toBeVisible()
+    await plan.locator('> summary').click()
+    await page.getByLabel('Вода для этой чашки (необязательно)').selectOption('type:filter')
+    // The value remains selectable in the secondary pre-start section;
+    // no actual water is silently inferred from the plan.
+    await page.clock.install()
+    await start.click()
+    await page.clock.fastForward((method==='v60'?46:81)*1000)
+    await expect(action).toContainText(method==='v60'?'Первое вливание':'Клапан: открой вручную')
+    if(method==='hario-switch') {
+      await expect(page.locator('.now p.small')).toHaveText('Дождись слива')
+      await expect(page.locator('.now').getByText('Клапан: открой вручную',{exact:true})).toHaveCount(1)
+    }
+    await page.screenshot({path:info.outputPath(method+'-'+width+'-next-step.png')})
+  })
+}
+
+// Production Recipe32 timer: the native live-curve disclosure must stay
+// readable on paper without readings and with simulated scale evidence.
+for (const width of [320, 390]) {
+  test('study live curve disclosure stays readable and native · ' + width, async ({ page }, info) => {
+    test.skip(!study, 'Production Recipe32 timer presentation')
+    test.setTimeout(60_000)
+    const recipe = { id: 'study-live', title: 'V60 · Live', method: 'v60', doseG: 15, waterG: 250, tempC: 93,
+      steps: [
+        { duration: 45, pourTo: 45, note: 'Предсмачивание' },
+        { duration: 45, pourTo: 150, note: 'Пролив' },
+        { duration: 90, pourTo: 250, note: 'Последний пролив' },
+      ], createdAt: 1, updatedAt: 1 }
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+    await page.addInitScript(recipe => localStorage.setItem('brewmate.recipes.v1', JSON.stringify([recipe])), recipe)
+    await page.addInitScript(() => {
+      const canonical = (short: string) => '0000' + short + '-0000-1000-8000-00805f9b34fb'
+      const characteristic = (short: string, write: boolean, notify: boolean) => Object.assign(new EventTarget(), {
+        uuid: canonical(short), properties: { write, notify }, value: new DataView(new ArrayBuffer(11)),
+        startNotifications: async () => {}, stopNotifications: async () => {}, writeValueWithResponse: async () => {},
+      })
+      let reader = characteristic('fff4', false, true)
+      const previous = reader
+      const other = characteristic('fff5', true, true)
+      const writer = characteristic('fff1', true, false)
+      const device = Object.assign(new EventTarget(), {
+        name: 'LFSmart Scale',
+        gatt: {
+          connect: async () => {},
+          disconnect: () => {},
+          getPrimaryServices: async () => [{ uuid: canonical('fff0'), getCharacteristics: async () => [reader, writer, other] }],
+        },
+      })
+      Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async () => device } })
+      Object.assign(window, { liveScaleWitness: {
+        notify(g: number, unit = 0x04, source?: string) {
+          const raw = Math.round(Math.abs(g) * 10)
+          const packet = [0xca, 0x02, 0x06, raw & 0xff, (raw >> 8) & 0xff, g < 0 ? 1 : 0, 0, 0, unit, 0]
+          const data = new Uint8Array([...packet, packet.reduce((a, b) => a ^ b)])
+          const target = source === 'previous' ? previous : source === 'other' ? other : reader
+          target.value = new DataView(data.buffer)
+          target.dispatchEvent(new Event('characteristicvaluechanged'))
+        },
+      } })
+    })
+    await page.goto('/#/brew/study-live')
+    const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+    if (await notice.isVisible()) await notice.click()
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const start = button('Старт'), pause = button('Пауза'), resume = button('Продолжить')
+    const disclosure = page.locator('details.study-live-chart')
+    const summary = disclosure.locator('> summary')
+    const chart = page.getByRole('region', { name: 'Живая кривая' })
+    await expect(start).toBeEnabled()
+    await expect(disclosure).toHaveCount(0)
+    await page.clock.install()
+    await start.click()
+    await page.clock.runFor(3000)
+    await expect(disclosure).toBeVisible()
+    await expect(summary).toHaveText('Кривая пролива · нет показаний')
+    await expect(disclosure).not.toHaveAttribute('open', '')
+
+    const clearOfNav = async (target: typeof start) => await target.evaluate(el => {
+      const r = el.getBoundingClientRect(), nav = document.querySelector('.tabs')?.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+        && (!nav || r.bottom <= nav.top - 2)
+    })
+    expect(await clearOfNav(pause)).toBe(true)
+
+    const curveStyles = () => page.evaluate(() => {
+      type Color = { r: number; g: number; b: number; a: number }
+      const parse = (css: string): Color => {
+        const m = css.match(/rgba?\(([^)]+)\)/)
+        if (!m) throw new Error('Expected an RGB color, got: ' + css)
+        const p = m[1].split(/[, /]+/).filter(Boolean).map(Number)
+        return { r: p[0], g: p[1], b: p[2], a: p[3] ?? 1 }
+      }
+      const blend = (top: Color, bottom: Color): Color => ({
+        r: top.r * top.a + bottom.r * (1 - top.a), g: top.g * top.a + bottom.g * (1 - top.a),
+        b: top.b * top.a + bottom.b * (1 - top.a), a: 1,
+      })
+      const effectiveBg = (node: Element) => {
+        const layers: Color[] = []
+        for (let n: Element | null = node; n; n = n.parentElement) {
+          const c = parse(getComputedStyle(n).backgroundColor)
+          if (c.a > 0) { layers.push(c); if (c.a >= 1) break }
+        }
+        return layers.reduceRight((base, layer) => blend(layer, base), { r: 255, g: 255, b: 255, a: 1 })
+      }
+      const luminance = (c: Color) => [c.r, c.g, c.b].map(v => v / 255)
+        .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+        .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0)
+      const ratio = (fg: Color, bg: Color) => {
+        const a = luminance(fg), b = luminance(bg)
+        return +((Math.max(a, b) + .05) / (Math.min(a, b) + .05)).toFixed(2)
+      }
+      const details = document.querySelector('.study-live-chart')!
+      const head = details.querySelector(':scope > summary')!
+      const panel = details.querySelector('.live-brew-chart')!
+      const headBg = effectiveBg(head), panelBg = effectiveBg(panel)
+      const headStyle = getComputedStyle(head), after = getComputedStyle(head, '::after')
+      const fact = panel.querySelector('.live-fact'), dot = panel.querySelector('.live-dot')
+      const heading = panel.querySelector('h2')!, legend = panel.querySelector('.live-legend')!
+      return {
+        summaryText: ratio(parse(headStyle.color), headBg),
+        marker: ratio(parse(after.backgroundImage || after.backgroundColor), headBg),
+        focus: ratio(parse(headStyle.outlineColor), headBg),
+        heading: ratio(parse(getComputedStyle(heading).color), panelBg),
+        legend: ratio(parse(getComputedStyle(legend).color), panelBg),
+        fact: fact ? ratio(parse(getComputedStyle(fact).stroke), panelBg) : null,
+        dot: dot ? ratio(parse(getComputedStyle(dot).fill), panelBg) : null,
+      }
+    })
+
+    await expect(chart).toBeHidden()
+    await expect(page.getByTestId('live-mass-fact')).toHaveCount(0)
+    await expect(page.getByTestId('live-flow-fact')).toHaveCount(0)
+    // Keyboard focus reaches the real summary and keeps a visible outline.
+    await summary.focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect(summary).toBeFocused()
+    await expect(summary).toHaveCSS('outline-style', 'solid')
+    let styles = await curveStyles()
+    expect(styles.summaryText, 'no-readings summary text contrast').toBeGreaterThanOrEqual(4.5)
+    expect(styles.marker, 'no-readings summary marker contrast').toBeGreaterThanOrEqual(4.5)
+    expect(styles.focus, 'summary focus outline contrast').toBeGreaterThanOrEqual(4.5)
+    await page.keyboard.press('Enter')
+    await expect(disclosure).toHaveAttribute('open', '')
+    await expect(chart).toBeVisible()
+    await expect(summary).toBeFocused()
+    await expect(chart).toContainText('Масса: —')
+    await expect(chart).toContainText('Изменение массы: —')
+    await expect(chart.getByTestId('live-mass-fact')).toHaveCount(0)
+    await expect(chart.getByTestId('live-flow-fact')).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect(disclosure).not.toHaveAttribute('open', '')
+    // Real pointer open/close keeps the native disclosure.
+    await summary.click()
+    await expect(disclosure).toHaveAttribute('open', '')
+    styles = await curveStyles()
+    expect(styles.heading, 'chart heading contrast').toBeGreaterThanOrEqual(4.5)
+    expect(styles.legend, 'chart legend contrast').toBeGreaterThanOrEqual(4.5)
+    await page.screenshot({ path: info.outputPath('study-live-nodata-' + width + '.png'), fullPage: true })
+    await summary.click()
+    await expect(disclosure).not.toHaveAttribute('open', '')
+
+    // Paused without readings remains honest and readable.
+    await pause.click()
+    await expect(summary).toHaveText('Кривая пролива · нет показаний')
+    expect(await clearOfNav(resume)).toBe(true)
+    styles = await curveStyles()
+    expect(styles.summaryText, 'paused no-readings summary contrast').toBeGreaterThanOrEqual(4.5)
+    await summary.click()
+    await expect(disclosure).toHaveAttribute('open', '')
+    await expect(chart).toContainText('На паузе: кривая не записывается')
+    await expect(chart.getByTestId('live-mass-fact')).toHaveCount(0)
+    await summary.click()
+
+    // Existing LFSmart protocol fixture; this is simulated transport, not BLE hardware.
+    await page.getByRole('button', { name: /Подключить весы/ }).click()
+    await expect(page.locator('.scale-inline > summary')).toContainText('нет данных')
+    await resume.click()
+    const notify = (g: number) => page.evaluate(g => {
+      (window as unknown as { liveScaleWitness: { notify(g: number): void } }).liveScaleWitness.notify(g)
+    }, g)
+    await page.clock.runFor(550)
+    await notify(5)
+    await page.clock.runFor(250)
+    await expect(disclosure).toHaveAttribute('open', '')
+    await expect(summary).toHaveText('Кривая пролива · показания весов')
+    await expect(page.locator('.now')).toContainText('Сейчас 5.0 г')
+    const scaleSummary = page.locator('.scale-inline > summary')
+    await expect(scaleSummary).toContainText('на связи')
+    await expect(scaleSummary).not.toContainText('5.0 г')
+    await expect(chart.getByTestId('live-mass-fact')).toHaveCount(1)
+    styles = await curveStyles()
+    expect(styles.fact, 'measured curve contrast').toBeGreaterThanOrEqual(3)
+    expect(styles.dot, 'single reading dot contrast').toBeGreaterThanOrEqual(3)
+    for (const g of [10, 15, 20, 25]) {
+      await page.clock.runFor(550)
+      await notify(g)
+    }
+    await page.clock.runFor(250)
+    await expect(chart.getByTestId('live-mass-fact')).toHaveAttribute('d', /L/)
+    expect(await chart.getByTestId('live-flow-fact').getAttribute('d')).toContain('L')
+    styles = await curveStyles()
+    expect(styles.summaryText, 'readings summary text contrast').toBeGreaterThanOrEqual(4.5)
+    expect(styles.fact, 'measured curve contrast').toBeGreaterThanOrEqual(3)
+    await summary.click()
+    await expect(disclosure).not.toHaveAttribute('open', '')
+    const scaleAccess = page.locator('.scale-inline')
+    await expect(scaleAccess).not.toHaveAttribute('open', '')
+    await page.evaluate(() => window.scrollTo(0, 0))
+    const inlineGeometry = await scaleAccess.evaluate(scale => {
+      const r=scale.getBoundingClientRect(), nav=document.querySelector('.tabs')?.getBoundingClientRect()
+      const primary=document.querySelector('.guided-timer-controls > .btn')?.getBoundingClientRect()
+      return !!primary && Math.abs(r.top-primary.top)<1 && r.top>=0 && r.left>=primary.right && r.height>=44
+        && (!nav || Math.max(r.bottom,primary.bottom)<=nav.top-4)
+    })
+    expect(inlineGeometry).toBe(true)
+    await scaleSummary.click()
+    await expect(scaleAccess.getByText('LFSmart Scale',{ exact: true })).toBeVisible()
+    await expect(scaleAccess.getByRole('button',{name:/Обнулить|Tare/i})).toHaveCount(1)
+    await expect(scaleAccess.getByRole('button',{name:'Обнулить',exact:true})).toBeVisible()
+    await scaleAccess.getByRole('button',{name:'Диагностика весов',exact:true}).click()
+    await expect(scaleAccess.getByRole('button',{name:/Обнулить|Tare/i})).toHaveCount(1)
+    await scaleAccess.getByRole('button',{name:'Скрыть диагностику',exact:true}).click()
+    await expect(scaleAccess.getByRole('button',{name:'Отключить весы',exact:true})).toBeVisible()
+    await scaleSummary.click()
+    await expect(scaleAccess).not.toHaveAttribute('open', '')
+    await expect(scaleSummary).toContainText('на связи')
+    await summary.click()
+    await expect(disclosure).toHaveAttribute('open', '')
+    await page.screenshot({ path: info.outputPath('study-live-readings-' + width + '.png'), fullPage: true })
+    // Pausing already ends the live receipt window: the disclosure returns to
+    // its closed, honest no-readings state and stays readable.
+    await pause.click()
+    await expect(summary).toHaveText('Кривая пролива · нет показаний')
+    await expect(disclosure).not.toHaveAttribute('open', '')
+    styles = await curveStyles()
+    expect(styles.summaryText, 'paused readings summary contrast').toBeGreaterThanOrEqual(4.5)
+    await summary.click()
+    await expect(disclosure).toHaveAttribute('open', '')
+    await expect(chart).toContainText('На паузе: кривая не записывается')
+    await summary.click()
+    await resume.click()
+    await page.clock.fastForward(200_000)
+    const save = page.getByRole('button', { name: /Записать в журнал/ })
+    await expect(save).toBeVisible()
+    await save.click()
+    await expect(page).toHaveURL(/#\/journal\//)
+    await expect(page.locator('.study-live-chart')).toHaveCount(0)
+  })
+}

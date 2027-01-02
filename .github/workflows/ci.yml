@@ -18,6 +18,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Restore pinned PaddleOCR runtime
+        uses: actions/cache@v4
+        with:
+          path: experiments/paddle-runtime-v2/dist-app
+          key: paddle-runtime-v4-${{ runner.os }}-${{ hashFiles('src/ai/paddleRuntimeManifest.json') }}
       - run: npm run lint
       - run: npm run build
       - run: npm test
@@ -31,6 +36,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Restore pinned PaddleOCR runtime
+        uses: actions/cache@v4
+        with:
+          path: experiments/paddle-runtime-v2/dist-app
+          key: paddle-runtime-v4-${{ runner.os }}-${{ hashFiles('src/ai/paddleRuntimeManifest.json') }}
       - run: npm run build
       - name: Verify the PWA E2E npm.cmd build invocation
         run: node scripts/e2e/windows-build-smoke.mjs
@@ -52,10 +62,13 @@ jobs:
           SUPABASE_ORIGIN: https://brewmate-ashen.vercel.app
         run: node supabase/tests/integration/sync_cas_supabase_preflight.mjs
 
-  browser-e2e:
+  browser-e2e-core:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
+    # Separate job results keep every core shard mandatory in browser-e2e.
+    env:
+      BM_CORE_SHARD: "1"
+    timeout-minutes: 25
+    steps: &core-browser-steps
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
@@ -64,16 +77,60 @@ jobs:
           node-version: 22
           cache: npm
       - name: Review bean glossary against target revision
+        if: env.BM_CORE_SHARD == '1'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           git cat-file -e "$BASE_SHA^{commit}" || git fetch --no-tags --depth=1 origin "$BASE_SHA"
           npm run check:glossary -- "$BASE_SHA"
       - run: npm ci
+      - name: Restore pinned PaddleOCR runtime
+        uses: actions/cache@v4
+        with:
+          path: experiments/paddle-runtime-v2/dist-app
+          key: paddle-runtime-v4-${{ runner.os }}-${{ hashFiles('src/ai/paddleRuntimeManifest.json') }}
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
       - name: Run browser lifecycle and PWA update tests
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard="$BM_CORE_SHARD/2"
+      - name: Upload browser traces and failure artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-browser-evidence-${{ env.BM_CORE_SHARD }}
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  browser-e2e-core-2:
+    runs-on: ubuntu-latest
+    env:
+      BM_CORE_SHARD: "2"
+    timeout-minutes: 25
+    steps: *core-browser-steps
+
+  browser-e2e-study:
+    runs-on: ubuntu-latest
+    # Supplemental OFF suites and deployed ON study use an independent runner.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Restore pinned PaddleOCR runtime
+        uses: actions/cache@v4
+        with:
+          path: experiments/paddle-runtime-v2/dist-app
+          key: paddle-runtime-v4-${{ runner.os }}-${{ hashFiles('src/ai/paddleRuntimeManifest.json') }}
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
       - name: Run Vision Bench atomic import browser tests
         run: npm run test:e2e:vision-bench
       - name: Run protected journal recovery browser tests
@@ -83,7 +140,7 @@ jobs:
       - name: Run guided study built PWA smoke
         env:
           VITE_BM_RECIPE_STUDY: '1'
-        run: npm run test:e2e -- e2e/guided-first.pw.ts e2e/in-cup-trial.pw.ts --output=study-test-results
+        run: npm run test:e2e -- e2e/guided-first.pw.ts e2e/paddle-variety.pw.ts e2e/qr-intake.pw.ts e2e/in-cup-trial.pw.ts e2e/brew-observation.pw.ts e2e/brew-observation-backup.pw.ts e2e/enso-timing.pw.ts e2e/enso-liked-criteria.pw.ts e2e/enso-cooling-preserve-aroma.pw.ts e2e/enso-strength-comparison.pw.ts e2e/enso-sweetness-comparison.pw.ts e2e/moccamaster-phase.pw.ts e2e/enso-moccamaster-strength-comparison.pw.ts e2e/enso-switch-strength-comparison.pw.ts e2e/switch-sweetness.pw.ts e2e/moccamaster-sweetness-memory.pw.ts e2e/enso-moccamaster-strength-save.pw.ts e2e/enso-moccamaster-strength-memory.pw.ts e2e/moccamaster-water-advice.pw.ts e2e/moccamaster-actual-water.pw.ts e2e/moccamaster-repeat-lineage.pw.ts e2e/body-strength.pw.ts e2e/body-other-methods.pw.ts e2e/enso-guided-cue.pw.ts e2e/enso-linked-review-cue.pw.ts e2e/acid-slow.pw.ts e2e/enso-dryness.pw.ts e2e/enso-dryness-save.pw.ts e2e/enso-dryness-memory.pw.ts e2e/enso-outcome-v2-mixed.pw.ts e2e/enso-strength-outcome-backup.pw.ts e2e/enso-strength-save.pw.ts e2e/enso-strength-memory.pw.ts e2e/journal-rating-filter-contrast.pw.ts e2e/recipe-editor-form.pw.ts e2e/bag-intake.pw.ts e2e/espresso-lab.pw.ts e2e/espresso-journal.pw.ts e2e/espresso-grind-memory-reader.pw.ts --output=study-test-results
       - name: Run V60 offline repeat on the study build (as deployed by Vercel)
         env:
           VITE_BM_RECIPE_STUDY: '1'
@@ -92,7 +149,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-browser-evidence
+          name: playwright-browser-study-evidence
           path: |
             test-results/
             study-test-results/
@@ -100,3 +157,18 @@ jobs:
             playwright-report/
           if-no-files-found: ignore
           retention-days: 7
+
+
+  # Preserve the existing required browser check; a partial result is not green.
+  browser-e2e:
+    name: browser-e2e
+    runs-on: ubuntu-latest
+    needs: [browser-e2e-core, browser-e2e-core-2, browser-e2e-study]
+    if: ${{ always() }}
+    steps:
+      - name: Require every browser suite to succeed
+        env:
+          CORE_RESULT: ${{ needs.browser-e2e-core.result }}
+          CORE_2_RESULT: ${{ needs.browser-e2e-core-2.result }}
+          STUDY_RESULT: ${{ needs.browser-e2e-study.result }}
+        run: test "$CORE_RESULT" = success && test "$CORE_2_RESULT" = success && test "$STUDY_RESULT" = success

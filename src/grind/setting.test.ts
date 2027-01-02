@@ -78,3 +78,20 @@ describe('unambiguous actual measurements', () => {
     expect(parseActualSetting('24,5', c40)).toBe(24.5)
   })
 })
+
+describe('physical dial bounds', () => {
+  const c3 = getGrinderScale('timemore-c3')
+  const esp = getGrinderScale('timemore-c3-esp')
+  it('does not turn a foreign or out-of-range dial reading into an actual setting', () => {
+    for (const [value, scale] of [['1-4-5', c3], ['1-13', c3], ['1-4-9', esp], ['1-10-0', esp], ['1-30', esp]] as const) {
+      expect(parseActualSetting(value, scale)).toBeNull()
+      expect(initialActualSetting(value, undefined, scale)).toEqual({setting:null,source:'none'})
+    }
+  })
+  it('retains valid readings on their own dial', () => {
+    expect(parseActualSetting('1-11', c3)).toBe(23)
+    expect(parseActualSetting('1-4-5', getGrinderScale('1zpresso-zp6'))).toBe(135)
+    expect(parseActualSetting('1-4-2', esp)).toBe(44)
+    expect(parseActualSetting('1-29', esp)).toBe(59)
+  })
+})

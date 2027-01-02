@@ -1,0 +1,207 @@
+[
+  {
+    "path": "paddleocr-js/packages/core/src/index.ts",
+    "sha": "bfa8479d167196777a9a17dc2ec6405c33effda9",
+    "size": 1368
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/models/common.ts",
+    "sha": "411bce62a0d8eac75901eafd4ac6e06fbabfc982",
+    "size": 7641
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/models/det.ts",
+    "sha": "7acf6d9a26442dda64613855eb8630d527fee7a4",
+    "size": 16449
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/models/index.ts",
+    "sha": "86d0d58bff466fa4620820990cfae9fe2822e33a",
+    "size": 510
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/models/infer.ts",
+    "sha": "7b16b9f56bb16df0672bc52a25a3ecb737a32024",
+    "size": 444
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/models/rec.ts",
+    "sha": "b85c72b3fe3777c76936e32a364384b8ba98b698",
+    "size": 9787
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/pipelines/index.ts",
+    "sha": "617b83f4ab7bc57ee077370c4d2ea2c715af8f7b",
+    "size": 209
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/pipelines/ocr/config.ts",
+    "sha": "c2c5a09724180906273c57825a92de95ea4f15e3",
+    "size": 7754
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/pipelines/ocr/core.ts",
+    "sha": "280f014764df0fb77280e6cca6098132d06f74d8",
+    "size": 10672
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/pipelines/ocr/crop.ts",
+    "sha": "97d8c0b2da7c57b523862905f7af92d7c7b37790",
+    "size": 1784
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/pipelines/ocr/default-config.ts",
+    "sha": "130c1fb50f5620db3a20a56ff4ffff0794e76313",
+    "size": 1212
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/pipelines/ocr/index.ts",
+    "sha": "10bbafa73dce2b12aefc5c72ba0c8507fb664fd1",
+    "size": 3126
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/pipelines/ocr/runtime-params.ts",
+    "sha": "d038c929616c5be5934b2cc0233a6646030ffb1f",
+    "size": 3435
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/pipelines/ocr/shared.ts",
+    "sha": "d83dd969141556ee5e6cdd3b18f8a13669b9d8ce",
+    "size": 18577
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/pipelines/ocr/worker-backed.ts",
+    "sha": "4750695e718e6690c1ef1bca66d37f8f90f7b68d",
+    "size": 5082
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/pipelines/ocr/worker-entry.ts",
+    "sha": "f92c8a7a9314f2e774483cdc0ca196c873e70956",
+    "size": 1707
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/platform/browser.ts",
+    "sha": "6a373803c27d038106ea8701aa4c182e631d99d8",
+    "size": 3677
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/platform/worker.ts",
+    "sha": "6c878819d348f7d771ed51f2553841707cfcbecd",
+    "size": 2207
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/resources/index.ts",
+    "sha": "f98d5d0bbbfb001f46116f84ce0c865935977de1",
+    "size": 478
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/resources/model-asset.ts",
+    "sha": "765cfc1d3145e811503f010d58a73696347866ff",
+    "size": 4710
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/resources/tar.ts",
+    "sha": "90946c8c87acb70bcec3c680b92c1ed7337f30cf",
+    "size": 2461
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/runtime/index.ts",
+    "sha": "6e1abe899c80d0dd4eaa1619366ba8e10d84d4d1",
+    "size": 158
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/runtime/opencv.ts",
+    "sha": "afe39c958b150aa6a66b8060bd8c289a2b1e54a9",
+    "size": 998
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/runtime/ort.ts",
+    "sha": "94125578158869caaae7fa1a137d8c35fe485421",
+    "size": 4073
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/types/clipper-lib.d.ts",
+    "sha": "cbaddee3d8d648610e874ed9ee67143e540951c3",
+    "size": 759
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/types/index.ts",
+    "sha": "89e717de33ffc4cf004a117508ffdf9fc8126b83",
+    "size": 1758
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/types/opencv.d.ts",
+    "sha": "944292b5c376926756651a6416ae66b37e8d60f7",
+    "size": 2880
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/utils/common.ts",
+    "sha": "db2cb36068270d96db630e0a559895a13055e737",
+    "size": 2008
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/viz/canvas-factory.ts",
+    "sha": "0856198ddaf8d70ffd97981a239ec1cb37946756",
+    "size": 1180
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/viz/color.ts",
+    "sha": "0db7acbbeb30eb78eb64b8eeb4068a62b2da7023",
+    "size": 487
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/viz/font.ts",
+    "sha": "58fcf3cae42a6028152f4dfbf2bf562eef4ed406",
+    "size": 554
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/viz/index.ts",
+    "sha": "bf15d8fa37122e4836e494cefb2f4a4b233b08e1",
+    "size": 351
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/viz/ocr/draw-boxes.ts",
+    "sha": "74196e09b8a5c9be8efef5e9b87e50fa899d4849",
+    "size": 1555
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/viz/ocr/draw-text.ts",
+    "sha": "9dca7521baec43d7888846faf399d8a03f21399b",
+    "size": 5142
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/viz/ocr/renderer.ts",
+    "sha": "02325ee7b9b44411e1af8f6a3abd643c0e8a2ed2",
+    "size": 2500
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/viz/ocr/side-by-side.ts",
+    "sha": "3e7b24d3c4c496b43ab498f6be3ca5e2b7b40f1a",
+    "size": 1983
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/viz/ocr/types.ts",
+    "sha": "f1ea65e669bd68722b0ce6fc0f9aec9eb784495f",
+    "size": 849
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/viz/types.ts",
+    "sha": "db451772252c0d75479985e7bc211e6a225fd07b",
+    "size": 474
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/worker/client.ts",
+    "sha": "edf13cc2b69d82721c22b04b73084685733b7545",
+    "size": 2996
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/worker/entry.ts",
+    "sha": "096c173e543d35ae09c79fc2112331834cf53b72",
+    "size": 1144
+  },
+  {
+    "path": "paddleocr-js/packages/core/src/worker/protocol.ts",
+    "sha": "fb9c7f88f3fc0e81d41c414b53acc30fc4bf3b68",
+    "size": 2426
+  }
+]

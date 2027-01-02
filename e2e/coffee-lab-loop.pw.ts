@@ -20,10 +20,10 @@ async function setUp(page: Page) {
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
   if (await button(page, 'Понятно').isVisible()) await button(page, 'Понятно').click()
   await page.goto('/#/grinder')
-  await page.getByPlaceholder('Comandante, Timemore, 1Zpresso…').fill('C3 ESP')
+  await page.getByPlaceholder('Comandante, Timemore…').fill('C3 ESP')
   await page.getByRole('button', { name: /C3 ESP/ }).first().click()
   await page.getByLabel('Имя профиля кофемолки').fill('Моя Timemore C3 ESP Pro')
-  await button(page, 'Применить имя').click()
+  await button(page, 'Создать профиль').click()
   await page.goto('/#/lab/water')
   await button(page, 'Добавить воду').click()
   await page.getByLabel('Название воды').fill(WATER)
@@ -153,7 +153,7 @@ for (const width of [320, 390]) {
     expect(all[0]).toMatchObject({ grind: { setting: '50 кликов' }, waterSnapshot: { name: WATER } })
   })
 
-  test(`a second tab cannot duplicate the trial or revive a deleted cup at ${width}px`, async ({ page, context, request }) => {
+  test(`a second tab cannot duplicate the trial or revive a deleted cup at ${width}px`, async ({ page, context, request }, info) => {
     test.setTimeout(90_000)
     await page.setViewportSize({ width, height: 844 })
     expect((await request.post('/__e2e/switch', { data: { version: 'v1' } })).ok()).toBe(true)
@@ -193,6 +193,8 @@ for (const width of [320, 390]) {
     await expect.poll(() => cups(other)).toEqual([])
     await button(page, 'Сохранить замер').click()
     await expect(page.getByRole('alert')).toContainText('изменилась или удалена')
+    await expect(page.getByRole('status').filter({ hasText: 'Исходная чашка изменилась. Обнови журнал перед пробой.' })).toBeVisible()
+    await page.screenshot({ path: info.outputPath('deleted-cup.png'), fullPage: true })
     await expect(page.getByLabel('TDS напитка, %').first()).toHaveValue('1.55')
     expect(await cups(page)).toEqual([])
     expect(await page.evaluate(() => localStorage.getItem('brewmate.extraction-records.v1'))).toBeNull()

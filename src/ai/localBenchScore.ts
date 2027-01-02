@@ -2,7 +2,8 @@ import { formatBeanElevation, parseBeanElevation } from '../beans/beanFacts'
 import { readPackageLabel } from './packageLabel'
 import type { VisionBenchRecord } from './visionBenchStore'
 
-export const LOCAL_BENCH_PROVIDER = 'local-ocr'
+export const LOCAL_BENCH_PROVIDER = 'local-ocr' // historical Tesseract results only
+export const PADDLE_BENCH_PROVIDER = 'local-paddle-v5-cyrillic'
 
 type Reference = Pick<VisionBenchRecord, 'verified' | 'coffeeName' | 'country' | 'region' | 'process' | 'variety' | 'altitude'>
 const normalize = (text: string) => text.normalize('NFKC').trim().toLocaleLowerCase('ru').replace(/ё/gu, 'е')

@@ -1,0 +1,38 @@
+{
+  "NOTICE.txt": {
+    "bytes": 410847,
+    "sha256": "a12595f3ab46192e64f71194b2373c25e23ca2b5d654dc89249aa4a78fc0f5cc"
+  },
+  "assets/ort-wasm-simd-threaded-qh98TCA_.wasm": {
+    "bytes": 14848852,
+    "sha256": "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d"
+  },
+  "assets/ort.wasm.bundle.min-AhOw6bUn.js": {
+    "bytes": 74946,
+    "sha256": "c1fd94c42975f5dc829fa35eddbdd0796c795b664563645f94fbedf958563a00"
+  },
+  "assets/worker-entry-C7wNdwwc.js": {
+    "bytes": 10468933,
+    "sha256": "c18bc189dbbdc9a3894fd59b990bf7b1047538df9461472014c0ed194a2efa04"
+  },
+  "models/PP-OCRv5_mobile_det_onnx.tar": {
+    "bytes": 4833280,
+    "sha256": "19f5849b85be383596d64fdf6e138e4047c78512f3d9df8a887dce6358076c3f"
+  },
+  "models/cyrillic_PP-OCRv5_mobile_rec_onnx.tar": {
+    "bytes": 8058880,
+    "sha256": "9acf878e3e29b2b9058a32dc7eda7a16f274075fcca478b5299b902a5a31e5c3"
+  },
+  "runtime.js": {
+    "bytes": 158678,
+    "sha256": "80759aee275d26627c953fc6e72969cfa5b3150c51b4b0f4b65510a4da04ed1f"
+  },
+  "wasm/ort-wasm-simd-threaded.mjs": {
+    "bytes": 24738,
+    "sha256": "30ed0b5cd1182ede931fea448afb567d4dc705ec957af09f108a2be5f770dac3"
+  },
+  "wasm/ort-wasm-simd-threaded.wasm": {
+    "bytes": 14848852,
+    "sha256": "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d"
+  }
+}

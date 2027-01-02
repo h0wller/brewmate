@@ -1,3 +1,6 @@
+import {methodSteps} from '../src/beans/engine'
+import type {Recipe} from '../src/types'
+import { calibrationField, openSection } from './grinder-helpers'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { createBrewLogProvenance, updateBrewLogWithProvenance } from '../src/brewlog/provenance'
@@ -291,10 +294,11 @@ test('V60 profile change on the same grinder model never copies calibrated click
   await page.getByPlaceholder(/Comandante, Timemore/).fill('Comandante C40')
   await page.getByRole('button', { name: 'Comandante C40', exact: true }).click()
   const profile = page.getByLabel('Имя профиля кофемолки')
-  const setting = page.getByPlaceholder('напр. 22 клика').first()
+  const setting = page.locator('.grinder-dial input')
   await profile.fill('Профиль A')
   const apply = page.getByRole('button', { name: 'Применить имя', exact: true })
-  await apply.click()
+  await page.getByRole('button', { name: 'Создать профиль', exact: true }).click()
+  await openSection(page, 'rename')
   const identity = () => page.evaluate(() => JSON.parse(localStorage.getItem('brewmate.grinder.v1')!).grinder.profileId)
   const original = await identity()
   expect(original).toBeTruthy()
@@ -317,10 +321,12 @@ test('V60 profile change on the same grinder model never copies calibrated click
   await page.reload()
   await expect(profile).toHaveValue('Профиль B')
   expect(await identity()).not.toBe(original)
+  await openSection(page, 'rename')
   await profile.fill('Профиль A')
   await apply.click()
   expect(await identity()).not.toBe(original)
   await expect(setting).toHaveValue('')
+  await openSection(page, 'tools')
   await page.getByRole('button', { name: /Red Clix/ }).click()
   await expect(profile).toHaveValue('Comandante C40')
 })
@@ -336,7 +342,7 @@ test('reusing a profile name cannot unlock clicks from the earlier grinder', asy
   await page.getByPlaceholder(/Comandante, Timemore/).fill('Comandante C40')
   await button('Comandante C40').click()
   await profile.fill('Дом')
-  await button('Применить имя').click()
+  await button('Создать профиль').click()
   const cup = await page.evaluate(async () => {
     await navigator.serviceWorker.ready
     const {grinder} = JSON.parse(localStorage.getItem('brewmate.grinder.v1')!)
@@ -367,6 +373,7 @@ test('reusing a profile name cannot unlock clicks from the earlier grinder', asy
   await expect(resume).toBeVisible()
   for (const name of ['Офис','Дом']) {
     await page.goto('/#/grinder')
+    await openSection(page, 'rename')
     await profile.fill(name)
     await button('Применить имя').click()
     await page.reload()
@@ -565,6 +572,7 @@ test.describe('grinder name draft', () => {
     }, { key, raw, recipeRaw, historyRaw })
     await page.goto('/#/grinder')
     await expect(input(page)).toHaveValue('Дом')
+    await openSection(page, 'rename')
     await page.evaluate(key => {
       const set = Storage.prototype.setItem
       const uuid = crypto.randomUUID.bind(crypto)
@@ -657,7 +665,7 @@ test.describe('grinder name draft', () => {
       let confirms = 0
       page.on('dialog', async d => { confirms++; await d.accept() })
       await input(page).fill('Офис')
-      const setting = page.locator('.attrRow').filter({ hasText: /^мелкий/ }).getByRole('textbox')
+      const setting = await calibrationField(page, 'fine')
       await setting.fill('21 клик')
       const changed = await stored(page)
       expect(JSON.parse(changed!).calibration.fine).toBe('21 клик')
@@ -678,7 +686,7 @@ test.describe('grinder name draft', () => {
       await setup(page, width)
       let confirms = 0
       page.on('dialog', async d => { confirms++; await d.accept() })
-      const setting = page.locator('.attrRow').filter({ hasText: /^мелкий/ }).getByRole('textbox')
+      const setting = await calibrationField(page, 'fine')
       await setting.fill(' 21 клика ')
       expect(JSON.parse((await stored(page))!).calibration.fine).toBe(' 21 клика ')
       await input(page).fill('Офис')
@@ -805,3 +813,18 @@ for (const width of [320, 390]) for (const colorScheme of ['light','dark'] as co
     expect(await raw()).toEqual(edited)
   })
 }
+
+for(const mode of ['standard','manual-prewet'] as const) for(const editDose of [false,true]) test(`Moccamaster independent water edit preserves dose and phase ${mode} · dose edit ${editDose}`,async({page},info)=>{
+ const plan:Recipe={id:'machine-water',title:'Moccamaster QA',method:'moccamaster',doseG:55,waterG:919,tempC:94,createdAt:1,steps:methodSteps('moccamaster',55,919,{bloom:35,moccamasterMode:mode})}
+ await page.setViewportSize({width:390,height:844});await page.addInitScript(plan=>{if(!localStorage.getItem('brewmate.recipes.v1'))localStorage.setItem('brewmate.recipes.v1',JSON.stringify([plan]))},plan)
+ await page.goto('/#/brew/machine-water/edit');const water=page.getByRole('textbox',{name:'Вода, г',exact:true});const dose=page.getByRole('textbox',{name:'Кофе, г',exact:true});const save=page.getByRole('button',{name:'Сохранить',exact:true});const stored=()=>page.evaluate(()=>localStorage.getItem('brewmate.recipes.v1'))
+ const before=await stored();await page.getByRole('button',{name:/связаны/}).click();await water.fill(mode==='manual-prewet'?'100':'0');await save.click();await expect(page.getByText('Проверь объём воды и шаги Moccamaster.',{exact:false})).toBeVisible();expect(await stored()).toBe(before);if(editDose){await dose.fill('56');expect(await stored()).toBe(before);const lock=page.getByRole('button',{name:/независим/});await lock.click();await expect(lock).toHaveAttribute('aria-pressed','false');await expect(page.getByText('Сначала исправь объём воды Moccamaster.',{exact:true})).toBeVisible()}await water.fill('1000');await expect(water).toHaveValue('1000');await expect(dose).toHaveValue(editDose?'56':'55');expect(await stored()).toBe(before)
+ await save.click();await expect(page).toHaveURL(/#\/recipes$/);const [row]=JSON.parse((await stored())!);console.log(JSON.stringify({mode,savedDose:row.doseG,savedWater:row.waterG,targets:row.steps.map((s:{pourTo:number})=>s.pourTo),original:plan.steps.map(s=>s.pourTo)}));await page.getByText(plan.title,{exact:true}).click();await page.screenshot({path:info.outputPath('timer.png'),fullPage:true});await expect(page.getByRole('timer')).toHaveText('0:00');
+ expect(row.doseG).toBe(editDose?56:55);expect(row.waterG).toBe(1000);expect(row.steps).toEqual(methodSteps('moccamaster',55,1000,{bloom:35,moccamasterMode:mode}));expect(row.tempC).toBe(94)
+})
+
+for(const width of [320,390]) test('Moccamaster automatic heating on new recipe offer '+width,async({page})=>{
+ await page.setViewportSize({width,height:844});await page.goto('/#/brew/new');const button=(name:string)=>page.getByRole('button',{name,exact:true});if(await button('Понятно').isVisible())await button('Понятно').click()
+ const method=page.getByRole('combobox',{name:'Метод',exact:true});await method.selectOption('moccamaster');const offer=page.locator('.recipe-offer');await expect(offer).toContainText('автонагрев');await expect(offer).not.toContainText('°C');await expect(offer).toContainText('плановый ориентир температуры');await button('Взять настройки').click();await expect(page.getByLabel('Температура, °C',{exact:true})).toHaveValue('94');expect(await page.evaluate(()=>localStorage.getItem('brewmate.recipes.v1'))).toBeNull()
+ await method.selectOption('v60');await expect(offer).toContainText('°C');await expect(offer).not.toContainText('автонагрев')
+})

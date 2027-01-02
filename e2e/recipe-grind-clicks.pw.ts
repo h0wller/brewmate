@@ -1,3 +1,4 @@
+import { openSection } from './grinder-helpers'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { methodSteps } from '../src/beans/engine'
 import type { BrewLog, Grind, GrinderProfile, Recipe } from '../src/types'
@@ -121,6 +122,8 @@ for (const width of [320, 390]) {
     const offer = page.locator('.recipe-offer')
     await expect(offer).toContainText('В профиле нет настройки для этой крупности')
     await button(page, 'Взять настройки').click()
+    // The production look keeps optional sections collapsed.
+    for (const more of await page.getByRole('button', { name: 'Изменить помол', exact: true }).all()) await more.click()
     await expect(page.getByLabel('Настройка', { exact: true })).toHaveValue('')
     await page.getByLabel('Настройка', { exact: true }).fill('22 клика')
     await page.getByLabel('Название', { exact: true }).fill('Switch вручную')
@@ -519,6 +522,8 @@ for (const width of [320, 390]) {
       await current.clock.install()
       await button(current, 'Старт').click()
       await current.clock.fastForward((initial.steps.reduce((sum, step) => sum + step.duration, 0) + 1) * 1000)
+      await expect(button(current, '📓 Записать в журнал')).toHaveCount(0)
+      await button(current, 'Завершить заваривание').click()
       await button(current, '📓 Записать в журнал').click()
       await expect(current).toHaveURL(/#\/journal\/[^/]+$/)
       const records = () => current.evaluate(() => JSON.parse(localStorage.getItem('brewmate.logs.v1')!) as BrewLog[])
@@ -598,7 +603,8 @@ for (const width of [320, 390]) {
     await dismiss(page)
     const raw = () => page.evaluate(() => [localStorage.getItem('brewmate.grinder.v1'), localStorage.getItem('brewmate.recipes.v1')])
     const before = await raw()
-    await page.getByPlaceholder('Comandante, Timemore, 1Zpresso…').fill('Comandante C40')
+    await openSection(page, 'catalog')
+    await page.getByPlaceholder('Comandante, Timemore…').fill('Comandante C40')
     await button(page, 'Comandante C40').click()
     expect(await raw()).toEqual(before)
     await openTimer(page, saved.id)
@@ -606,6 +612,7 @@ for (const width of [320, 390]) {
     await page.goto('/#/grinder')
     const name = page.getByPlaceholder('Например, домашняя C40')
     page.on('dialog', d => d.accept())
+    await openSection(page, 'rename')
     await name.fill('Дача')
     expect(await raw()).toEqual(before)
     await button(page, 'Применить имя').click()
@@ -627,6 +634,10 @@ for(const width of [320,390]) test('RecipeEditor keeps personal UUID separate fr
   const context=page.locator('details.study-context')
   await expect(page.locator('.study-context')).toBeAttached()
   if(await context.count() && !await context.evaluate(el=>(el as HTMLDetailsElement).open)) await context.locator('summary').click()
+  // The production look keeps optional sections collapsed.
+  for (const more of await page.getByRole('button', { name: 'Изменить воду', exact: true }).all()) await more.click()
+  // The production look keeps optional sections collapsed.
+  for (const more of await page.getByRole('button', { name: 'Изменить помол', exact: true }).all()) await more.click()
   await page.screenshot({path:info.outputPath('editor-start.png')})
   const button=(name:string)=>page.getByRole('button',{name,exact:true})
   const setting=page.getByLabel('Настройка',{exact:true})

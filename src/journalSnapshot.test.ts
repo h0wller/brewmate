@@ -1,9 +1,19 @@
 import { afterEach,expect,it,vi } from 'vitest'
 import { appliedBaselineChanged,captureJournalSnapshot,prepareFreshBackup } from './journalSnapshot'
 import { emptyData } from './sync/merge'
+import { parseBackupJson } from './backup'
 const cup={id:'a',title:'A',method:'v60',doseG:15,waterG:250,tempC:93,steps:[],startedAt:1,createdAt:1,durationS:120}
 const logKey='brewmate.logs.v1'
-function seeded(data:Record<string,string>) { const store=new Map(Object.entries(data));vi.stubGlobal('localStorage',{getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v)});return store }
+function seeded(data:Record<string,string>) {
+  const store=new Map(Object.entries(data))
+  vi.stubGlobal('localStorage',{
+    get length(){return store.size},
+    key:(index:number)=>[...store.keys()][index]??null,
+    getItem:(k:string)=>store.get(k)??null,
+    setItem:(k:string,v:string)=>store.set(k,v),
+  })
+  return store
+}
 afterEach(()=>vi.unstubAllGlobals())
 it('reads current sections and detects all later changes before local apply',()=>{const store=seeded({[logKey]:JSON.stringify([cup])});const snap=captureJournalSnapshot(()=>{});expect(snap.data.logs).toEqual([cup]);expect(appliedBaselineChanged(snap.baseline)).toBe(false);store.set(logKey,JSON.stringify([cup,{...cup,id:'b'}]));expect(appliedBaselineChanged(snap.baseline)).toBe(true)})
 it.each(['brewmate.cupping.v1','brewmate.grindchecks.v1','brewmate.photo-grind-profiles.v1','brewmate.dial-in-profiles.v1','brewmate.recipes.v1'])('fails closed for unreadable %s rather than exporting empty data',key=>{const store=seeded({[key]:'{bad'});expect(()=>captureJournalSnapshot(()=>{})).toThrow();expect(()=>prepareFreshBackup(emptyData(),{calibration:{}})).toThrow();expect(store.get(key)).toBe('{bad')})
@@ -80,4 +90,37 @@ it('emergency export retains any non-applied extraction recovery evidence alongs
   localStorage.getItem=(k:string)=>{if(k===logKey)throw new Error('journal inaccessible');return get(k)}
   const file=prepareFreshBackup({...emptyData(),logs:[cup]},{calibration:{}})
   const payload=JSON.parse(file.text);expect(file.recovery).toBe(false);expect(file.filename).toMatch(/brewmate-measurements-.*\.json$/);expect(file.notice).toContain('полнота копии не подтверждена');expect(file.notice).toContain('Обычный импорт этой копии недоступен');expect(file.notice).toContain('концентраты не включены');expect(payload.data.logs).toHaveLength(1);expect(payload.data.rawExtractionRecordsRecovery).toBe(extractionRaw);expect(payload.data).not.toHaveProperty('waterConcentrates');expect(store.get(extractionKey)).toBe(extractionRaw);expect(store.get(bottleKey)).toBe(legacyRaw)
+})
+
+it.each(['unknown length','missing enumerated key'])('refuses a full backup on %s and keeps the explicitly incomplete memory cup',problem=>{
+  const observationKey='brewmate.observation.v2.legacy'
+  const raw=' {"version":2,"future":1e400} '
+  const store=seeded({[logKey]:JSON.stringify([cup]),[observationKey]:raw})
+  const before=[...store]
+  if(problem==='unknown length')Object.defineProperty(localStorage,'length',{value:undefined})
+  else localStorage.key=()=>null
+  expect(()=>prepareFreshBackup(emptyData(),{calibration:{}})).toThrow(/Наблюдения Enso или журнал изменились/)
+  const emergency=prepareFreshBackup({...emptyData(),logs:[cup]},{calibration:{}},true)
+  expect(emergency.recovery).toBe(false)
+  expect(emergency.filename).toMatch(/^brewmate-memory-/)
+  expect(emergency.notice).toContain('Копия из памяти')
+  expect(emergency.notice).toContain('Копия неполная: исходные байты наблюдений Enso прочитать не удалось')
+  const payload=JSON.parse(emergency.text)
+  expect(payload.logs).toEqual([cup])
+  expect(payload).not.toHaveProperty('brewObservations')
+  expect([...store]).toEqual(before)
+})
+
+it('fresh backup with complete enumeration preserves unknown observation bytes rather than omitting them',()=>{
+  const observationKey='brewmate.observation.v2.legacy'
+  const raw=' {"version":2,"future":1e400} '
+  const store=seeded({[logKey]:JSON.stringify([cup]),[observationKey]:raw})
+  const before=[...store]
+  const file=prepareFreshBackup(emptyData(),{calibration:{}})
+  expect(JSON.parse(file.text)).toMatchObject({app:'brewmate-measurements-backup',version:2,data:{
+    logs:[cup],brewObservations:{version:1,active:[],archived:[],recovery:[{key:observationKey,raw}]},
+  }})
+  expect(file.notice).toContain('Обычный импорт недоступен')
+  expect(()=>parseBackupJson(file.text)).toThrow(/ручного восстановления/)
+  expect([...store]).toEqual(before)
 })

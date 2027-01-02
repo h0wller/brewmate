@@ -1,3 +1,4 @@
+import { methodSteps } from '../src/beans/engine'
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -277,4 +278,268 @@ test('cancelled system share, clipboard and failed save are recoverable', async 
     await other.getByRole('button', { name: 'Сохранить себе' }).click()
     await expect(other.getByRole('link', { name: 'Открыть рецепт' })).toBeVisible()
   } finally { await other.close() }
+})
+
+for (const width of [320,390]) for (const [mode,doseG,waterG] of [['standard',75,1250],['manual-prewet',60,1000]] as const) {
+  test(`Moccamaster shared public actions survive save, offline launch and journal · ${mode} · ${width}px`, async ({ page,browser,baseURL },info) => {
+    const viewport={width,height:844}
+    await page.setViewportSize(viewport)
+    const steps=methodSteps('moccamaster',doseG,waterG,{bloom:35,moccamasterMode:mode})
+    const original={id:'private-rec',title:'Moccamaster shared plan',method:'moccamaster',doseG,waterG,tempC:94,steps,createdAt:1,grind:{setting:'private grind'},note:'private note'}
+    await page.addInitScript(recipe=>{
+      localStorage.setItem('brewmate.recipes.v1',JSON.stringify([recipe]))
+      Object.defineProperty(navigator,'share',{value:undefined})
+      Object.defineProperty(navigator,'clipboard',{value:undefined})
+    },original)
+    await page.goto('/#/recipes')
+    await page.getByRole('button',{name:'Поделиться',exact:true}).click()
+    await expect(page.getByRole('img',{name:'QR-код рецепта'})).toBeVisible()
+    await page.getByRole('button',{name:'Скопировать ссылку'}).click()
+    const url=await page.getByLabel('Ссылка на рецепт').inputValue()
+    const receiver=await browser.newContext({baseURL,viewport})
+    try {
+      const other=await receiver.newPage()
+      const shot=async(name:string)=>{
+        expect(await other.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+        await other.screenshot({path:info.outputPath(name+'.png')})
+      }
+      await other.goto(url)
+      const list=other.getByRole('list',{name:'Шаги заваривания'})
+      await expect(list.getByText('Промой бумажный фильтр',{exact:false})).toBeVisible()
+      await expect(list.getByText('Запусти Moccamaster',{exact:false})).toBeVisible()
+      await expect(list).not.toContainText('private')
+      await shot('received')
+      await other.getByRole('button',{name:'Сохранить себе'}).click()
+      await expect(other.getByText('Можно открыть без интернета.')).toBeVisible({timeout:15000})
+      const read=()=>other.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')||'[]'))
+      const stored=await read()
+      expect(stored).toHaveLength(1)
+      expect(stored[0].steps).toEqual(steps)
+      expect(stored[0]).not.toHaveProperty('grind')
+      expect(JSON.stringify(stored[0])).not.toContain('private')
+      await receiver.setOffline(true)
+      await other.getByRole('link',{name:'Открыть рецепт'}).click()
+      await other.reload()
+      await expect(other.getByRole('button',{name:'Старт',exact:true})).toBeEnabled()
+      await other.clock.install()
+      await other.getByRole('button',{name:'Старт',exact:true}).click()
+      await expect(other.getByText('Подготовь фильтр и кофе',{exact:true})).toBeVisible()
+      await expect(other.getByText('Только таймер:',{exact:false})).toHaveCount(0)
+      await shot('prep')
+      await other.clock.fastForward(31000)
+      if(mode==='manual-prewet'){
+        await expect(other.getByText('Предсмочи кофе вручную',{exact:true})).toBeVisible()
+        await shot('prewet')
+        await other.clock.fastForward(35000)
+      }
+      await expect(other.getByText('Налей воду в резервуар',{exact:true})).toBeVisible()
+      await expect(other.getByText('В резервуар · '+(mode==='standard'?1250:850)+' г воды',{exact:false})).toBeVisible()
+      await shot('reservoir')
+      await other.clock.fastForward(30000)
+      await expect(other.getByText('Включи Moccamaster',{exact:true})).toBeVisible()
+      await shot('machine-start')
+      await other.getByRole('button',{name:'Завершить заваривание',exact:true}).click()
+      await other.getByRole('button',{name:'📓 Записать в журнал',exact:true}).click()
+      await expect(other).toHaveURL(/#\/journal\/[^/]+$/)
+      const logs=()=>other.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.logs.v1')||'[]'))
+      expect(await logs()).toHaveLength(1)
+      expect((await logs())[0].steps).toEqual(steps)
+      expect((await logs())[0]).not.toHaveProperty('grind')
+      await other.reload()
+      expect((await logs())[0].steps).toEqual(steps)
+      await shot('journal')
+      const repeatMark=other.getByRole('button',{name:'Повторить',exact:true})
+      if(!await repeatMark.isVisible())await other.locator('summary').filter({hasText:'Дополнить запись'}).click()
+      await repeatMark.click()
+      await other.getByRole('button',{name:'Сохранить удачный план',exact:true}).click()
+      await expect(other.getByRole('button',{name:'Старт',exact:true})).toBeEnabled()
+      const repeated=(await read()).find((r:{id:string})=>r.id!==stored[0].id)
+      expect(repeated.steps).toEqual(steps)
+      expect(repeated).not.toHaveProperty('grind')
+      expect(await logs()).toHaveLength(1)
+      await other.getByRole('button',{name:'Старт',exact:true}).click()
+      await expect(other.getByText('Подготовь фильтр и кофе',{exact:true})).toBeVisible()
+      await shot('repeat')
+    } finally {await receiver.close()}
+  })
+}
+
+for(const width of [320,390]) test(`Moccamaster shared coffee grinder stays an explicit personal choice · ${width}px`,async({page,browser,baseURL},info)=>{
+  const viewport={width,height:844}
+  await page.setViewportSize(viewport)
+  const plan={id:'private',title:'Moccamaster grinder choice',method:'moccamaster',doseG:75,waterG:1250,tempC:94,createdAt:1,
+    steps:methodSteps('moccamaster',75,1250,{bloom:35,moccamasterMode:'standard'}),grind:{setting:'author-only'}}
+  await page.addInitScript(recipe=>{
+    localStorage.setItem('brewmate.recipes.v1',JSON.stringify([recipe]))
+    Object.defineProperty(navigator,'share',{value:undefined})
+    Object.defineProperty(navigator,'clipboard',{value:undefined})
+  },plan)
+  await page.goto('/#/recipes')
+  await page.getByRole('button',{name:'Поделиться',exact:true}).click()
+  await page.getByRole('button',{name:'Скопировать ссылку',exact:true}).click()
+  const url=await page.getByLabel('Ссылка на рецепт').inputValue()
+  const receiver=await browser.newContext({baseURL,viewport})
+  try{
+    const active={grinder:{id:'timemore-c3',label:'Домашняя Timemore',profileId:'01234567-1234-4321-8123-456789abcdef'},calibration:{medium:'18 кликов'}}
+    await receiver.addInitScript(profile=>{if(!localStorage.getItem('brewmate.grinder.v1'))localStorage.setItem('brewmate.grinder.v1',JSON.stringify(profile))},active)
+    const other=await receiver.newPage()
+    const button=(name:string)=>other.getByRole('button',{name,exact:true})
+    const read=()=>other.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')||'[]'))
+    const savedProfile=()=>other.evaluate(()=>localStorage.getItem('brewmate.grinder.v1'))
+    const shot=async(name:string)=>{
+      expect(await other.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      await other.screenshot({path:info.outputPath(name+'.png')})
+    }
+    await other.goto(url)
+    await button('Сохранить себе').click()
+    await expect(other.getByRole('link',{name:'Зерно и кофемолка'})).toBeVisible()
+    const before=await savedProfile()
+    expect((await read())[0]).not.toHaveProperty('grind')
+    await other.getByRole('link',{name:'Открыть рецепт'}).click()
+    const summary=other.locator('.timer-summary')
+    await expect(summary).toContainText('Помол можно указать перед стартом.')
+    await expect(summary).not.toContainText('Timemore')
+    await expect(button('Старт')).toBeEnabled()
+    await button('Зерно и кофемолка').click()
+    await expect(other.getByRole('heading',{name:'Зерно и кофемолка'})).toBeVisible()
+    await other.getByLabel('Название',{exact:true}).fill('Moccamaster renamed')
+    await button('Сохранить и открыть').click()
+    await expect(button('Старт')).toBeEnabled()
+    expect((await read())[0]).not.toHaveProperty('grind')
+    expect(await savedProfile()).toBe(before)
+    await button('Зерно и кофемолка').click()
+    await button('Выбрать кофемолку').click()
+    await other.getByLabel('Модель для рецепта').fill('Drogheria')
+    await button('Eureka Drogheria MCD4').click()
+    const setting=other.getByLabel('Настройка',{exact:true})
+    await expect(setting).toHaveValue('')
+    await expect(setting).toHaveAttribute('placeholder','Деления шкалы')
+    await setting.fill('6.1')
+    await shot('explicit-drogheria')
+    await button('Сохранить и открыть').click()
+    await expect(button('Старт')).toBeEnabled()
+    const local=(await read())[0]
+    expect(local.grind).toMatchObject({grinder:{id:'eureka-drogheria'},setting:'6.1'})
+    expect(local.grind.grinder).not.toHaveProperty('profileId')
+    await expect(summary).toContainText('Eureka Drogheria MCD4 · 6.1')
+    await expect(summary).not.toContainText('Timemore')
+    await expect(summary).not.toContainText('Помол можно указать перед стартом.')
+    expect(await savedProfile()).toBe(before)
+    await other.evaluate(()=>navigator.serviceWorker.ready.then(()=>undefined))
+    await receiver.setOffline(true)
+    await other.reload()
+    await expect(button('Старт')).toBeEnabled()
+    await expect(summary).toContainText('Eureka Drogheria MCD4 · 6.1')
+    await other.clock.install()
+    await button('Старт').click()
+    await other.clock.fastForward(61000)
+    await button('Завершить заваривание').click()
+    await button('📓 Записать в журнал').click()
+    await expect(other).toHaveURL(/#\/journal\/[^/]+$/)
+    const logs=()=>other.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.logs.v1')||'[]'))
+    expect((await logs())[0].grind).toEqual(local.grind)
+    const mark=button('Повторить')
+    if(!await mark.isVisible())await other.locator('summary').filter({hasText:'Дополнить запись'}).click()
+    await mark.click()
+    await button('Сохранить удачный план').click()
+    await expect(button('Старт')).toBeEnabled()
+    await expect(summary).toContainText('Eureka Drogheria MCD4 · 6.1')
+    const repeat=(await read()).find((r:{id:string})=>r.id!==local.id)
+    expect(repeat.grind).toEqual(local.grind)
+    expect(await savedProfile()).toBe(before)
+    await shot('repeat-own-grinder')
+  }finally{await receiver.close()}
+})
+
+test('editing a saved Moccamaster plan never invents the active grinder',async({page})=>{
+  await page.setViewportSize({width:390,height:844})
+  const base={id:'repeat-no-grind',title:'Repeat without grinder',method:'moccamaster',doseG:75,waterG:1250,tempC:94,createdAt:1,
+    steps:methodSteps('moccamaster',75,1250,{bloom:35,moccamasterMode:'standard'})}
+  const profile={grinder:{id:'timemore-c3',label:'Домашняя Timemore',profileId:'01234567-1234-4321-8123-456789abcdef'},calibration:{medium:'18 кликов'}}
+  await page.addInitScript(({base,profile})=>{
+    if(!localStorage.getItem('brewmate.recipes.v1'))localStorage.setItem('brewmate.recipes.v1',JSON.stringify([base,{...base,id:'unknown-grinder',grind:{setting:'6.1'}}]))
+    if(!localStorage.getItem('brewmate.grinder.v1'))localStorage.setItem('brewmate.grinder.v1',JSON.stringify(profile))
+  },{base,profile})
+  const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')||'[]'))
+  for (const id of ['repeat-no-grind','unknown-grinder']){
+    await page.goto('/#/brew/'+id+'/edit')
+    await page.getByLabel('Название',{exact:true}).fill('Renamed '+id)
+    const notice=page.getByRole('button',{name:'Понятно',exact:true});if(await notice.isVisible())await notice.click()
+    await page.getByRole('button',{name:'Сохранить',exact:true}).click()
+    await expect.poll(async()=> (await read()).find((x:{id:string})=>x.id===id)?.title).toBe('Renamed '+id)
+    expect((await read()).find((x:{id:string})=>x.id===id)?.grind).toEqual(id==='repeat-no-grind'?undefined:{setting:'6.1'})
+    expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.grinder.v1')!))).toEqual(profile)
+  }
+})
+
+
+// Physical iPhone regression #535: check the visible cross, not only its click target.
+for (const [width, height] of [[320,568],[390,844]]) test(`share sheet close icon centered · Moccamaster · ${width}px`, async ({page},info) => {
+  await page.setViewportSize({width,height})
+  const recipe = {id:'moccamaster-close-fixture',title:'Руанда Киву · Moccamaster',method:'moccamaster',
+    doseG:77,waterG:1250,tempC:94,createdAt:1,steps:[{duration:30,pourTo:0},{duration:30,pourTo:1250},{duration:240,pourTo:1250}]}
+  await page.addInitScript(recipe=>localStorage.setItem('brewmate.recipes.v1',JSON.stringify([recipe])),recipe)
+  await page.goto('/#/recipes')
+  const share=page.getByRole('button',{name:'Поделиться',exact:true})
+  await share.click()
+  const dialog=page.getByRole('dialog',{name:'Поделиться'})
+  const close=dialog.getByRole('button',{name:'Закрыть'})
+  await expect(close).toBeVisible()
+  await expect(dialog.getByRole('img',{name:'QR-код рецепта'})).toBeVisible()
+  const geometry=await close.evaluate(button=>{
+    const b=button.getBoundingClientRect()
+    const graphic=button.querySelector('svg')
+    const range=window.document.createRange();range.selectNodeContents(button)
+    const i=graphic?.getBoundingClientRect()??range.getBoundingClientRect()
+    return {width:b.width,height:b.height,dx:i.x+i.width/2-b.x-b.width/2,dy:i.y+i.height/2-b.y-b.height/2,svg:!!graphic}
+  })
+  expect(geometry.width).toBeGreaterThanOrEqual(44)
+  expect(geometry.height).toBeGreaterThanOrEqual(44)
+  expect(Math.abs(geometry.dx)).toBeLessThanOrEqual(1)
+  expect(Math.abs(geometry.dy)).toBeLessThanOrEqual(1)
+  expect(geometry.svg).toBe(true)
+  await page.screenshot({path:info.outputPath('share-moccamaster-close.png')})
+  await close.click()
+  await expect(dialog).toHaveCount(0)
+  await expect(share).toBeFocused()
+  await share.press('Enter')
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toEqual([recipe])
+})
+
+// A native close event is queued after focus returns; keyboard reopening
+// must not depend on that event having reached React already.
+for (const [width, height, dismiss] of [[320,568,'button'],[390,844,'escape']] as const) test(`share sheet rapid keyboard reopen · ${dismiss} · ${width}px`, async ({page}) => {
+  await page.setViewportSize({width,height})
+  const recipe = {id:'moccamaster-reopen-fixture',title:'Руанда Киву · Moccamaster',method:'moccamaster',
+    doseG:77,waterG:1250,tempC:94,createdAt:1,steps:[{duration:30,pourTo:0},{duration:30,pourTo:1250},{duration:240,pourTo:1250}]}
+  await page.addInitScript(recipe=>localStorage.setItem('brewmate.recipes.v1',JSON.stringify([recipe])),recipe)
+  await page.goto('/#/recipes')
+  const share=page.getByRole('button',{name:'Поделиться',exact:true})
+  const dialog=page.getByRole('dialog',{name:'Поделиться'})
+  await share.click()
+  await expect(dialog.getByRole('img',{name:'QR-код рецепта'})).toBeVisible()
+  const old=await dialog.elementHandle()
+  if(!old)throw Error('Missing native dialog')
+  // Hold delivery of only the old native close event, not the native
+  // closing action or focus restoration. Replay it after the new open.
+  await old.evaluate(node=>document.addEventListener('close',event=>{
+    if(event.target===node)event.stopImmediatePropagation()
+  },true))
+  if(dismiss==='button')await dialog.getByRole('button',{name:'Закрыть'}).click()
+  else await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(share).toBeFocused()
+  await share.press('Enter')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('img',{name:'QR-код рецепта'})).toBeVisible()
+  await expect(page.locator('dialog.recipe-sheet')).toHaveCount(1)
+  await old.evaluate(node=>node.dispatchEvent(new Event('close')))
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(share).toBeFocused()
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('brewmate.recipes.v1')!))).toEqual([recipe])
 })

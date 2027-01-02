@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { BrewTimer } from './BrewTimer'
+import { switchActionNote } from './switchActionNote'
 import { starter } from './recipeStart'
 import { methodSteps } from './beans/engine'
 import type { Recipe } from './types'
@@ -135,5 +136,18 @@ describe('Switch capacity before start', () => {
     }
     expect(render({ ...recipe, steps: [{ duration: 60, pourTo: 383, valve: 'open' }] }, 0, 'idle'))
       .not.toContain('Вместимость Switch')
+  })
+})
+
+
+describe('Guided Switch single manual valve action', () => {
+  it('removes only a matching leading duplicate, preserving further instructions', () => {
+    expect(switchActionNote('Закрой клапан. Залей всю воду и дай кофе настояться.', 'closed')).toBe('Залей всю воду и дай кофе настояться.')
+    expect(switchActionNote('Открой клапан и слей.', 'open')).toBe('Слей.')
+    expect(switchActionNote('Клапан: открой вручную', 'open')).toBe('')
+    expect(switchActionNote('Клапан: закрой вручную. Залей воду.', 'closed')).toBe('Залей воду.')
+    expect(switchActionNote('Залей 50 г воды.', 'closed')).toBe('Залей 50 г воды.')
+    expect(switchActionNote('Закрой клапан не до конца.', 'closed')).toBe('Закрой клапан не до конца.')
+    expect(switchActionNote('Открой клапан. Дальше залей воду.', 'closed')).toBe('Открой клапан. Дальше залей воду.')
   })
 })

@@ -16,6 +16,11 @@ on:
       - 'e2e/live-curve.pw.ts'
       - 'e2e/all-method-timer-recovery.pw.ts'
       - 'playwright.all-method-timer-recovery.config.ts'
+      - 'playwright.moccamaster-core.config.ts'
+      - 'e2e/first-bag.pw.ts'
+      - 'src/companion/LivingEnsoCue.tsx'
+      - 'src/companion/livingEnsoRig.js'
+      - 'src/recipe32Study.css'
       - 'playwright.live-curve.config.ts'
       - 'vite.config.ts'
       - 'package.json'
@@ -44,6 +49,10 @@ jobs:
         run: npx playwright test --config playwright.live-curve.config.ts
       - name: Verify all-method draft identity and journal retry
         run: npx playwright test --config playwright.all-method-timer-recovery.config.ts
+      - name: Verify the real two-cup Moccamaster path in the deployed study mode
+        env:
+          VITE_BM_RECIPE_STUDY: '1'
+        run: npx playwright test --config playwright.moccamaster-core.config.ts
       - name: Upload live and saved curve screenshots
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4

@@ -168,3 +168,8 @@ for (const width of [320, 390]) {
     expect(await raw(page)).toBe(before)
   })
 }
+
+for(const width of [320,390]) test('Moccamaster automatic heating on AI photo recipe '+width,async({page})=>{
+ await open(page,width);await page.getByRole('button',{name:'Moccamaster',exact:true}).click();const req=await requests(page);await upload(page);const resolve=await req.take(1);await resolve('Пачка Moccamaster');await expect(card(page)).toContainText('автонагрев');await expect(card(page)).not.toContainText('°C');expect(await page.evaluate(()=>localStorage.getItem('brewmate.recipes.v1'))).toBeNull()
+ await card(page).getByRole('button',{name:'Открыть рецепт →'}).click();await expect(page.getByLabel('Температура, °C',{exact:true})).toHaveValue('94')
+})
