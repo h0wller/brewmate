@@ -1534,6 +1534,19 @@ export function CupDecision({ log, history, plan, preflight, onMakeTrial, onSave
       {guidedFirst && <summary ref={goalSummary} hidden={!selectedGoal}>Цель: <strong>{selectedGoal?.label}</strong> · Изменить</summary>}
       {selectedGoal && answerRow}
       {recordedTaste && <p className="small">Уже отмечено: {TASTE_LABEL[recordedTaste]}.</p>}
+      {guidedFirst && !selectedGoal && (
+        <details className="compact-explainer">
+          <summary>Как выбрать цель?</summary>
+          <p>Попробуй кофе тёплым и ещё раз, когда он остынет. Как меняются сладость, кислотность и горечь?</p>
+          <p>Эти заметки только для сравнения. При выборе цели они исчезнут.</p>
+          {['Вкус тёплой чашки', 'Вкус остывшей чашки'].map(label => (
+            <label key={label}>{label}
+              <input className="input" autoComplete="off" maxLength={120} />
+            </label>
+          ))}
+          <p>В «Что понравилось?» отметь, что хочется сохранить. Затем выбери одну цель или пропусти этот шаг.</p>
+        </details>
+      )}
       <div className="lotChips" role="group" aria-label="Что хочется улучшить">
         {improveOptions.map(option => <button key={option.value} type="button"
           className={'chip' + (effectiveImprove === option.value ? ' on' : '')}
