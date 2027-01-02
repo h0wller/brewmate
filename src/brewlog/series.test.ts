@@ -141,3 +141,28 @@ it('groups numerical spelling equivalents without inventing a grind axis', () =>
   expect(selectSeries(root,[root,first,second,repeat])).toMatchObject({field:'grind',groups:[{value:'6.1',repeats:1,cups:[{},{}]},{value:'6.2',repeats:2,cups:[{},{}]}]})
   expect(selectSeries(root,[root,first])?.field).toBeUndefined()
 })
+
+it.each([
+  [{ gh: undefined }, 'Не указан GH воды'],
+  [{ alkalinity: undefined }, 'Не указана щёлочность воды'],
+  [{ tds: undefined }, 'Не указан TDS воды'],
+  [{ gh: undefined, alkalinity: undefined }, 'Не указаны GH и щёлочность воды'],
+  [{ gh: undefined, alkalinity: undefined, tds: undefined }, 'Не указаны GH, щёлочность и TDS воды'],
+] as const)('names missing water fields without relaxing eligibility: %s', (patch, reason) => {
+  const partial = { ...water, ...patch }
+  const next = trial(2, { doseG: 16, waterSnapshot: partial })
+  expect(selectSeries(base, [base, next])?.excluded).toEqual([{ log: next, reason }])
+  const root = { ...base, waterSnapshot: partial }
+  const series = selectSeries(root, [root, next])
+  expect(series?.groups).toEqual([])
+  expect(series?.excluded.map(item => item.reason)).toEqual([reason, 'Исходная чашка: ' + reason])
+  expect(selectSeries(root, [root, next], undefined, 'report')?.excluded[0].reason)
+    .toBe('Не хватает GH, щёлочности или TDS воды')
+})
+
+it('distinguishes a mass-based water profile from missing measurements', () => {
+  const next = trial(2, { doseG: 16, waterSnapshot: { name: 'Смесь', unit: 'mass', ghMgKg: 60, alkalinityMgKg: 30 } })
+  expect(selectSeries(base, [base, next])?.excluded).toEqual([
+    { log: next, reason: 'Профиль в мг/кг не подходит для сравнения в мг/л' },
+  ])
+})
