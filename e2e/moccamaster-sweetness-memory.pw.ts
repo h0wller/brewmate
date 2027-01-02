@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import type { BrewLog, Recipe } from '../src/types'
+import { createBrewLogProvenance } from '../src/brewlog/provenance'
 
 const grinder = { id: 'timemore-c3-esp', label: 'Моя кофемолка', profileId: '01234567-1234-4321-8123-456789abcdef' }
 const water = { name: 'Профиль A', gh: 60, alkalinity: 30, tds: 100 }
@@ -147,4 +148,54 @@ for(const scenario of ['positive','negative','unknown','same','lost','skip','cha
   expect(next).toMatchObject({doseG:31,tempC:0,waterG:500,grind:plan.grind,steps:plan.steps})
   expect(prior).toEqual(JSON.parse(baseline['brewmate.recipes.v1']))
   expect(after['brewmate.logs.v1']).toBe(baseline['brewmate.logs.v1'])
+})
+
+for(const width of [320,390])for(const scenario of ['two','one','none','other-anchor'] as const)
+test(`H12 · Moccamaster sweetness and TDS ${scenario} · ${width}`,async({page})=>{
+  const c40={id:'comandante-c40',label:'Дом',profileId:'01234567-1234-4321-8123-456789abcdef'}
+  const base={id:'H12',recipeId:'H12',title:'H12',method:'moccamaster' as const,
+    createdAt:1760000000000,startedAt:1760000000000-330000,durationS:330,steps:[{duration:330,pourTo:600}],
+    doseG:36,waterG:600,tempC:0,grind:{grinder:c40,setting:'23 клика'}}
+  const cup={...base,provenance:createBrewLogProvenance(base,base.createdAt)}
+  const reads=(scenario==='none'?[]:scenario==='one'?[1.18]:[1.18,1.48]).map((tdsPercent,n)=>({
+    version:1,id:'reading-'+n,logId:cup.id,
+    cupAnchor:{createdAt:cup.createdAt,startedAt:scenario==='other-anchor'&&n===1?cup.startedAt-1000:cup.startedAt},
+    measurement:{version:1,selectedReadingIndex:0,readings:[{tdsPercent,recordedAtMs:cup.createdAt+1000+n,instrument:'other-refractometer',source:'manual'}]}
+  }))
+  await page.setViewportSize({width,height:width===320?568:844})
+  await page.addInitScript(({cup,c40,reads})=>{
+    if(localStorage.getItem('brewmate.logs.v1'))return
+    localStorage.setItem('brewmate.logs.v1',JSON.stringify([cup]))
+    localStorage.setItem('brewmate.grinder.v1',JSON.stringify({grinder:c40,calibration:{}}))
+    if(reads.length)localStorage.setItem('brewmate.extraction-records.v1',JSON.stringify(reads))
+  },{cup,c40,reads})
+  await page.goto('/#/journal/H12')
+  const consent=page.getByRole('button',{name:'Понятно',exact:true});if(await consent.isVisible())await consent.click()
+  const panel=page.getByRole('region',{name:'Быстрая оценка'})
+  const button=(name:string)=>panel.getByRole('button',{name,exact:true})
+  const study=await page.locator('html').getAttribute('data-recipe-study')==='recipe32'
+  if(study)await button('Да').click()
+  else await button('Доработать').click()
+  const before=await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage)))
+  const liked=button('Крепость')
+  if(!await liked.isVisible())await panel.locator('details.taste-liked > summary').click()
+  await liked.click()
+  const goal=button('Больше сладости')
+  if(!await goal.isVisible())await panel.locator('.guided-goal-choice > summary').click()
+  await goal.click()
+  const conflict=panel.getByRole('group',{name:'Отдельные замеры TDS'})
+  if(scenario==='two'){
+    await expect(conflict).toBeVisible()
+    await expect(conflict).toContainText('1,18%')
+    await expect(conflict).toContainText('1,48%')
+    await expect(conflict).toContainText('Не усредняю и не выбираю автоматически')
+    await expect(conflict).toContainText('Повтори замер одного образца')
+    await expect(conflict).not.toContainText('1,33%')
+  }else await expect(conflict).toHaveCount(0)
+  await expect(panel).toContainText('Проверить сладость при остывании')
+  await expect(panel).toContainText('сохранилась ли крепость')
+  await expect(panel.locator('.guided-values')).toHaveCount(0)
+  await expect(button('Попробовать этот вариант')).toHaveCount(0)
+  expect(await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage)))).toEqual(before)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBe(0)
 })

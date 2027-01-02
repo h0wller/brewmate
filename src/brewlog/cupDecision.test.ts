@@ -848,3 +848,12 @@ it('H04: fast V60 flow and bitterness require a fresh control, not a slow-flow g
   }
   expect(proposeTasteTrial({...original,method:'hario-switch'},answers,saved,timing)).toMatchObject({kind:'none',title:'Числовой совет по горечи не даю'})
 })
+
+it('H12 · cooling comparison honors explicitly liked Moccamaster strength',()=>{
+  const base={...plan,method:'moccamaster' as const}
+  const picked=proposeTasteTrial(base,{liked:['strength'],improve:'low-sweetness'})
+  const unpicked=proposeTasteTrial(base,{liked:[],improve:'low-sweetness'})
+  expect(picked).toMatchObject({kind:'none',reason:expect.stringMatching(/сохранилась ли крепость/i)})
+  expect(unpicked).toMatchObject({kind:'none',reason:expect.not.stringMatching(/сохранилась ли крепость/i)})
+  expect(picked).not.toHaveProperty('field')
+})
