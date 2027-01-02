@@ -51,7 +51,7 @@ export function openReportSnapshot(log: BrewLog): ReportSnapshot | undefined {
     const witness = reportWitness(keys)
     if (!witness || initial.journal !== witness.journal || initial.deleted !== witness.deleted) return
     const read = (key: string) => witness.inputs[key] ?? null
-    const series = selectSeries(log, history, read)
+    const series = selectSeries(log, history, read, 'report')
     if (!series || !sameSeriesEvidence(witness, reportWitness(keys))) return
     const decisions = new Map(history.map(cup => {
       const decision = readDecision(cup, read)

@@ -239,3 +239,47 @@ test('linked V60 series groups equivalent division spellings without writing his
   await expect(series.getByRole('list',{name:'Сравнимые чашки'}).getByRole('listitem')).toHaveCount(4)
   expect(await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage)))).toEqual(before)
 })
+
+test('V60 water eligibility names only missing fields and keeps the original cups', async ({ page }) => {
+  test.setTimeout(90000)
+  const cases: [BrewLog['waterSnapshot'], string, BrewLog['waterSnapshot']?][] = [
+    [{ ...water, tds: undefined }, 'Не указан TDS воды'],
+    [{ name: water.name, gh: 64 }, 'Не указаны щёлочность и TDS воды'],
+    [{ name: water.name, alkalinity: 38 }, 'Не указаны GH и TDS воды'],
+    [undefined, 'Не указана вода'],
+    [water, 'Разные записи воды', { ...water, tds: 106 }],
+    [water, ''],
+  ]
+  await page.goto('/')
+  for (const [first, reason, second = first] of cases) {
+    const cups = [cup(1, 'Исходная', { doseG: 15, waterSnapshot: first }), cup(2, 'Проба', { waterSnapshot: second })]
+    const raw = JSON.stringify(cups)
+    await page.evaluate(({ cups, bean, raw }) => {
+      localStorage.setItem('brewmate.beans.v1', JSON.stringify([bean]))
+      localStorage.setItem('brewmate.logs.v1', raw)
+      localStorage.setItem('brewmate.trial-source.v1.' + cups[1].recipeId, JSON.stringify([cups[0].id, cups[0].createdAt]))
+      cups.forEach((row, i) => localStorage.setItem('brewmate.decision.v1.' + JSON.stringify([row.id, row.createdAt]), i ? 'Повторить' : 'Доработать'))
+    }, { cups, bean, raw })
+    await page.goto('/#/journal/cup-2')
+    await page.reload()
+    const notice = page.getByRole('button', { name: 'Понятно', exact: true })
+    if (await notice.isVisible()) await notice.click()
+    const summary = page.locator('summary').filter({ hasText: 'Серия V60' })
+    await expect(summary).toContainText('Сравнимы ' + (second !== first ? 1 : reason ? 0 : 2) + ' из 2')
+    await summary.click()
+    const open = page.getByRole('button', { name: 'Открыть план на завтра' })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    expect(await page.evaluate(() => localStorage.getItem('brewmate.recipes.v1'))).toBeNull()
+    if (reason) {
+      const excluded = page.getByRole('list', { name: 'Исключены' })
+      await expect(excluded).toBeVisible()
+      expect((await excluded.getByRole('listitem').first().innerText()).split(' · ').at(-1)).toBe(reason)
+      await expect(open).toHaveCount(0)
+    } else {
+      await open.click()
+      await expect(page.getByRole('timer')).toHaveText('0:00')
+      await expect(page.getByText(/^Исходная чашка ·/)).toContainText('Проба')
+    }
+    expect(await page.evaluate(() => localStorage.getItem('brewmate.logs.v1'))).toBe(raw)
+  }
+})
