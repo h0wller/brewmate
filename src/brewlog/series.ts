@@ -55,7 +55,7 @@ export function linkedSeries(history: BrewLog[], read?: (key: string) => string 
   return byCup
 }
 
-function missing(log: BrewLog) {
+function missing(log: BrewLog, view: 'journal' | 'report') {
   if (log.method !== 'v60') return 'Другой способ заваривания'
   if (log.grind && !readSnapshotGrind(logForStorage(log).grind)) return 'Проверьте запись помола'
   const plan = repeatPlanFromLog(log)
@@ -67,8 +67,15 @@ function missing(log: BrewLog) {
   }
   const water = waterSnapshot(log.waterSnapshot)
   if (!water) return 'Не указана вода'
-  if (water.gh === undefined || water.alkalinity === undefined || water.tds === undefined) {
-    return 'Не хватает GH, щёлочности или TDS воды'
+  const absent = []
+  if (water.gh === undefined) absent.push('GH')
+  if (water.alkalinity === undefined) absent.push('щёлочность')
+  if (water.tds === undefined) absent.push('TDS')
+  if (absent.length) {
+    if (view === 'report') return 'Не хватает GH, щёлочности или TDS воды'
+    if (water.unit === 'mass') return 'Профиль в мг/кг не подходит для сравнения в мг/л'
+    if (absent.length === 1) return absent[0] === 'щёлочность' ? 'Не указана щёлочность воды' : 'Не указан ' + absent[0] + ' воды'
+    return 'Не указаны ' + absent.slice(0, -1).join(', ') + ' и ' + absent.at(-1) + ' воды'
   }
   if (log.waterTrialTarget && !sameWaterRecord(log.waterTrialTarget, water)) return 'Вода не совпала с целью пробы'
 }
@@ -100,19 +107,19 @@ function label(log: BrewLog, field?: Field) {
   return String(log[field]).replace('.', ',') + (field === 'doseG' ? ' г' : ' °C')
 }
 
-export function selectSeries(log: BrewLog, history: BrewLog[], read?: (key: string) => string | null): CupSeries | undefined {
+export function selectSeries(log: BrewLog, history: BrewLog[], read?: (key: string) => string | null, view: 'journal' | 'report' = 'journal'): CupSeries | undefined {
   const current = history.find(cup => cup.id === log.id && cup.createdAt === log.createdAt)
   const family = current && linkedSeries(history, read).get(current)
   if (!family) return
   const { root, differentLot } = family
   const cups = family.cups.sort((a, b) => a.startedAt - b.startedAt || a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-  const baselineIssue = missing(root)
+  const baselineIssue = missing(root, view)
   const excluded: CupSeries['excluded'] = []
   const included: Cup[] = []
   let field: Field | undefined
   for (const item of cups) {
     const decision = readDecision(item, read)
-    const issue = item !== root && baselineIssue ? 'Исходная чашка: ' + baselineIssue : missing(item)
+    const issue = item !== root && baselineIssue ? 'Исходная чашка: ' + baselineIssue : missing(item, view)
     const delta = issue ?? (differentLot.has(item) ? 'Другая пачка в цепочке проб' : compare(root, item))
     const extra = field && typeof delta !== 'string' && delta.find(key => key !== field)
     let reason: string
